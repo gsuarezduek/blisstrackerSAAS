@@ -499,6 +499,37 @@ const tools = [
       body: { taskId },
     }),
   },
+  {
+    name: 'marketing_geo_competitor_run',
+    description: 'Corre el diagnóstico GEO sobre el sitio de un COMPETIDOR y lo compara con el del proyecto: score y 6 componentes lado a lado, y qué señales on-page tiene uno y le falta al otro (schema, FAQ, autoría, bots de IA bloqueados, sitemap, etc.). Pasá `competitorId` (un competidor ya cargado en Visibilidad IA, con dominio) o `url` (+ `name` opcional). El proyecto tiene que tener su URL cargada. Consume presupuesto de tokens de IA. Async: devuelve un auditId; consultá con marketing_geo_competitor_get hasta status completed/failed. Una sola comparación en curso por proyecto (409).',
+    inputSchema: {
+      ...projectIdParam,
+      competitorId: z.number().int().optional().describe('ID de un competidor de Visibilidad IA (ver marketing_visibility_competitors_list)'),
+      url: z.string().optional().describe('URL del sitio del competidor, si no está cargado como competidor'),
+      name: z.string().optional().describe('Nombre del competidor (por defecto, el dominio)'),
+    },
+    request: ({ projectId, competitorId, url, name }) => ({
+      method: 'POST', path: `/marketing/projects/${projectId}/geo/competitor-audits`, body: { competitorId, url, name },
+    }),
+  },
+  {
+    name: 'marketing_geo_competitors_list',
+    description: 'Lista las comparaciones GEO contra competidores de un proyecto (las últimas 20).',
+    inputSchema: { ...projectIdParam },
+    request: ({ projectId }) => ({ method: 'GET', path: `/marketing/projects/${projectId}/geo/competitor-audits` }),
+  },
+  {
+    name: 'marketing_geo_competitor_get',
+    description: 'Detalle de una comparación GEO con un competidor. `comparison.scores`: score y componentes de cada lado (el propio es el último diagnóstico completado al momento de comparar, ver `ownAudit.createdAt`; null si nunca se corrió). `comparison.signals.rows`: cada señal con `own`/`competitor`/`advantage`; las filas con `advantage: "competitor"` traen `task`, un título de tarea listo para crear en el proyecto. `findings` son los puntos débiles del sitio del competidor según la IA.',
+    inputSchema: { ...projectIdParam, auditId: z.number().int() },
+    request: ({ projectId, auditId }) => ({ method: 'GET', path: `/marketing/projects/${projectId}/geo/competitor-audits/${auditId}` }),
+  },
+  {
+    name: 'marketing_geo_competitor_delete',
+    description: 'Elimina una comparación GEO con un competidor.',
+    inputSchema: { ...projectIdParam, auditId: z.number().int() },
+    request: ({ projectId, auditId }) => ({ method: 'DELETE', path: `/marketing/projects/${projectId}/geo/competitor-audits/${auditId}` }),
+  },
 
   // ── SEO: Canibalización, Content Brief, On-Page Audit, Content Gap ────────
   // Las 4 corren análisis propios (async salvo canibalización) y comparten la

@@ -332,6 +332,7 @@ export const HOW_TO_CATALOG = {
         id: 'conecta',
         bullets: [
           { text: 'Desde 📋 Plan de acción podés crear tareas en bloque para el equipo directamente sobre los hallazgos priorizados.' },
+          { text: 'En 🤖 GEO, "Comparar con un competidor" corre el mismo diagnóstico sobre su sitio y te muestra qué tiene él que a tu sitio le falta, con una tarea lista por cada cosa.' },
         ],
       },
       {

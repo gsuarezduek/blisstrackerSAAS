@@ -61,3 +61,6 @@ Finanzas → `FinanceAccount.sortOrder` (INTEGER NOT NULL DEFAULT 0): orden manu
 
 ### `finanzas_cuenta_inversion`
 Finanzas → `FinanceAccount.balanceGroup` (TEXT NOT NULL DEFAULT `'available'`): en qué total de Saldos cae la plata de la cuenta — `available` (disponible, lo de siempre) o `investment` (Inversión, largo plazo, total aparte). Sin backfill: toda cuenta existente queda como disponible, nada cambia hasta que alguien marque una. El tipo `investment` ("Cuenta de inversión") es solo una entrada nueva del catálogo de código, no necesita migración.
+
+### `geo_competitor_audits`
+Marketing → GEO / SEO → Diagnóstico → `GeoCompetitorAudit` (tabla nueva, FKs a `Workspace` y `Project` con `ON DELETE CASCADE`, índices por `workspaceId` y `(projectId, createdAt)`). Sin backfill. Por qué no es una columna en `GeoAudit`: ver `schema-notes.md`.

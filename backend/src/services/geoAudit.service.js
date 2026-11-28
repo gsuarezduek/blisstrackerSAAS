@@ -639,6 +639,139 @@ async function setStep(auditId, step) {
   }).catch(err => console.error('[GeoAudit] Error al actualizar paso:', err.message))
 }
 
+// Todo lo que se lee del sitio, sin IA: home + robots.txt + llms.txt + sitemap + hasta
+// `maxExtraPages` páginas más (priorizando las de NAP). Lo comparten el diagnóstico del
+// proyecto y el de un competidor (geoCompetitor.service.js): el mismo motor sobre
+// cualquier URL, así los dos lados de la comparación se miden igual.
+async function collectSiteData(url, { maxExtraPages = 3, onStep = async () => {}, logTag = '' } = {}) {
+  await assertPublicUrl(url)
+  const origin = new URL(url).origin
+  const [html, robotsTxt, llmsData, aiDiscovery] = await Promise.all([
+    fetchPage(url),
+    fetchRobotsTxt(origin),
+    fetchLlmsTxt(origin),
+    fetchAiDiscovery(origin),
+  ])
+
+  await onStep('Extrayendo contenido y estructura…')
+  const pageData   = extractPageData(html, url)
+  const robotsData = analyzeRobots(robotsTxt)
+
+  // Crawlear páginas extra (#4/#9) — home + hasta `maxExtraPages` priorizando
+  // patrones de NAP (Contacto/Nosotros). Best-effort: un fallo acá no debe tirar
+  // abajo todo el audit, el análisis sigue con solo el home si hace falta.
+  let extraPages = []
+  if (maxExtraPages > 0) {
+    await onStep('Rastreando otras páginas del sitio…')
+    try {
+      const seeds = pickExtraSeeds(pageData.internalLinks, url, origin, maxExtraPages)
+      // Si queda lugar, sumar 1 post de blog real por sitemap (ver
+      // fetchRecentBlogPostUrl) — las páginas NAP siguen teniendo prioridad,
+      // esto solo ocupa un slot que de otra forma quedaría vacío o con una
+      // página "rest" menos relevante.
+      if (seeds.length < maxExtraPages) {
+        const blogPost = await fetchRecentBlogPostUrl(origin)
+        if (blogPost && blogPost !== url && !seeds.includes(blogPost)) seeds.push(blogPost)
+      }
+      if (seeds.length) {
+        const crawled = await crawlSite({
+          seedUrl:    seeds[0],
+          extraSeeds: seeds.slice(1),
+          maxPages:   seeds.length,
+          extract:    extractPageData,
+        })
+        extraPages = crawled.filter(p => p.url !== url) // por si el home se coló entre los links
+      }
+    } catch (err) {
+      console.error(`[GeoAudit] Crawl multi-página falló${logTag ? ` (${logTag})` : ''}, se sigue solo con el home:`, err.message)
+    }
+  }
+  const napRows = extractNapSignals([{ ...pageData, url }, ...extraPages])
+  return { url, pageData, robotsData, llmsData, aiDiscovery, extraPages, napRows }
+}
+
+// Las señales on-page medibles sin IA, en una forma plana y comparable entre dos
+// sitios (ver lib/geoCompare.js). Se guardan también en el rawData del diagnóstico
+// propio, aunque hoy lo que se compara es una lectura fresca de los dos sitios.
+function computeGeoSignals(site) {
+  const { pageData, robotsData, llmsData, aiDiscovery, extraPages = [], napRows = [] } = site
+  const okPages = extraPages.filter(p => !p.error)
+  const all = [pageData, ...okPages]
+  return {
+    pagesCrawled:        1 + okPages.length,
+    wordCount:           pageData.wordCount ?? 0,
+    isNoindex:           !!pageData.isNoindex,
+    likelySPA:           !!pageData.likelySPA,
+    hasFaq:              all.some(p => p.hasFaq),
+    hasAuthor:           all.some(p => p.hasAuthor),
+    hasDates:            all.some(p => p.hasDates),
+    statsMatches:        pageData.statsMatches ?? 0,
+    externalLinks:       (pageData.externalLinks ?? []).length,
+    hasRss:              !!pageData.rssLink,
+    hasOgImage:          !!pageData.og?.image,
+    hasOrgSchema:        all.some(p => p.orgFields != null),
+    hasNapInSchema:      napRows.some(r => r.name || r.telephone || r.address),
+    schemaTypes:         [...new Set(all.flatMap(p => p.schemaTypes ?? []))].sort(),
+    hasRobotsTxt:        !!robotsData.hasRobotsTxt,
+    blockedCitationBots: robotsData.citation.filter(c => c.blocked).map(c => c.name),
+    llmsTxt:             !!llmsData.exists,
+    sitemap:             !!aiDiscovery.sitemap?.exists,
+  }
+}
+
+// Una corrida de la IA sobre los datos ya leídos: devuelve el JSON parseado
+// ({ score, components, items, negativeSignals }) y los tokens gastados. Si la IA
+// devuelve JSON inválido (comas colgantes, comillas sin escapar) se reintenta UNA vez
+// antes de fallar.
+async function analyzeWithAi(prompt, { workspaceId, userId, logTag }) {
+  // Suficiente para 5-10 items con descripción/acción/impacto + negativeSignals sin
+  // truncar a mitad del JSON (4096 se quedaba corto y producía "Unexpected end of
+  // JSON input" — JSON incompleto, no inválido; sanitizeTrailingCommas no lo arregla).
+  const MAX_OUTPUT_TOKENS = 8192
+  const MAX_ATTEMPTS = 2
+  let result = null
+  let totalTokens = 0
+  let lastParseErr = null
+  let lastTruncated = false
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const message = await anthropic.messages.create({
+      model:      'claude-haiku-4-5-20251001',
+      max_tokens: MAX_OUTPUT_TOKENS,
+      system:     SYSTEM_PROMPT,
+      messages:   [{ role: 'user', content: prompt }],
+    })
+    await logTokens('geoAudit', userId, message.usage, workspaceId)
+    totalTokens += (message.usage.input_tokens ?? 0) + (message.usage.output_tokens ?? 0)
+    lastTruncated = message.stop_reason === 'max_tokens'
+    try {
+      result = parseAuditResult(message.content[0].text)
+      lastParseErr = null
+      break
+    } catch (err) {
+      lastParseErr = err
+      console.error(`[GeoAudit] JSON inválido de la IA (intento ${attempt}/${MAX_ATTEMPTS}) en ${logTag}${lastTruncated ? ' — respuesta TRUNCADA por max_tokens' : ''}: ${err.message}`)
+      if (err.rawText) console.error(`[GeoAudit] Respuesta cruda (intento ${attempt}):`, err.rawText.slice(0, 2000))
+    }
+  }
+  if (lastParseErr) {
+    if (lastTruncated) lastParseErr.message = 'La respuesta de la IA se cortó por longitud antes de terminar. Probá analizar de nuevo.'
+    throw lastParseErr
+  }
+  return { result, totalTokens }
+}
+
+// Los 6 componentes como enteros, en la forma de las columnas de GeoAudit.
+function componentColumns(components = {}) {
+  return {
+    citability:     Number(components.citability),
+    brandAuthority: Number(components.brandAuthority),
+    eeat:           Number(components.eeat),
+    technical:      Number(components.technical),
+    schema:         Number(components.schema),
+    platforms:      Number(components.platforms),
+  }
+}
+
 async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { maxExtraPages = 3 } = {}) {
   try {
     // 1. Mark as running
@@ -654,14 +787,9 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
       return
     }
 
-    // 2. Fetch todo en paralelo
-    await assertPublicUrl(url)
-    const origin = new URL(url).origin
-    const [html, robotsTxt, llmsData, aiDiscovery, project, briefs] = await Promise.all([
-      fetchPage(url),
-      fetchRobotsTxt(origin),
-      fetchLlmsTxt(origin),
-      fetchAiDiscovery(origin),
+    // 2-3. Leer el sitio (home + páginas extra) y, en paralelo, los datos del proyecto
+    const [site, project, briefs] = await Promise.all([
+      collectSiteData(url, { maxExtraPages, onStep: step => setStep(auditId, step), logTag: `audit ${auditId}` }),
       prisma.project.findUnique({
         where:  { id: projectId },
         select: { name: true, websiteUrl: true, domainRating: true, domainRatingAt: true },
@@ -674,82 +802,13 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
         select: { type: true, answers: true },
       }),
     ])
+    const { pageData, robotsData, llmsData, aiDiscovery, extraPages, napRows } = site
 
-    // 3. Extract structured data
-    await setStep(auditId, 'Extrayendo contenido y estructura…')
-    const pageData   = extractPageData(html, url)
-    const robotsData = analyzeRobots(robotsTxt)
-
-    // 3b. Crawlear páginas extra (#4/#9) — home + hasta `maxExtraPages` priorizando
-    // patrones de NAP (Contacto/Nosotros). Best-effort: un fallo acá no debe tirar
-    // abajo todo el audit, el análisis sigue con solo el home si hace falta.
-    let extraPages = []
-    if (maxExtraPages > 0) {
-      await setStep(auditId, 'Rastreando otras páginas del sitio…')
-      try {
-        const seeds = pickExtraSeeds(pageData.internalLinks, url, origin, maxExtraPages)
-        // Si queda lugar, sumar 1 post de blog real por sitemap (ver
-        // fetchRecentBlogPostUrl) — las páginas NAP siguen teniendo prioridad,
-        // esto solo ocupa un slot que de otra forma quedaría vacío o con una
-        // página "rest" menos relevante.
-        if (seeds.length < maxExtraPages) {
-          const blogPost = await fetchRecentBlogPostUrl(origin)
-          if (blogPost && blogPost !== url && !seeds.includes(blogPost)) seeds.push(blogPost)
-        }
-        if (seeds.length) {
-          const crawled = await crawlSite({
-            seedUrl:    seeds[0],
-            extraSeeds: seeds.slice(1),
-            maxPages:   seeds.length,
-            extract:    extractPageData,
-          })
-          extraPages = crawled.filter(p => p.url !== url) // por si el home se coló entre los links
-        }
-      } catch (err) {
-        console.error(`[GeoAudit] Crawl multi-página falló (audit ${auditId}), se sigue solo con el home:`, err.message)
-      }
-    }
-    const napRows = extractNapSignals([{ ...pageData, url }, ...extraPages])
-
-    // 4-6. Call Claude y parsear — si la IA devuelve JSON inválido (comas colgantes,
-    // comillas sin escapar) se reintenta UNA vez antes de marcar el audit como fallido.
+    // 4-6. Call Claude y parsear
     await setStep(auditId, 'Analizando con IA (esto puede tardar unos segundos)…')
     const previousRunContext = await buildPreviousRunContext(projectId, workspaceId, auditId)
     const prompt = buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousRunContext, project, extraPages, napRows, briefs)
-
-    // Suficiente para 5-10 items con descripción/acción/impacto + negativeSignals sin
-    // truncar a mitad del JSON (4096 se quedaba corto y producía "Unexpected end of
-    // JSON input" — JSON incompleto, no inválido; sanitizeTrailingCommas no lo arregla).
-    const MAX_OUTPUT_TOKENS = 8192
-    const MAX_ATTEMPTS = 2
-    let result = null
-    let totalTokens = 0
-    let lastParseErr = null
-    let lastTruncated = false
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const message = await anthropic.messages.create({
-        model:      'claude-haiku-4-5-20251001',
-        max_tokens: MAX_OUTPUT_TOKENS,
-        system:     SYSTEM_PROMPT,
-        messages:   [{ role: 'user', content: prompt }],
-      })
-      await logTokens('geoAudit', userId, message.usage, workspaceId)
-      totalTokens += (message.usage.input_tokens ?? 0) + (message.usage.output_tokens ?? 0)
-      lastTruncated = message.stop_reason === 'max_tokens'
-      try {
-        result = parseAuditResult(message.content[0].text)
-        lastParseErr = null
-        break
-      } catch (err) {
-        lastParseErr = err
-        console.error(`[GeoAudit] JSON inválido de la IA (intento ${attempt}/${MAX_ATTEMPTS}) en audit ${auditId}${lastTruncated ? ' — respuesta TRUNCADA por max_tokens' : ''}: ${err.message}`)
-        if (err.rawText) console.error(`[GeoAudit] Respuesta cruda (intento ${attempt}):`, err.rawText.slice(0, 2000))
-      }
-    }
-    if (lastParseErr) {
-      if (lastTruncated) lastParseErr.message = 'La respuesta de la IA se cortó por longitud antes de terminar. Probá analizar de nuevo.'
-      throw lastParseErr
-    }
+    const { result, totalTokens } = await analyzeWithAi(prompt, { workspaceId, userId, logTag: `audit ${auditId}` })
 
     const { score, components, items, negativeSignals } = result
 
@@ -788,6 +847,8 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
       // aunque YA exista (de baja prioridad, ver sección LLMS.TXT del prompt), disparando
       // el botón igual. Señal real en vez de texto: si ya existe, no hay nada que generar.
       llmsTxtExists: llmsData.exists,
+      // Señales on-page sin IA, en la misma forma que las del análisis de un competidor.
+      signals: computeGeoSignals(site),
     })
 
     // 7. Save completed result
@@ -797,12 +858,7 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
       data: {
         status:          'completed',
         score:           Number(score),
-        citability:      Number(components.citability),
-        brandAuthority:  Number(components.brandAuthority),
-        eeat:            Number(components.eeat),
-        technical:       Number(components.technical),
-        schema:          Number(components.schema),
-        platforms:       Number(components.platforms),
+        ...componentColumns(components),
         findings:        JSON.stringify(items ?? []),
         recommendations: JSON.stringify(negativeSignals ?? []),
         rawData:         enrichedRaw,
@@ -870,4 +926,4 @@ async function runAllMonthlyGeoAudits() {
   console.log(`[GeoAudit] ${done}/${projects.length} audits completados.`)
 }
 
-module.exports = { runGeoAnalysis, runAllMonthlyGeoAudits, flattenJsonLd, extractPageData, pickExtraSeeds, fetchRecentBlogPostUrl, buildPrompt }
+module.exports = { runGeoAnalysis, runAllMonthlyGeoAudits, collectSiteData, computeGeoSignals, analyzeWithAi, componentColumns, flattenJsonLd, extractPageData, pickExtraSeeds, fetchRecentBlogPostUrl, buildPrompt }

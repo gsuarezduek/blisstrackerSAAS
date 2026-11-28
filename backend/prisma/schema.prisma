@@ -148,6 +148,7 @@ model Workspace {
   benefitBankAdjustments     BenefitBankAdjustment[]
   benefitBankRequests        BenefitBankRequest[]
   geoAudits                  GeoAudit[]
+  geoCompetitorAudits        GeoCompetitorAudit[]
   geoFindingTasks            GeoFindingTask[]
   geoVisibilityPrompts       GeoVisibilityPrompt[]
   geoVisibilityCompetitors   GeoVisibilityCompetitor[]
@@ -757,6 +758,7 @@ model Project {
   situationEntries         ProjectSituationEntry[]
   checklistTemplates       ChecklistTemplate[]
   geoAudits                GeoAudit[]
+  geoCompetitorAudits      GeoCompetitorAudit[]
   geoVisibilityPrompts     GeoVisibilityPrompt[]
   geoVisibilityCompetitors GeoVisibilityCompetitor[]
   geoVisibilityRuns        GeoVisibilityRun[]
@@ -1754,6 +1756,43 @@ model GeoAudit {
 
   @@index([workspaceId])
   @@index([projectId])
+}
+
+// Diagnóstico GEO del sitio de un COMPETIDOR, para compararlo con el del proyecto. Tabla
+// aparte de GeoAudit a propósito: el informe mensual, los objetivos, Prioridades, el
+// Health Score y gamification leen "el último GeoAudit completado del proyecto", y un
+// audit del competidor ahí adentro se leería como el score del cliente. Mismo motor
+// (geoAudit.service.js) y mismo async (status + progreso en errorMsg). `rawData` guarda
+// las señales de los dos sitios leídas en la misma corrida y una foto del diagnóstico
+// propio de ese momento (sin FK: borrar ese GeoAudit no rompe la comparación). Ver
+// "GEO de un competidor" en docs/claude/marketing-geo-seo.md.
+model GeoCompetitorAudit {
+  id             Int      @id @default(autoincrement())
+  workspaceId    Int
+  projectId      Int
+  competitorName String
+  url            String
+  status         String   @default("pending") // pending | running | completed | failed
+  score          Int?
+  citability     Int?
+  brandAuthority Int?
+  eeat           Int?
+  technical      Int?
+  schema         Int?
+  platforms      Int?
+  findings       String   @default("[]") // JSON: los items de la IA sobre el sitio del competidor
+  rawData        String? // JSON: { competitorSignals, ownSignals, ownUrl, ownAudit }
+  errorMsg       String?
+  tokensUsed     Int?
+  createdById    Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([projectId, createdAt])
 }
 
 // Vínculo (auditId, itemIndex) -> taskId: qué recomendación de un GeoAudit ya

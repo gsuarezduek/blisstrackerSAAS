@@ -435,6 +435,10 @@ GET    /api/marketing/geo/audits/:id             # detalle completo de un audit
 DELETE /api/marketing/geo/audits/:id             # elimina audit
 GET    /api/marketing/geo/audits/:id/llms-txt    # genera contenido llms.txt con Claude
 POST   /api/marketing/geo/audits/:id/schema      # genera JSON-LD Schema.org sugerido
+POST   /api/marketing/projects/:id/geo/competitor-audits            # GEO de un competidor — { competitorId } (de Visibilidad IA, con dominio) o { url, name? }; async → { auditId }. El proyecto necesita websiteUrl; la URL propia → 400; una en curso por proyecto → 409; sin presupuesto → 429
+GET    /api/marketing/projects/:id/geo/competitor-audits            # las últimas 20 del proyecto
+GET    /api/marketing/projects/:id/geo/competitor-audits/:auditId   # detalle (polling) + comparison { scores, signals: { rows, schemaTypes, summary }, pagesCrawled }
+DELETE /api/marketing/projects/:id/geo/competitor-audits/:auditId
 
 # Marketing — OAuth callbacks (sin auth — vienen de Google/Meta/TikTok)
 GET    /api/marketing/integrations/google/callback          # callback Google OAuth

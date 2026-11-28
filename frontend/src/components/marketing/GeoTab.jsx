@@ -7,6 +7,7 @@ import CreateTaskModal from './geo/CreateTaskModal'
 import CrossProjectPanel from './geo/CrossProjectPanel'
 import GeoAuditResults from './geo/GeoAuditResults'
 import AuditHistoryPanel from './geo/AuditHistoryPanel'
+import CompetitorCompare from './geo/CompetitorCompare'
 import GeoModals from './geo/GeoModals'
 import { printGeoAudit } from './geo/printGeoAudit'
 import { SEVERITY_ORDER } from './geo/geoHelpers'
@@ -300,6 +301,11 @@ export default function GeoTab({ projectId, projects, onSelectProject }) {
           projectId={projectId}
           onCreateTask={setTaskModal}
         />
+      )}
+
+      {/* GEO de un competidor: mismo diagnóstico sobre su sitio, comparado con el propio */}
+      {projectId && selectedProject && !noUrl && (
+        <CompetitorCompare projectId={projectId} onCreateTask={title => setTaskModal({ title })} />
       )}
 
       {/* Historial de audits */}
