@@ -37,6 +37,9 @@ export const HOW_TO_CATALOG = {
           { text: 'Armá esta lista una vez, a la mañana: lo que realmente entra en el día.', tone: 'do' },
           { text: 'Si algo no va a entrar, devolvelo al Backlog desde el menú ⋯ — mejor eso que arrastrarlo una semana.', tone: 'do' },
           { text: 'No la uses como segundo Backlog: si tiene 40 tareas, dejó de decirte qué hacer ahora.', tone: 'dont' },
+          { text: 'Si una tarea tiene varios pasos, partila en subtareas (al crearla, una por línea, o desde su detalle) y tildalos a medida que avanzás: el "2/4" de la tarjeta dice cuánto falta sin abrirla.', tone: 'do' },
+          { text: 'Si los pasos se repiten en las tareas de un proyecto, guardalos como plantilla desde el detalle de la tarea ("Plantillas") y la próxima vez elegila al crearla.', tone: 'do' },
+          { text: 'No uses las subtareas para cosas que necesitan su propio tiempo o responsable: para eso está "Convertir en tarea".', tone: 'dont' },
         ],
       },
       {
@@ -44,6 +47,7 @@ export const HOW_TO_CATALOG = {
         bullets: [
           { text: 'La tarjeta "Ahora" sugiere de acá cuando no tenés nada en curso y nada destacado: primero las pausadas, después las pendientes.' },
           { text: 'Al terminar la jornada, lo que quede abierto pasa a mañana y sigue en esta lista.' },
+          { text: 'La tarjeta "Ahora" muestra las subtareas de la tarea en curso para tildarlas sin abrir nada. Tildar la última no completa la tarea: eso lo decidís vos.' },
         ],
       },
       {
@@ -77,6 +81,7 @@ export const HOW_TO_CATALOG = {
         id: 'conecta',
         bullets: [
           { text: 'Proyectos, Objetivos, Tareas recurrentes y otras funcionalidades pueden crear tareas directo en tu Backlog.' },
+          { text: 'Una tarea del Backlog puede llevar sus subtareas desde antes de activarla: cuando la pasás a hoy, llega con los pasos ya pensados.' },
         ],
       },
       {

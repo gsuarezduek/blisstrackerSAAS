@@ -1369,6 +1369,18 @@ const tools = [
     request: ({ taskId, text }) => ({ method: 'POST', path: `/tasks/${taskId}/checklist`, body: { text } }),
   },
   {
+    name: 'task_checklist_templates',
+    description: 'Lista las plantillas de subtareas de un proyecto: checklists que el equipo guardó para los trabajos que se repiten en esa cuenta (ej. "Nota de blog": redactar, revisar, publicar). Antes de armar a mano el checklist de una tarea, fijate si ya hay una plantilla para ese tipo de trabajo.',
+    inputSchema: { projectId: z.number().int() },
+    request: ({ projectId }) => ({ method: 'GET', path: `/projects/${projectId}/checklist-templates` }),
+  },
+  {
+    name: 'task_checklist_apply_template',
+    description: 'Copia los pasos de una plantilla del proyecto al final del checklist de una tarea, sin tildar. La plantilla tiene que ser del mismo proyecto que la tarea. Si no entran todos (tope de 20 por tarea) no agrega ninguno. Devuelve el checklist completo.',
+    inputSchema: { taskId: z.number().int(), templateId: z.number().int() },
+    request: ({ taskId, templateId }) => ({ method: 'POST', path: `/tasks/${taskId}/checklist/from-template`, body: { templateId } }),
+  },
+  {
     name: 'task_delete',
     description: 'Elimina una tarea de agente abierta de tu lista de trabajo (las tuyas o las delegadas a "cualquiera de mis agentes"). No sirve para tareas de personas ni para tareas ya completadas. scope "series" en una tarea recurrente elimina la serie y sus instancias abiertas (las completadas quedan en el historial).',
     inputSchema: {

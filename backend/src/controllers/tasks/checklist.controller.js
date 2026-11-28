@@ -3,7 +3,7 @@ const { getTaskWithAccess } = require('../comments.controller')
 const { getOrCreateWorkDay } = require('../../lib/workDay')
 const { todayString } = require('../../utils/dates')
 const { taskInclude } = require('./_shared')
-const { MAX_ITEMS_PER_TASK, cleanText, parseChecklistInput } = require('../../lib/taskChecklist')
+const { MAX_ITEMS_PER_TASK, cleanText, parseChecklistInput, parseChecklistTemplate } = require('../../lib/taskChecklist')
 
 // Subtareas de una tarea (checklist). Ver Task.checklist en schema.prisma: son ítems de
 // texto con tilde, NO Task — si lo fueran habría que excluirlas a mano de cada consulta
@@ -48,6 +48,57 @@ async function listChecklist(req, res, next) {
   } catch (err) { next(err) }
 }
 
+// Agrega `texts` al final del checklist respetando el tope. Devuelve el mensaje de error
+// si no entran (no agrega ninguno: entrar a medias dejaría la lista cortada en un lugar
+// que nadie eligió), o null si los agregó. Lo comparten "agregar" y "usar plantilla".
+async function appendItems(taskId, texts) {
+  const count = await prisma.taskChecklistItem.count({ where: { taskId } })
+  if (count + texts.length > MAX_ITEMS_PER_TASK) {
+    return count === 0
+      ? `Una tarea admite hasta ${MAX_ITEMS_PER_TASK} subtareas. Si necesitás más, conviene partirla en varias tareas.`
+      : `Una tarea admite hasta ${MAX_ITEMS_PER_TASK} subtareas y esta ya tiene ${count}: no entran ${texts.length} más. Si necesitás más, conviene partirla en varias tareas.`
+  }
+
+  const last = await prisma.taskChecklistItem.findFirst({
+    where: { taskId },
+    orderBy: { order: 'desc' },
+    select: { order: true },
+  })
+  const base = (last?.order ?? -1) + 1
+
+  await prisma.taskChecklistItem.createMany({
+    data: texts.map((text, i) => ({ taskId, text, order: base + i })),
+  })
+  return null
+}
+
+// "Usar plantilla": copia los pasos de una plantilla del proyecto de la tarea al final
+// de su checklist, sin tildar. La plantilla tiene que ser del MISMO proyecto: es lo que
+// hace que el selector muestre solo las de esa cuenta, y el backend no confía en que el
+// cliente haya filtrado. Copia, no vincula — ver ChecklistTemplate en schema.prisma.
+async function applyTemplate(req, res, next) {
+  try {
+    const taskId = Number(req.params.id)
+    const task = await getTaskWithAccess(req, taskId)
+    if (!task) return res.status(403).json({ error: 'No tenés acceso a esta tarea' })
+
+    const templateId = Number(req.body?.templateId)
+    if (!Number.isInteger(templateId)) return res.status(400).json({ error: 'templateId requerido' })
+    const template = task.projectId
+      ? await prisma.checklistTemplate.findFirst({ where: { id: templateId, projectId: task.projectId } })
+      : null
+    if (!template) return res.status(404).json({ error: 'Plantilla no encontrada en el proyecto de esta tarea' })
+
+    const texts = parseChecklistTemplate(template.items)
+    if (texts.length === 0) return res.status(400).json({ error: 'La plantilla está vacía' })
+
+    const error = await appendItems(taskId, texts)
+    if (error) return res.status(400).json({ error })
+
+    res.status(201).json(await listItems(taskId))
+  } catch (err) { next(err) }
+}
+
 async function addItem(req, res, next) {
   try {
     const taskId = Number(req.params.id)
@@ -58,23 +109,8 @@ async function addItem(req, res, next) {
     const texts = parseChecklistInput(req.body?.text)
     if (texts.length === 0) return res.status(400).json({ error: 'Escribí la subtarea' })
 
-    const count = await prisma.taskChecklistItem.count({ where: { taskId } })
-    if (count + texts.length > MAX_ITEMS_PER_TASK) {
-      return res.status(400).json({
-        error: `Una tarea admite hasta ${MAX_ITEMS_PER_TASK} subtareas. Si necesitás más, conviene partirla en varias tareas.`,
-      })
-    }
-
-    const last = await prisma.taskChecklistItem.findFirst({
-      where: { taskId },
-      orderBy: { order: 'desc' },
-      select: { order: true },
-    })
-    const base = (last?.order ?? -1) + 1
-
-    await prisma.taskChecklistItem.createMany({
-      data: texts.map((text, i) => ({ taskId, text, order: base + i })),
-    })
+    const error = await appendItems(taskId, texts)
+    if (error) return res.status(400).json({ error })
 
     res.status(201).json(await listItems(taskId))
   } catch (err) { next(err) }
@@ -135,9 +171,16 @@ async function reorderItems(req, res, next) {
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : []
     if (ids.length === 0) return res.status(400).json({ error: 'ids requerido' })
 
-    const own = await prisma.taskChecklistItem.findMany({ where: { taskId }, select: { id: true } })
+    const own = await prisma.taskChecklistItem.findMany({
+      where: { taskId }, select: { id: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }],
+    })
     const ownIds = new Set(own.map(i => i.id))
-    const ordered = ids.filter(id => ownIds.has(id))
+    const listed = [...new Set(ids.filter(id => ownIds.has(id)))]
+    // Lo que no vino en `ids` (otra pestaña agregó un ítem mientras se arrastraba) va
+    // al final en su orden actual: si conservara su `order` viejo chocaría con los
+    // índices recién asignados y el orden resultante dependería del desempate por id.
+    const listedSet = new Set(listed)
+    const ordered = [...listed, ...own.map(i => i.id).filter(id => !listedSet.has(id))]
 
     await prisma.$transaction(
       ordered.map((id, i) => prisma.taskChecklistItem.update({ where: { id }, data: { order: i } }))
@@ -195,5 +238,5 @@ async function convertItemToTask(req, res, next) {
 }
 
 module.exports = {
-  listChecklist, addItem, updateItem, removeItem, reorderItems, convertItemToTask, listItems,
+  listChecklist, addItem, applyTemplate, updateItem, removeItem, reorderItems, convertItemToTask, listItems,
 }

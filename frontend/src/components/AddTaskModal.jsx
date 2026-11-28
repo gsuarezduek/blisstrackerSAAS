@@ -10,6 +10,7 @@ import { fmtBytes, iconFor } from '../lib/fileIcons'
 import { TriangleAlert, Lightbulb, Paperclip, Repeat, CalendarDays, ListChecks } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
+import { useChecklistTemplates } from './dashboard/ChecklistTemplates'
 
 const MONTH_NAMES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 
@@ -608,6 +609,12 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Subtareas <span className="font-normal text-gray-400 dark:text-gray-500">(una por línea)</span>
                 </label>
+                <TemplatePicker projectId={projectId} onPick={t => setChecklistText(prev => {
+                  // Se suma a lo que ya estaba escrito, no lo pisa: puede venir de otra
+                  // plantilla o de pasos propios de esta tarea.
+                  const current = prev.trim()
+                  return (current ? current + '\n' : '') + t.items.join('\n')
+                })} />
                 <textarea
                   rows={3}
                   value={checklistText}
@@ -845,5 +852,29 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
         </form>
       </div>
     </div>
+  )
+}
+
+// "Usar plantilla" del campo Subtareas: solo aparece si el proyecto elegido tiene
+// plantillas (ver ChecklistTemplates.jsx). Precarga el texto; el backend las guarda
+// como cualquier subtarea escrita a mano.
+function TemplatePicker({ projectId, onPick }) {
+  const { templates } = useChecklistTemplates(projectId, !!projectId)
+  if (templates.length === 0) return null
+  return (
+    <select
+      aria-label="Usar plantilla de subtareas"
+      value=""
+      onChange={e => {
+        const t = templates.find(x => String(x.id) === e.target.value)
+        if (t) onPick(t)
+      }}
+      className="mb-1.5 w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+    >
+      <option value="">Usar una plantilla del proyecto…</option>
+      {templates.map(t => (
+        <option key={t.id} value={t.id}>{t.name} ({t.items.length})</option>
+      ))}
+    </select>
   )
 }

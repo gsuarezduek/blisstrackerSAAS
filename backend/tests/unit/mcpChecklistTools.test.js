@@ -29,10 +29,19 @@ describe('tools del checklist', () => {
     )
   })
 
+  test('plantillas: listar las del proyecto y aplicar una a la tarea', () => {
+    expect(byName('task_checklist_templates').request({ projectId: 4 })).toEqual({
+      method: 'GET', path: '/projects/4/checklist-templates',
+    })
+    expect(byName('task_checklist_apply_template').request({ taskId: 7, templateId: 3 })).toEqual({
+      method: 'POST', path: '/tasks/7/checklist/from-template', body: { templateId: 3 },
+    })
+  })
+
   // Las tres devuelven la lista completa, así que no declaran `shape` de tarea: un
   // array de ítems no es un array de tareas y compactTask no tiene nada que recortar.
   test('no declaran shape de tarea', () => {
-    for (const n of ['task_checklist_list', 'task_checklist_set', 'task_checklist_add']) {
+    for (const n of ['task_checklist_list', 'task_checklist_set', 'task_checklist_add', 'task_checklist_apply_template']) {
       expect(byName(n).shape).toBeUndefined()
     }
   })

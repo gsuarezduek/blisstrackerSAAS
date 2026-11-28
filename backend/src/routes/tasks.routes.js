@@ -56,6 +56,7 @@ router.delete('/:id/attachments/:fileId',       attachments.removeAttachment)
 // Subtareas (checklist). Todas devuelven la lista completa de la tarea, no el ítem suelto.
 router.get('/:id/checklist',                    checklist.listChecklist)
 router.post('/:id/checklist',                   checklist.addItem)
+router.post('/:id/checklist/from-template',     checklist.applyTemplate)
 router.patch('/:id/checklist/reorder',          checklist.reorderItems)
 router.patch('/:id/checklist/:itemId',          checklist.updateItem)
 router.delete('/:id/checklist/:itemId',         checklist.removeItem)

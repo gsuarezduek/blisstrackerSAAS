@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
 import api from '../../api/client'
 import { checklistProgress } from '../../utils/format'
-import { Plus, X, Pencil, ArrowUpRight } from 'lucide-react'
+import { Plus, X, Pencil, ArrowUpRight, GripVertical } from 'lucide-react'
 import { Icon } from '../ui/Icon'
+import { ChecklistTemplatePanel } from './ChecklistTemplates'
 
 // Subtareas de una tarea (checklist). Un solo componente para los tres lugares donde
 // aparece, con `variant`:
@@ -19,7 +20,28 @@ import { Icon } from '../ui/Icon'
 //
 // El tilde es optimista: se pinta al instante y se revierte si el servidor falla. Es el
 // gesto más repetido de la feature y esperar el round-trip lo haría sentir pesado.
-export default function TaskChecklist({ task, onUpdate, variant = 'full' }) {
+//
+// Reordenar: arrastrando la manija (drag & drop nativo, mismo patrón que las cuentas de
+// Finanzas), solo en 'full'. En 'compact' no: la fila del Dashboard ya es arrastrable en
+// otras vistas y una segunda zona de arrastre adentro de una fila angosta se pisa con el
+// click de tildar.
+
+// Mueve `dragId` al lugar de `targetId`: arrastrado hacia abajo queda debajo del
+// destino, hacia arriba queda encima.
+export function moveItem(list, dragId, targetId) {
+  const from = list.findIndex(i => i.id === dragId)
+  const to = list.findIndex(i => i.id === targetId)
+  if (from === -1 || to === -1 || from === to) return list
+  const next = [...list]
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  return next
+}
+
+// `withTemplates` (solo el detalle de la tarea): suma "Plantillas" para usar una
+// plantilla del proyecto o guardar este checklist como una. En NowCard no: ahí se tilda
+// mientras se trabaja, no se arma el checklist.
+export default function TaskChecklist({ task, onUpdate, variant = 'full', withTemplates = false }) {
   const items = Array.isArray(task.checklist) ? task.checklist : []
   const progress = checklistProgress(task)
   const compact = variant === 'compact'
@@ -29,8 +51,13 @@ export default function TaskChecklist({ task, onUpdate, variant = 'full' }) {
   const [busy, setBusy] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [editText, setEditText] = useState('')
+  const [showTemplates, setShowTemplates] = useState(false)
+  const projectId = task.projectId ?? task.project?.id
+  const [dragId, setDragId] = useState(null)
+  const [overId, setOverId] = useState(null)
   const addRef = useRef(null)
   const editRef = useRef(null)
+  const canDrag = !compact && items.length > 1 && editingId == null
 
   useEffect(() => { if (adding) addRef.current?.focus() }, [adding])
   useEffect(() => { if (editingId) editRef.current?.focus() }, [editingId])
@@ -88,6 +115,28 @@ export default function TaskChecklist({ task, onUpdate, variant = 'full' }) {
     } catch (err) { fail(err, previous) }
   }
 
+  function endDrag() { setDragId(null); setOverId(null) }
+
+  async function drop(targetId) {
+    const next = moveItem(items, dragId, targetId)
+    endDrag()
+    if (next === items) return
+    const previous = items
+    apply(next) // optimista: el ítem queda donde se soltó mientras guarda
+    try {
+      const { data } = await api.patch(`/tasks/${task.id}/checklist/reorder`, { ids: next.map(i => i.id) })
+      apply(data)
+    } catch (err) { fail(err, previous) }
+  }
+
+  async function applyTemplate(template) {
+    try {
+      const { data } = await api.post(`/tasks/${task.id}/checklist/from-template`, { templateId: template.id })
+      apply(data)
+      setShowTemplates(false)
+    } catch (err) { fail(err) }
+  }
+
   // La subtarea que creció: sale del checklist y pasa a ser una tarea de verdad en el
   // mismo proyecto. El Dashboard la verá en su próximo refresco; acá solo se actualiza
   // el checklist, que es lo que cambió en esta tarea.
@@ -126,8 +175,24 @@ export default function TaskChecklist({ task, onUpdate, variant = 'full' }) {
       )}
 
       <ul className="flex flex-col">
-        {items.map(item => (
-          <li key={item.id} className="group/item flex items-start gap-2 py-1">
+        {items.map((item, idx) => {
+          // Línea guía del lugar donde va a caer: arriba del destino si se sube, abajo si se baja.
+          const dragIdx = items.findIndex(i => i.id === dragId)
+          const isTarget = overId === item.id && dragId != null && dragId !== item.id
+          const guide = isTarget ? (dragIdx > idx ? 'border-t-2 border-t-primary-500' : 'border-b-2 border-b-primary-500') : 'border-y-2 border-y-transparent'
+          return (
+          <li key={item.id} data-testid={`checklist-item-${item.id}`}
+            draggable={canDrag}
+            onDragStart={canDrag ? (e => { setDragId(item.id); e.dataTransfer.effectAllowed = 'move' }) : undefined}
+            onDragOver={canDrag ? (e => { e.preventDefault(); if (overId !== item.id) setOverId(item.id) }) : undefined}
+            onDrop={canDrag ? (e => { e.preventDefault(); drop(item.id) }) : undefined}
+            onDragEnd={canDrag ? endDrag : undefined}
+            className={`group/item flex items-start gap-2 ${compact ? 'py-1' : `py-0.5 ${guide}`} ${dragId === item.id ? 'opacity-40' : ''}`}>
+            {canDrag && (
+              <span className="mt-0.5 -ml-1 text-gray-300 dark:text-gray-600 cursor-grab active:cursor-grabbing flex-shrink-0 opacity-0 group-hover/item:opacity-100 transition-opacity" title="Arrastrá para reordenar" aria-hidden="true">
+                <Icon as={GripVertical} size={14} />
+              </span>
+            )}
             <button
               type="button"
               onClick={() => toggle(item)}
@@ -189,7 +254,8 @@ export default function TaskChecklist({ task, onUpdate, variant = 'full' }) {
               </button>
             </span>
           </li>
-        ))}
+          )
+        })}
       </ul>
 
       {!compact && (
@@ -216,12 +282,29 @@ export default function TaskChecklist({ task, onUpdate, variant = 'full' }) {
             </button>
           </div>
         ) : (
-          <button type="button" onClick={() => setAdding(true)}
-            className="mt-1.5 inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
-            <Icon as={Plus} size={14} />
-            {items.length === 0 ? 'Agregar subtareas' : 'Agregar otra'}
-          </button>
+          <div className="mt-1.5 flex items-center gap-4">
+            <button type="button" onClick={() => setAdding(true)}
+              className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
+              <Icon as={Plus} size={14} />
+              {items.length === 0 ? 'Agregar subtareas' : 'Agregar otra'}
+            </button>
+            {withTemplates && projectId && (
+              <button type="button" onClick={() => setShowTemplates(v => !v)} aria-expanded={showTemplates}
+                className="text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
+                Plantillas
+              </button>
+            )}
+          </div>
         )
+      )}
+
+      {!compact && withTemplates && projectId && showTemplates && (
+        <ChecklistTemplatePanel
+          projectId={projectId}
+          items={items}
+          onApply={applyTemplate}
+          onClose={() => setShowTemplates(false)}
+        />
       )}
     </div>
   )

@@ -829,7 +829,7 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
 
           {/* Subtareas (checklist) — ver TaskChecklist.jsx: no son Task, son texto + tilde */}
           <div className="mt-4">
-            <TaskChecklist task={task} onUpdate={handleChecklistUpdate} />
+            <TaskChecklist task={task} onUpdate={handleChecklistUpdate} withTemplates />
           </div>
 
           {/* Adjuntos — viven en Archivos del proyecto, solo se linkean acá */}

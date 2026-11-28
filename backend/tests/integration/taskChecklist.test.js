@@ -211,3 +211,42 @@ describe('POST /tasks/:id/checklist/:itemId/to-task — convertir en tarea', () 
     expect(prisma.task.create.mock.calls[0][0].data).toMatchObject({ isBacklog: true })
   })
 })
+
+describe('PATCH /tasks/:id/checklist/reorder — arrastrar para reordenar', () => {
+  const THREE = [
+    { id: 10, text: 'uno', done: false, order: 0 },
+    { id: 11, text: 'dos', done: false, order: 1 },
+    { id: 12, text: 'tres', done: false, order: 2 },
+  ]
+
+  beforeEach(() => {
+    prisma.taskChecklistItem.findMany.mockResolvedValue(THREE)
+    prisma.taskChecklistItem.update.mockResolvedValue({})
+    prisma.$transaction.mockResolvedValue([])
+  })
+
+  const orders = () => prisma.taskChecklistItem.update.mock.calls.map(([a]) => [a.where.id, a.data.order])
+
+  it('asigna el orden en el que vienen los ids', async () => {
+    const res = await req('patch', '/reorder').send({ ids: [12, 10, 11] })
+    expect(res.status).toBe(200)
+    expect(orders()).toEqual([[12, 0], [10, 1], [11, 2]])
+  })
+
+  it('ignora ids de otra tarea y repetidos', async () => {
+    await req('patch', '/reorder').send({ ids: [11, 99, 11, 10, 12] })
+    expect(orders()).toEqual([[11, 0], [10, 1], [12, 2]])
+  })
+
+  it('un ítem que no vino en la lista va al final, sin chocar con los índices nuevos', async () => {
+    // Se agregó el 12 en otra pestaña mientras se arrastraba: el cliente sólo conoce 10 y 11.
+    await req('patch', '/reorder').send({ ids: [11, 10] })
+    expect(orders()).toEqual([[11, 0], [10, 1], [12, 2]])
+  })
+
+  it('sin ids devuelve 400', async () => {
+    const res = await req('patch', '/reorder').send({ ids: [] })
+    expect(res.status).toBe(400)
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+  })
+})

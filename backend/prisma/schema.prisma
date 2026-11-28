@@ -447,6 +447,7 @@ model User {
   taskChecklistItemsDone            TaskChecklistItem[]         @relation("ChecklistDoneBy")
   situationEntriesCreated           ProjectSituationEntry[]     @relation("SituationEntryCreatedBy")
   situationEntriesUpdated           ProjectSituationEntry[]     @relation("SituationEntryUpdatedBy")
+  checklistTemplatesCreated         ChecklistTemplate[]         @relation("ChecklistTemplateCreatedBy")
   cannibalResolutions               CannibalResolution[]
   taskFollows                       TaskFollow[]                @relation("TaskFollower")
   deletedNoticesAssigned            DeletedTaskNotice[]         @relation("DeletedNoticeAssignee")
@@ -754,6 +755,7 @@ model Project {
   notifications            Notification[]
   links                    ProjectLink[]
   situationEntries         ProjectSituationEntry[]
+  checklistTemplates       ChecklistTemplate[]
   geoAudits                GeoAudit[]
   geoVisibilityPrompts     GeoVisibilityPrompt[]
   geoVisibilityCompetitors GeoVisibilityCompetitor[]
@@ -1225,6 +1227,28 @@ model TaskChecklistItem {
   updatedAt DateTime  @updatedAt
 
   @@index([taskId, order])
+}
+
+// Plantilla de subtareas de un proyecto: los pasos que se repiten en las tareas de esa
+// cuenta ("publicar una nota": redactar, revisar, subir, compartir) guardados una vez y
+// aplicados a cualquier tarea del proyecto. Aplicar COPIA los textos como ítems nuevos
+// sin tildar: la plantilla no queda vinculada a la tarea, así que editarla o borrarla
+// no toca ningún checklist ya armado. `items` es JSON de strings, mismo formato que
+// TaskRecurrence.checklist (lo lee parseChecklistTemplate). Por proyecto y no por
+// workspace: los pasos de una cuenta no son los de otra, y la lista del selector tiene
+// que ser corta para servir.
+model ChecklistTemplate {
+  id          Int      @id @default(autoincrement())
+  projectId   Int
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  items       String
+  createdById Int?
+  createdBy   User?    @relation("ChecklistTemplateCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([projectId, name])
 }
 
 // Plantilla de tarea recurrente. Genera instancias Task (con scheduledFor + recurrenceId) que

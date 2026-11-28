@@ -97,7 +97,8 @@ POST   /api/tasks/:id/attachments/:fileId/confirm    # valida tamaño real + mag
 DELETE /api/tasks/:id/attachments/:fileId            # saca el vínculo (el archivo sigue en Archivos del proyecto)
 GET    /api/tasks/:id/checklist                      # subtareas (TaskChecklistItem) — el detalle las pide acá porque no todo taskInclude las trae
 POST   /api/tasks/:id/checklist                      # { text } — un text de varias líneas entra como varias subtareas (tope 20 por tarea)
-PATCH  /api/tasks/:id/checklist/reorder              # { ids: [...] } — orden manual (sin consumidores todavía: el drag es fase 2)
+POST   /api/tasks/:id/checklist/from-template        # { templateId } — copia los pasos de una ChecklistTemplate del MISMO proyecto al final, sin tildar; si no entran en el tope de 20 → 400 sin agregar ninguno
+PATCH  /api/tasks/:id/checklist/reorder              # { ids: [...] } — orden manual (lo usa el arrastre del checklist); los ítems que no vinieron en ids van al final
 PATCH  /api/tasks/:id/checklist/:itemId              # { done? , text? } — tildar/destildar o editar el texto
 DELETE /api/tasks/:id/checklist/:itemId              # borra la subtarea
 POST   /api/tasks/:id/checklist/:itemId/to-task      # "Convertir en tarea": crea una Task real en el mismo proyecto y saca el ítem
@@ -133,6 +134,10 @@ PATCH  /api/projects/:id/accesos/:accessId                # edita: clave ausente
 DELETE /api/projects/:id/accesos/:accessId
 GET    /api/projects/:id/accesos/:accessId/reveal         # ?field=password|twofa — descifra UN dato y lo registra en el historial
 GET    /api/projects/:id/accesos/logs                     # historial: ?type=changes|reveals|all, ?accessId=, ?limit= (máx 100). Nunca devuelve valores, solo qué campo cambió
+GET    /api/projects/:id/checklist-templates         # plantillas de subtareas del proyecto { templates: [{ id, name, items[], createdBy, canDelete }] } — cualquier miembro
+POST   /api/projects/:id/checklist-templates         # { name, items } (array o texto de varias líneas); nombre repetido en el proyecto → 409; tope 30
+PATCH  /api/projects/:id/checklist-templates/:templateId  # { name?, items? } — cualquier miembro
+DELETE /api/projects/:id/checklist-templates/:templateId  # solo quien la creó o admin/owner; no toca los checklists que ya la usaron
 GET    /api/projects/:id/situation                   # hojas de la Situación de la cuenta, la más nueva primero (isCurrent, canDelete) — cualquier miembro del workspace
 POST   /api/projects/:id/situation                   # hoja nueva { content } (no vacía); la anterior pasa al historial
 PATCH  /api/projects/:id/situation/:entryId          # edita la hoja actual { content }; sobre una anterior → 409 (solo lectura)
