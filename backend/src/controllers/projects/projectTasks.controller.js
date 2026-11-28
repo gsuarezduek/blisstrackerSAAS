@@ -49,7 +49,7 @@ async function projectTasks(req, res, next) {
         include: {
           user:      { select: { id: true, name: true, avatar: true } },
           createdBy: { select: { id: true, name: true } },
-          _count:    { select: { comments: true } },
+          _count:    { select: { comments: true, files: { where: { file: { status: 'ready', deletedAt: null } } } } },
           sessions:  { select: { startedAt: true, endedAt: true } },
           agent:     { select: { id: true, label: true, color: true, teamRole: true } }, // tarea de agente: la ejecuta un agente de IA de esa persona
           createdByAgent: { select: { id: true, label: true } }, // la creó un agente (el detalle lo muestra)
@@ -67,6 +67,11 @@ async function projectTasks(req, res, next) {
       blockedReason: task.blockedReason, createdAt: task.createdAt, startedAt: task.startedAt,
       pausedAt: task.pausedAt, pausedMinutes: task.pausedMinutes, sessions: task.sessions,
       projectId: task.projectId, _count: task._count, recurrenceId: task.recurrenceId,
+      // `userId`/`createdById` van en la fila además del agrupador `byUser`: el detalle
+      // (`TaskCommentsModal`) decide con ellos quién puede completar y quién editar, y
+      // sin ellos el responsable abría su propia tarea desde acá sin ninguna de las dos
+      // acciones (el Dashboard no lo sufría porque devuelve la fila sin re-mapear).
+      userId: task.user.id, createdById: task.createdById,
       createdBy: task.createdBy?.id !== task.user.id ? task.createdBy : null,
       isAgentTask: task.isAgentTask, agent: task.agent, agentName: task.agentName,
       // El include ya traía `createdByAgent` y este map lo descartaba, así que la
@@ -146,6 +151,7 @@ async function projectCompletedHistory(req, res, next) {
     res.json({
       tasks: tasks.slice(0, TAKE).map(t => ({
         id: t.id, description: t.description, completedAt: t.completedAt, user: t.user,
+        userId: t.user.id, createdById: t.createdById, // mismo motivo que en `shape`: el detalle los usa para los permisos
         startedAt: t.startedAt, pausedMinutes: t.pausedMinutes, minutesOverride: t.minutesOverride,
         _count: t._count,
         isAgentTask: t.isAgentTask, agent: t.agent, agentName: t.agentName,

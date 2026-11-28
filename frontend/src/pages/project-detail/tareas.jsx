@@ -5,7 +5,7 @@ import DateRangeFilter from '../../components/DateRangeFilter'
 import RoleBadge from '../../components/RoleBadge'
 import UserLink from '../../components/UserLink'
 import { Card, Avatar, StatusBadge, STATUS_META } from './ui'
-import { Repeat, MessageSquare, Pencil } from 'lucide-react'
+import { Repeat, MessageSquare, Paperclip, Pencil } from 'lucide-react'
 import { Icon } from '../../components/ui/Icon'
 import AgentTag from '../../components/ui/AgentTag'
 import AgentAvatar from '../../components/ui/AgentAvatar'
@@ -31,6 +31,7 @@ const FILTERS = [
 
 function TaskRow({ task, onOpenComments, hideAgentTag = false }) {
   const comments = task._count?.comments ?? 0
+  const files = task._count?.files ?? 0
   const blocked = task.status === 'BLOCKED'
   return (
     <li className={`px-4 py-3 ${blocked ? 'bg-red-50/60 dark:bg-red-900/10' : ''}`}>
@@ -48,6 +49,11 @@ function TaskRow({ task, onOpenComments, hideAgentTag = false }) {
             <button type="button" onClick={() => onOpenComments(task)} className="inline-flex items-center gap-1 hover:text-primary-600 dark:hover:text-primary-400">
               <Icon as={MessageSquare} size={13} />{comments > 0 ? comments : 'Comentar'}
             </button>
+            {files > 0 && (
+              <button type="button" onClick={() => onOpenComments(task)} title="Adjuntos" className="inline-flex items-center gap-1 hover:text-primary-600 dark:hover:text-primary-400">
+                <Icon as={Paperclip} size={13} />{files}
+              </button>
+            )}
           </div>
           {blocked && task.blockedReason && (
             <p className="mt-1.5 text-xs text-red-700 dark:text-red-400 border-l-2 border-red-300 dark:border-red-700 pl-2">{task.blockedReason}</p>

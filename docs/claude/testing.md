@@ -72,6 +72,7 @@ backend/
       backlog.test.js
       projectLinks.test.js
       projectModules.test.js              # Marketing/Contenido por proyecto: el gate de las dos secciones (404, no 403, ni para un admin), que el gate de privacidad corre primero, el endpoint que los prende/apaga (una clave ausente no pisa la otra) y las piezas que dejan de aparecer en el buscador global
+      projectTasksShape.test.js           # la pestaña Tareas del proyecto re-mapea la fila con un `shape()`: fija que lleve `userId`/`createdById` (el detalle los usa para mostrar Completar y editar) y el `_count.files` filtrado del badge 📎
       projectAccess.test.js               # accesos del proyecto: editar sin revelar el secreto (clave ausente = sin cambios), no inventar cambios al reescribir el mismo valor, y el historial (alta/edición/baja/reveal) sin valores
       vacation.controller.test.js         # usa fechas dinámicas (futureDate) para respetar validación ≥48h
       chat.controller.test.js             # @everyone/@equipo/menciones individuales, responder=mención (+dedup), canal privado y proyecto privado, permisos de editar/eliminar/fijar, listChannels expone lastReadAt (null si nunca abrí el canal)
