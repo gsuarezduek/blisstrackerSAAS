@@ -2358,17 +2358,6 @@ const tools = [
     }),
   },
 
-  // ── Briefs del proyecto (relevamiento del cliente, solo lectura) ─────────
-  // Solo lectura a propósito: el PUT reemplaza TODAS las respuestas del brief
-  // (descarta las claves que no vienen), así que una escritura parcial de un
-  // agente borraría en silencio lo que cargó el equipo.
-  {
-    name: 'project_briefs_list',
-    description: 'Lee los Briefs del proyecto: el relevamiento del cliente (marca, público, competencia, objetivos por servicio). Devuelve `briefs: [{ type, answers, updatedAt }]`. `type` es uno de memoria (notas libres del equipo sobre el cliente), marca (documento madre: qué hace la empresa, público, identidad, competencia), organico (RRSS), meta_ads, web, seo_sem, crm. `answers` es `{ claveDelCampo: respuesta }` con claves descriptivas (ej. `nombre_marca`, `publico_principal`, `competencia_directa`); solo vienen los campos respondidos. Si devuelve 403 la sección de Briefs está apagada para ese proyecto (se prende desde la ficha → Ajustes). Leelo antes de producir contenido, campañas o propuestas para un cliente.',
-    inputSchema: { ...projectIdParam },
-    request: ({ projectId }) => ({ method: 'GET', path: `/projects/${projectId}/briefs` }),
-  },
-
   // ── Situación de la cuenta (hojas acumulables por proyecto) ─────────────
   {
     name: 'project_situation_list',

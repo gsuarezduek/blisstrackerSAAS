@@ -31,7 +31,7 @@ Reglas que no se negocian:
 
 // Prefijo de nombre de tool → sección de la guía. El orden define el orden de aparición.
 const AREAS = [
-  { key: 'general',    label: 'General',                match: n => ['bliss_guide', 'bliss_tools', 'bliss_run', 'whoami', 'list_projects', 'project_connections', 'services_list', 'project_update_services'].includes(n) || n.startsWith('project_situation_') || n === 'project_briefs_list' },
+  { key: 'general',    label: 'General',                match: n => ['bliss_guide', 'bliss_tools', 'bliss_run', 'whoami', 'list_projects', 'project_connections', 'services_list', 'project_update_services'].includes(n) || n.startsWith('project_situation_') },
   { key: 'nube',       label: 'Nube del proyecto',      match: n => n.startsWith('project_file') || n === 'project_folder_create' },
   { key: 'tareas',     label: 'Tareas y jornada',       match: n => n.startsWith('task') },
   { key: 'equipo',     label: 'Equipo y productividad', match: n => n.startsWith('team_') },
@@ -74,12 +74,7 @@ const SECTIONS = {
 - \`project_situation_list\` las lee (la primera, \`isCurrent: true\`, es la actual). Leela antes de escribir.
 - \`project_situation_add\` agrega una hoja nueva cuando cambió el estado de la cuenta (ej. después de una reunión o un hito); la anterior pasa al historial. Si tiene título, ponelo como \`<h2>\` al principio.
 - \`project_situation_update\` corrige o completa la hoja ACTUAL: reemplaza el texto entero (mandá todo, no solo lo nuevo). Las hojas anteriores no se editan (409).
-- La ve y edita todo el equipo: escribí claro y sin datos sensibles (credenciales, etc.). Las hojas no se borran por MCP.
-
-## Briefs del proyecto
-- El relevamiento del cliente: \`marca\` (qué hace la empresa, público, identidad, competencia), \`memoria\` (notas libres del equipo) y uno por servicio (\`organico\`, \`meta_ads\`, \`web\`, \`seo_sem\`, \`crm\`). \`project_briefs_list\` los lee; solo vienen los briefs y campos que alguien completó.
-- Leelos antes de producir algo para un cliente (contenido, campañas, propuestas, SEO): ahí está el tono, el público y lo que el cliente ya pidió.
-- Un 403 quiere decir que la sección está apagada para ese proyecto: avisale al usuario que se prende desde la ficha → Ajustes. Por MCP son de solo lectura.`,
+- La ve y edita todo el equipo: escribí claro y sin datos sensibles (credenciales, etc.). Las hojas no se borran por MCP.`,
 
   nube: `## Nube del proyecto (Archivos)
 
@@ -226,8 +221,7 @@ Email marketing por proyecto: cada cliente manda con su propio proveedor y remit
 
 const LIMITS = `## Lo que hoy NO está disponible por MCP
 Estos módulos existen en la app pero no tienen tools: si el usuario lo pide, explicale que tiene que hacerlo desde blisstracker.app.
-- Chat interno, Notificaciones, Calendario/reuniones, Reuniones del proyecto, links y accesos/credenciales de proyectos.
-- Editar o borrar Briefs (leerlos sí, con \`project_briefs_list\`).
+- Chat interno, Notificaciones, Calendario/reuniones, Reuniones del proyecto, Briefs, links y accesos/credenciales de proyectos.
 - Finanzas (facturación electrónica, ingresos/egresos), RRHH (vacaciones, legajos, beneficios), EOS, Gamification.
 - WhatsApp: plantillas, adjuntos, bot y automatizaciones (responder con texto dentro de la ventana de 24hs sí, ver sección WhatsApp).
 - Administración: invitar o desactivar personas, roles, preferencias, módulos, facturación/plan del workspace.
