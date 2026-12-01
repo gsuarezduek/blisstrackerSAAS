@@ -33,6 +33,13 @@ describe('activateDueTasks', () => {
 })
 
 describe('topUpUserRecurrences', () => {
+  it('no toma las series de proyectos dados de baja', async () => {
+    const c = fakeClient()
+    c.taskRecurrence.findMany.mockResolvedValue([])
+    await topUpUserRecurrences(c, ctx)
+    expect(c.taskRecurrence.findMany.mock.calls[0][0].where).toMatchObject({ active: true, project: { active: true } })
+  })
+
   it('genera la próxima ocurrencia cuando no hay una futura pendiente', async () => {
     const c = fakeClient()
     c.taskRecurrence.findMany.mockResolvedValue([

@@ -421,6 +421,26 @@ describe('computeAutoScorecardYear — semanales nuevas', () => {
     // Antes de la primera falta (W09) no hay entrada.
     expect(out.faltas['2026-W09']).toBeUndefined()
   })
+
+  it('faltas: una falta levantada o vencida deja de contar desde ese momento, no antes', async () => {
+    // Ana: falta en W10, levantada en W12. Beto: falta en W10 que vence en W11.
+    prisma.eOSStrike.findMany.mockResolvedValue([
+      { userId: 1, createdAt: new Date('2026-03-02T10:00:00-03:00'), liftedAt: new Date('2026-03-17T10:00:00-03:00'), expiresAt: null, user: { name: 'Ana Lopez' } },
+      { userId: 2, createdAt: new Date('2026-03-03T10:00:00-03:00'), liftedAt: null, expiresAt: new Date('2026-03-10T10:00:00-03:00'), user: { name: 'Beto Ruiz' } },
+    ])
+    const out = await computeAutoScorecardYear(1, TZ, 2026, ['faltas'])
+    expect(out.faltas['2026-W10'].value).toBe(2) // las dos vigentes
+    expect(out.faltas['2026-W11'].value).toBe(1) // la de Beto venció
+    expect(out.faltas['2026-W11'].top3[0]).toMatchObject({ userId: 1 })
+    expect(out.faltas['2026-W12']).toBeUndefined() // la de Ana se levantó
+  })
+
+  it('faltas: solo cuenta a los miembros activos del workspace', async () => {
+    await computeAutoScorecardYear(1, TZ, 2026, ['faltas'])
+    expect(prisma.eOSStrike.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { workspaceId: 1, user: { workspaceMembers: { some: { workspaceId: 1, active: true } } } },
+    }))
+  })
 })
 
 describe('computeCurrentMonthStatus', () => {

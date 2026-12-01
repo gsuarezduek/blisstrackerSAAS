@@ -28,6 +28,29 @@ function AdminToggle({ value, onChange }) {
   )
 }
 
+// Lo que la persona tiene a cargo en EOS, en el orden en que se muestra en el diálogo
+// de desactivar (ver backend lib/eosOwnership.js).
+const EOS_GROUPS = [
+  { key: 'rocks',   label: 'Rocas' },
+  { key: 'issues',  label: 'Asuntos' },
+  { key: 'todos',   label: 'To-dos' },
+  { key: 'metrics', label: 'Métricas del Scorecard' },
+  { key: 'seats',   label: 'Puestos del organigrama' },
+]
+
+function eosCount(eos) {
+  if (!eos) return 0
+  return EOS_GROUPS.reduce((a, g) => a + (eos[g.key]?.length || 0), 0)
+}
+
+function deactivationSummary({ tasks, eos }) {
+  const parts = []
+  if (tasks.length) parts.push(`${tasks.length} ${tasks.length === 1 ? 'tarea sin completar' : 'tareas sin completar'}`)
+  const n = eosCount(eos)
+  if (n) parts.push(`${n} ${n === 1 ? 'cosa' : 'cosas'} a cargo en EOS`)
+  return `Tiene ${parts.join(' y ')}.`
+}
+
 export default function TeamTab() {
   const [users, setUsers]           = useState([])
   const [roles, setRoles]           = useState([])
@@ -41,7 +64,7 @@ export default function TeamTab() {
   const [editError, setEditError]   = useState('')
   const [editLoading, setEditLoading] = useState(false)
   const [showInactive, setShowInactive] = useState(false)
-  const [deactivate, setDeactivate]     = useState(null) // { user, tasks, action, reassignTo, loading, error }
+  const [deactivate, setDeactivate]     = useState(null) // { user, tasks, eos, action, reassignTo, eosTo, loading, error }
 
   useEffect(() => {
     api.get('/workspaces/current/members').then(r => setUsers(r.data)).catch(() => {})
@@ -130,14 +153,19 @@ export default function TeamTab() {
       await applyToggle(u.id)
       return
     }
-    // Desactivar: revisar primero si tiene tareas no-completadas
+    // Desactivar: revisar primero si tiene tareas no-completadas o algo a cargo en EOS
+    // (rocas, asuntos, to-dos, métricas, puestos). Sin decidirlo acá, lo de EOS quedaba
+    // "sin responsable" sin que nadie lo notara.
     try {
-      const { data } = await api.get(`/workspaces/current/members/${u.id}/pending-tasks`)
-      if (!data.length) {
+      const [{ data: tasks }, eos] = await Promise.all([
+        api.get(`/workspaces/current/members/${u.id}/pending-tasks`),
+        api.get(`/workspaces/current/members/${u.id}/eos-ownership`).then(r => r.data).catch(() => null),
+      ])
+      if (!tasks.length && !eosCount(eos)) {
         await applyToggle(u.id)
         return
       }
-      setDeactivate({ user: u, tasks: data, action: 'reassign', reassignTo: '', loading: false, error: '' })
+      setDeactivate({ user: u, tasks, eos, action: 'reassign', reassignTo: '', eosTo: '', loading: false, error: '' })
     } catch (err) {
       // Si el endpoint falla, fallback al flujo original
       await applyToggle(u.id)
@@ -146,16 +174,24 @@ export default function TeamTab() {
 
   async function confirmDeactivate() {
     if (!deactivate) return
-    const { user, action, reassignTo } = deactivate
-    if (action === 'reassign' && !reassignTo) {
+    const { user, tasks, eos, action, reassignTo, eosTo } = deactivate
+    const hasTasks = tasks.length > 0
+    const hasEos = eosCount(eos) > 0
+    if (hasTasks && action === 'reassign' && !reassignTo) {
       setDeactivate(d => ({ ...d, error: 'Elegí un miembro destinatario' }))
+      return
+    }
+    if (hasEos && !eosTo) {
+      setDeactivate(d => ({ ...d, error: 'Elegí a quién pasarle lo que tiene a cargo en EOS' }))
       return
     }
     setDeactivate(d => ({ ...d, loading: true, error: '' }))
     try {
-      const body = action === 'reassign'
-        ? { taskAction: 'reassign', reassignToUserId: Number(reassignTo) }
-        : { taskAction: 'complete' }
+      const body = !hasTasks ? {}
+        : action === 'reassign'
+          ? { taskAction: 'reassign', reassignToUserId: Number(reassignTo) }
+          : { taskAction: 'complete' }
+      if (hasEos) body.eosReassignToUserId = eosTo === 'none' ? null : Number(eosTo)
       await applyToggle(user.id, body)
       setDeactivate(null)
     } catch (err) {
@@ -392,7 +428,7 @@ export default function TeamTab() {
         })}
       </div>
 
-      {/* ── Modal de desactivación con tareas pendientes ─────────────────── */}
+      {/* ── Modal de desactivación: tareas pendientes y lo que tiene a cargo en EOS ── */}
       {deactivate && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full max-h-[90vh] flex flex-col">
@@ -401,11 +437,13 @@ export default function TeamTab() {
                 Desactivar a {deactivate.user.name}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Tiene {deactivate.tasks.length} {deactivate.tasks.length === 1 ? 'tarea sin completar' : 'tareas sin completar'}. Elegí qué hacer antes de desactivar.
+                {deactivationSummary(deactivate)} Elegí qué hacer antes de desactivar.
               </p>
             </div>
 
             <div className="px-5 py-4 overflow-y-auto flex-1">
+              {deactivate.tasks.length > 0 && (<>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-2">Tareas</p>
               <div className="space-y-2 mb-4 max-h-40 overflow-y-auto pr-1">
                 {deactivate.tasks.map(t => (
                   <div key={t.id} className="text-xs bg-gray-50 dark:bg-gray-900/40 rounded px-3 py-2">
@@ -431,7 +469,11 @@ export default function TeamTab() {
                     {deactivate.action === 'reassign' && (
                       <select
                         value={deactivate.reassignTo}
-                        onChange={e => setDeactivate(d => ({ ...d, reassignTo: e.target.value, error: '' }))}
+                        onChange={e => {
+                          const v = e.target.value
+                          // Lo de EOS suele ir a la misma persona: se precarga si todavía no se eligió.
+                          setDeactivate(d => ({ ...d, reassignTo: v, eosTo: d.eosTo || v, error: '' }))
+                        }}
                         className="mt-2 w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                       >
                         <option value="">Elegí un miembro…</option>
@@ -456,6 +498,40 @@ export default function TeamTab() {
                   </div>
                 </label>
               </div>
+              </>)}
+
+              {eosCount(deactivate.eos) > 0 && (
+                <div className={deactivate.tasks.length > 0 ? 'mt-5 pt-4 border-t border-gray-100 dark:border-gray-700' : ''}>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-2">A cargo en EOS</p>
+                  <div className="space-y-1.5 mb-3 max-h-40 overflow-y-auto pr-1">
+                    {EOS_GROUPS.filter(g => deactivate.eos[g.key]?.length).map(g => (
+                      <div key={g.key} className="text-xs bg-gray-50 dark:bg-gray-900/40 rounded px-3 py-2">
+                        <p className="font-medium text-gray-800 dark:text-gray-200">
+                          {g.label} · {deactivate.eos[g.key].length}
+                        </p>
+                        <p className="text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+                          {deactivate.eos[g.key].map(i => i.title).join(' · ')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <label className="block text-sm font-medium text-gray-800 dark:text-gray-200">Pasárselo a</label>
+                  <select
+                    value={deactivate.eosTo}
+                    onChange={e => setDeactivate(d => ({ ...d, eosTo: e.target.value, error: '' }))}
+                    className="mt-1 w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  >
+                    <option value="">Elegí…</option>
+                    {users.filter(x => x.active && x.id !== deactivate.user.id).map(x => (
+                      <option key={x.id} value={x.id}>{x.name} ({x.email})</option>
+                    ))}
+                    <option value="none">Dejar sin responsable</option>
+                  </select>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Solo lo abierto: rocas sin completar, asuntos sin resolver, to-dos pendientes, métricas del Scorecard y puestos del organigrama. Lo ya cerrado conserva a quien lo hizo.
+                  </p>
+                </div>
+              )}
 
               {deactivate.error && (
                 <p className="mt-3 text-sm text-red-500">{deactivate.error}</p>

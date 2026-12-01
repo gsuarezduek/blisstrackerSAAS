@@ -889,9 +889,10 @@ async function editTask(req, res, next) {
     const desc = description !== undefined ? description.trim() : task.description
     const data = { description: desc }
 
-    // ── Proyecto ── (debe existir y pertenecer al workspace)
+    // ── Proyecto ── (debe existir, pertenecer al workspace y estar activo: mover una
+    // tarea a un proyecto dado de baja la escondería del Dashboard; crearla ya lo exige)
     if (projectId != null && Number(projectId) !== task.projectId) {
-      const project = await prisma.project.findFirst({ where: { id: Number(projectId), workspaceId } })
+      const project = await prisma.project.findFirst({ where: { id: Number(projectId), workspaceId, active: true } })
       if (!project) return res.status(400).json({ error: 'Proyecto inválido' })
       data.projectId = Number(projectId)
     }

@@ -68,6 +68,7 @@ backend/
       googleCalendarReconnect.test.js     # Google Calendar caído: markNeedsReconnect pasa activa→caída de forma atómica y avisa UNA vez (campana CALENDAR_CONNECTION + socket), el 403 de scope insuficiente se reconoce y marca missing_scope sin log de error, una conexión ya caída no le pega a Google, syncAllDue la saltea en la query, y el callback de OAuth no guarda sin calendar.events (con el scope: marca leídos los avisos y fuerza el refresco)
     integration/
       auth.test.js
+      memberDeactivateEos.test.js         # desactivar y EOS: el listado solo trae lo abierto (rocas sin completar desde el trimestre actual, asuntos abiertos, to-dos sin hacer desde la semana actual), se pasa a la persona elegida o queda sin responsable (puesto vacante), sin el campo no se toca, no se le pasa a un inactivo ni a sí misma, reactivar no toca EOS
       starTask.test.js
       taskComments.test.js
       announcements.controller.test.js
@@ -117,6 +118,7 @@ frontend/
       linkify.test.jsx
       webTabDates.test.js                 # getDateParams, formatDateLabel, currentMonthStr, prevMonthStr
     components/
+      teamTabDeactivate.test.jsx        # diálogo de desactivar: directo si no hay tareas ni nada en EOS, se abre con solo EOS y exige destino (o "sin responsable"), y elegir destino de tareas precarga el de EOS
       MetaAdAccountsManager.test.jsx    # sumar una segunda cuenta de Meta Ads (la conectada queda primera), bloqueo con monedas distintas y error del backend al guardar
       cardStatementImport.test.jsx      # "+ Cargar" → Tarjeta: pide la clave, muestra recordado/sugerido/crear item, manda lo corregido y respeta los grupos destildados
       finanzasEntitySummary.test.jsx    # Resumen → tarjetas por entidad: totales, aviso de cobros cruzados (tocar uno abre el movimiento), entidad sin cuentas. Ordenar y click en la fila de Ingresos/Egresos y el selector de meses (`selectableMonths`) están en `finanzasFilters.test.jsx`

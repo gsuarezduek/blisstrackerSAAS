@@ -64,7 +64,7 @@ const EOS_AUTO_METRICS = {
     unit:          null,            // conteo de personas
     lowerIsBetter: true,            // menos es mejor
     frequency:     'weekly',
-    description:   'Cantidad de personas del equipo que acumulan una o más faltas (strikes de Personas) al cierre de la semana. La tarjeta lista quiénes y cuántas.',
+    description:   'Cantidad de personas del equipo con una o más faltas vigentes (strikes de Personas, sin levantar ni vencer) al cierre de la semana. La tarjeta lista quiénes y cuántas.',
   },
 
   // ── Mensuales (a mes vencido: solo se llenan los meses cerrados) ─────────────

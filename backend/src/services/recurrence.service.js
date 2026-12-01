@@ -182,9 +182,14 @@ async function activateDueTasks(client, { userId, workspaceId, todayWorkDayId, t
 
 // Asegura que cada recurrencia activa del usuario tenga su próxima instancia futura
 // materializada (a lo sumo una por adelantado, sin backfill de ocurrencias perdidas).
+//
+// Las series de un proyecto dado de baja no generan instancias: el Dashboard ya esconde
+// las tareas de proyectos inactivos, así que seguir creándolas solo acumulaba tareas
+// invisibles que reaparecían todas juntas al reactivarlo. La serie NO se apaga: si el
+// proyecto vuelve, retoma desde la próxima ocurrencia (sin backfill, como siempre).
 async function topUpUserRecurrences(client, { userId, workspaceId, todayWorkDayId, today, agentOnly = false }) {
   const recurrences = await client.taskRecurrence.findMany({
-    where: { userId, workspaceId, active: true, ...(agentOnly ? { isAgentTask: true } : {}) },
+    where: { userId, workspaceId, active: true, project: { active: true }, ...(agentOnly ? { isAgentTask: true } : {}) },
   })
 
   for (const rec of recurrences) {

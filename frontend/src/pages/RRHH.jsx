@@ -120,7 +120,11 @@ export default function RRHH() {
       .then(r => {
         const { members, coreValues, ratingsMap, strikesMap } = r.data
         if (!coreValues?.length) { setPeopleScore(null); return }
-        const strikesTotal = Object.values(strikesMap || {}).reduce((a, arr) => a + (arr?.length || 0), 0)
+        // Faltas vigentes de quienes siguen en el equipo: `strikesMap` trae también las
+        // de personas desactivadas (la ficha de cada una muestra su historial) y las
+        // levantadas o vencidas, que ya no pesan.
+        const strikesTotal = members.reduce(
+          (a, m) => a + (strikesMap?.[m.id] || []).filter(s => s.active).length, 0)
         setPeopleScore({ ...computePeopleScore(members, peopleColumnKeys(coreValues), ratingsMap), strikesTotal })
       })
       .catch(() => {})

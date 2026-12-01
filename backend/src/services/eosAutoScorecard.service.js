@@ -21,6 +21,7 @@ const { EOS_AUTO_METRICS } = require('../lib/eosAutoMetricCatalog')
 const { computeObjectives } = require('./marketingObjectives.service')
 const { inArrivalWindow, laborableDays } = require('../lib/attendance')
 const { HUMAN_TASK_WHERE, agentGroupKey, agentGroupName } = require('../lib/agentTasks')
+const { activeMemberUserWhere } = require('../lib/assertActiveMember')
 
 // Filtro de informes "generados" (no placeholders vacíos) — espejo de GENERATED_WHERE.
 const GENERATED_REPORT_OR = [
@@ -375,17 +376,30 @@ async function computePropuestasEnviadasWeekly(workspaceId, tz, offset, rangeSta
   return out
 }
 
-// Personas con una o más faltas (strikes), acumuladas al cierre de cada semana ISO.
-// Las faltas son un "stock": una persona las acumula en el tiempo (no es un evento de la
-// semana). Por eso el valor de cada semana es la cantidad de personas distintas que, al
-// cierre de esa semana (domingo), tenían ≥1 falta registrada (por `createdAt`). Solo se
-// emiten semanas desde la primera falta en adelante (antes quedan vacías). No depende del
-// horario del equipo — usa la relación `user` de cada strike para nombres/avatares.
+// Personas con una o más faltas (strikes) vigentes al cierre de cada semana ISO.
+// Las faltas son un "stock": el valor de cada semana es la cantidad de personas distintas
+// que, al cierre de esa semana (domingo), tenían ≥1 falta VIGENTE — registrada antes del
+// corte y todavía no levantada ni vencida en ese momento. Es el criterio de
+// `lib/strikes.js` aplicado a cada corte (no a hoy): una falta levantada en junio sigue
+// contando en las semanas de mayo, que es lo que el equipo veía entonces. Solo se emiten
+// semanas con al menos una persona. No depende del horario del equipo — usa la relación
+// `user` de cada strike para nombres/avatares.
+//
+// Solo miembros ACTIVOS del workspace, mismo criterio que el resto de las métricas por
+// persona (`loadMemberInfo`): quien se fue deja de figurar también en las semanas
+// pasadas, porque no hay fecha de baja contra la cual cortarlo.
+function strikeLiveAt(s, cutoff) {
+  if (s.createdAt > cutoff) return false
+  if (s.liftedAt && s.liftedAt <= cutoff) return false
+  if (s.expiresAt && s.expiresAt <= cutoff) return false
+  return true
+}
+
 async function computeFaltasWeekly(workspaceId, tz, offset, rangeStart, rangeEnd) {
   const out = {}
   const strikes = await prisma.eOSStrike.findMany({
-    where:   { workspaceId },
-    select:  { userId: true, createdAt: true, user: { select: { name: true, avatar: true } } },
+    where:   { workspaceId, user: activeMemberUserWhere(workspaceId) },
+    select:  { userId: true, createdAt: true, liftedAt: true, expiresAt: true, user: { select: { name: true, avatar: true } } },
     orderBy: { createdAt: 'asc' },
   })
   if (!strikes.length) return out
@@ -401,6 +415,7 @@ async function computeFaltasWeekly(workspaceId, tz, offset, rangeStart, rangeEnd
     const perUser = new Map()
     for (const s of strikes) {
       if (s.createdAt > cutoff) break // ordenadas asc → el resto es futuro
+      if (!strikeLiveAt(s, cutoff)) continue
       const cur = perUser.get(s.userId) || {
         userId: s.userId, name: s.user?.name || '—', avatar: s.user?.avatar || null, strikes: 0,
       }

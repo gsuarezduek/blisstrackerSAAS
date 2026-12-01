@@ -6,6 +6,7 @@ const { reconcileWorkspaceTier } = require('../../services/billingTier.service')
 const { validatePassword } = require('../../lib/passwordPolicy')
 const { assertValidMemberRoleAssignment } = require('./_shared')
 const { normalizeEmail } = require('../../lib/normalizeEmail')
+const { listEosOwnership, reassignEosOwnership } = require('../../lib/eosOwnership')
 
 const MEMBER_SELECT = {
   userId: true,
@@ -265,18 +266,36 @@ async function listMemberPendingTasks(req, res, next) {
 }
 
 /**
+ * GET /api/workspaces/current/members/:userId/eos-ownership
+ * Lo abierto que la persona tiene a cargo en EOS (rocas, asuntos, to-dos, métricas
+ * del Scorecard, puestos del organigrama). Lo pide el diálogo de desactivar, junto con
+ * pending-tasks, para decidir a quién pasarlo. Ver `lib/eosOwnership.js`.
+ */
+async function listMemberEosOwnership(req, res, next) {
+  try {
+    const userId = Number(req.params.userId)
+    res.json(await listEosOwnership(req.workspace.id, userId, req.workspace.timezone))
+  } catch (err) { next(err) }
+}
+
+/**
  * PATCH /api/workspaces/current/members/:userId/toggle-active
  * Activar / desactivar miembro.
  * Al desactivar acepta opcionalmente:
  *   - taskAction: 'reassign' | 'complete'
  *   - reassignToUserId: number (requerido si taskAction === 'reassign')
- * para manejar las tareas no completadas del usuario.
+ * para manejar las tareas no completadas del usuario, y
+ *   - eosReassignToUserId: number | null
+ * para lo que tiene a cargo en EOS: un id lo pasa a esa persona, `null` lo deja sin
+ * responsable. Si no viene, EOS no se toca (compatibilidad con quien no lo manda).
  */
 async function toggleMemberActive(req, res, next) {
   try {
     const userId = Number(req.params.userId)
     const workspaceId = req.workspace.id
     const { taskAction, reassignToUserId } = req.body || {}
+    const eosProvided = req.body && Object.prototype.hasOwnProperty.call(req.body, 'eosReassignToUserId')
+    const eosTargetId = eosProvided && req.body.eosReassignToUserId != null ? Number(req.body.eosReassignToUserId) : null
 
     const member = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
@@ -302,8 +321,24 @@ async function toggleMemberActive(req, res, next) {
       }
     }
 
+    if (!newActive && eosTargetId != null) {
+      if (!Number.isInteger(eosTargetId) || eosTargetId === userId) {
+        return res.status(400).json({ error: 'Elegí a quién pasarle lo que tiene a cargo en EOS' })
+      }
+      const eosTarget = await prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId: eosTargetId } },
+      })
+      if (!eosTarget || !eosTarget.active) {
+        return res.status(400).json({ error: 'El destinatario de EOS debe ser un miembro activo del workspace' })
+      }
+    }
+
     await prisma.$transaction(async (tx) => {
       if (!newActive) {
+        if (eosProvided) {
+          await reassignEosOwnership(tx, workspaceId, userId, eosTargetId, req.workspace.timezone)
+        }
+
         // Manejar tareas no completadas del usuario en el workspace
         if (taskAction === 'complete') {
           await tx.task.updateMany({
@@ -394,4 +429,4 @@ async function toggleMemberActive(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { listMembers, addMember, updateMember, listMemberPendingTasks, toggleMemberActive }
+module.exports = { listMembers, addMember, updateMember, listMemberPendingTasks, listMemberEosOwnership, toggleMemberActive }

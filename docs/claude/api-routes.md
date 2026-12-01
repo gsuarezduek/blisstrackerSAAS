@@ -42,7 +42,9 @@ GET    /api/workspaces/current
 PATCH  /api/workspaces/current           # admin: editar nombre, timezone, datos de empresa, brandColors, brandFonts
 GET    /api/workspaces/current/members
 PUT    /api/workspaces/current/members/:userId        # admin: editar teamRole, memberRole
-PATCH  /api/workspaces/current/members/:userId/toggle-active
+GET    /api/workspaces/current/members/:userId/pending-tasks   # admin: tareas sin completar (diálogo de desactivar)
+GET    /api/workspaces/current/members/:userId/eos-ownership   # admin: lo abierto a cargo en EOS { rocks, issues, todos, metrics, seats } (lib/eosOwnership.js)
+PATCH  /api/workspaces/current/members/:userId/toggle-active   # body al desactivar: { taskAction?, reassignToUserId?, eosReassignToUserId? (id | null = sin responsable; ausente = no toca EOS) }
 POST   /api/workspaces/current/invitations            # admin: invitar por email
 GET    /api/workspaces/current/invitations
 DELETE /api/workspaces/current/invitations/:id
