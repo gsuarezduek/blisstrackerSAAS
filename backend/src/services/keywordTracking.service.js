@@ -224,7 +224,7 @@ async function saveCurrentMonthKeywordRankings() {
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 
   const projects = await prisma.trackedKeyword.findMany({
-    where:    { project: MARKETING_PROJECT_WHERE },
+    where:    { project: { active: true, ...MARKETING_PROJECT_WHERE } },
     select:   { projectId: true, workspaceId: true },
     distinct: ['projectId'],
   })
@@ -259,7 +259,7 @@ async function saveAllKeywordRankings() {
   const { enabledWorkspaceIds } = require('../lib/featureFlags')
   const enabled = await enabledWorkspaceIds('marketing')
   const projects = enabled.size === 0 ? [] : await prisma.trackedKeyword.findMany({
-    where:   { workspaceId: { in: [...enabled] }, project: MARKETING_PROJECT_WHERE },
+    where:   { workspaceId: { in: [...enabled] }, project: { active: true, ...MARKETING_PROJECT_WHERE } },
     select:  { projectId: true, workspaceId: true },
     distinct: ['projectId'],
   })

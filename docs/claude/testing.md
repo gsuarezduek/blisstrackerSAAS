@@ -18,6 +18,7 @@ backend/
       analyticsInsightPeriod.test.js      # que el prompt del análisis IA de Web use ese criterio: refresca el snapshot antes de analizar, compara contra 1–13 de octubre (-7%) y nunca contra octubre completo (-58%), y no inventa comparación el 1° del mes ni con GA4 vencido
       ga4QueryCatalog.test.js             # lista blanca de "Preguntale a tus datos": dimensión/métrica/filtro/orden fuera del catálogo se rechazan, la fecha sólo en los formatos de GA4, el orden por default (top N vs serie temporal) y el mapeo a runReport
       analyticsAsk.test.js                # el loop IA ↔ GA4 de "Preguntale a tus datos": una consulta inválida del modelo no sale a Google (el error vuelve a él), el property lo pone el backend y no el modelo, las filas vuelven con nombre de columna, el tope de pasos y el token vencido que corta el loop
+      seoAlertsProjects.test.js           # aviso mensual de Alertas SEO: solo revisa proyectos activos y con Marketing prendido (un proyecto dado de baja durante el mes no entra al mail)
       pageSpeed.helpers.test.js           # URL normalization, scoreRating, parseAudit
       monthUtils.test.js                  # periodMonths, periodLabel (períodos calendario de objetivos)
       marketingObjectives.service.test.js # computeObjectives: flujo vs stock, posición invertida, orphaned, head-to-head competidor

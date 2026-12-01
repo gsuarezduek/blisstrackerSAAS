@@ -48,7 +48,7 @@ async function saveAllMonthlyCompetitorSnapshots() {
 
   // Procesamos todas las plataformas soportadas (Instagram + LinkedIn)
   const competitors = enabled.size === 0 ? [] : await prisma.competitorAccount.findMany({
-    where:  { platform: { in: Object.keys(PLATFORM_SCRAPERS) }, workspaceId: { in: [...enabled] }, project: MARKETING_PROJECT_WHERE },
+    where:  { platform: { in: Object.keys(PLATFORM_SCRAPERS) }, workspaceId: { in: [...enabled] }, project: { active: true, ...MARKETING_PROJECT_WHERE } },
     select: { id: true, username: true, workspaceId: true, projectId: true, platform: true },
   })
 

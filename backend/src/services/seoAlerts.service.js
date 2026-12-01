@@ -128,8 +128,12 @@ async function buildProjectAlerts(projectId, month, prevMonth) {
 
 // Arma y envía el aviso de un workspace. No-op si no hay alertas ni destinatarios.
 async function sendWorkspaceSeoAlerts(workspace, month, prevMonth) {
+  // `active: true`: un proyecto que se dio de baja (aunque sea durante el mes que se
+  // revisa) ya no es una cuenta que el equipo atienda; avisar que su tráfico cayó es
+  // ruido, y la caída suele ser justamente la consecuencia de la baja. Mismo criterio
+  // que el resto de los crons de Marketing.
   const projects = await prisma.project.findMany({
-    where:  { workspaceId: workspace.id, ...MARKETING_PROJECT_WHERE },
+    where:  { workspaceId: workspace.id, active: true, ...MARKETING_PROJECT_WHERE },
     select: { id: true, name: true },
   })
 

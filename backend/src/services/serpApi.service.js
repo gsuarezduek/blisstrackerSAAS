@@ -277,7 +277,7 @@ async function captureAllSerpSnapshots() {
   }
 
   const projects = await prisma.trackedKeyword.findMany({
-    where:    { project: MARKETING_PROJECT_WHERE },
+    where:    { project: { active: true, ...MARKETING_PROJECT_WHERE } },
     select:   { projectId: true, workspaceId: true },
     distinct: ['projectId'],
   })
