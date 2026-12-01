@@ -29,12 +29,12 @@ async function getProcesses(req, res, next) {
 }
 
 // ─── POST /api/eos/processes ──────────────────────────────────────────────────
-// body: { name, ownerRole? }
+// body: { name, ownerRole?, description? }
 
 async function createProcess(req, res, next) {
   try {
     const workspaceId = req.workspace.id
-    const { name, ownerRole } = req.body
+    const { name, ownerRole, description } = req.body
 
     if (!name?.trim()) return res.status(400).json({ error: 'name es requerido' })
 
@@ -45,6 +45,7 @@ async function createProcess(req, res, next) {
         workspaceId,
         name:      name.trim().slice(0, 200),
         ownerRole: ownerRole?.trim() || null,
+        description: typeof description === 'string' && description.trim() ? description.trim() : null,
         order:     count,
       },
       include: { steps: true },

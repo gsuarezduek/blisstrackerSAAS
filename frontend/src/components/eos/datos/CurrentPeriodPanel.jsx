@@ -1,4 +1,5 @@
 import CollaborativeRichTextEditor from '../../CollaborativeRichTextEditor'
+import { useWorkspace } from '../../../context/WorkspaceContext'
 import { metricValueAt, metricDetailAt } from './scorecardHelpers'
 import { PeriodNavHeader } from './ScorecardNav'
 import QuickEntryCard from './QuickEntryCard'
@@ -60,6 +61,9 @@ export function CurrentPeriodPanel({
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export function MonthNotesPanel({ period, title, subtitle, isCurrent, canGoForward, onPrev, onNext, onToday, fallbackContent }) {
+  // Con el workspace en el nombre: el mes se repite entre workspaces (ver docPersistence.js scopedKey).
+  const workspaceId = useWorkspace()?.workspace?.id
+  const docKey = workspaceId ? `scorecardNote:${workspaceId}:${period}` : null
   return (
     <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5">
       <PeriodNavHeader
@@ -67,8 +71,8 @@ export function MonthNotesPanel({ period, title, subtitle, isCurrent, canGoForwa
         onPrev={onPrev} onNext={onNext} onToday={onToday}
       />
       <CollaborativeRichTextEditor
-        key={`scorecardNote:${period}`}
-        docKey={`scorecardNote:${period}`}
+        key={docKey || `scorecardNote:${period}`}
+        docKey={docKey}
         fallbackContent={fallbackContent ?? ''}
         emptyText="Sin notas para este mes todavía."
         minHeight={240}

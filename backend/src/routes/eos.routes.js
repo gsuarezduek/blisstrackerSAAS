@@ -25,6 +25,7 @@ const {
 const {
   getAssessment, startRound, submitResponse, closeRound,
 } = require('../controllers/orgAssessment.controller')
+const { appendMeetingNotes, appendScorecardNote } = require('../controllers/eosNotes.controller')
 const { auth } = require('../middleware/auth')
 const { resolveWorkspace, workspaceAdminOnly } = require('../middleware/workspace')
 const { requireFeatureFlag } = require('../lib/featureFlags')
@@ -60,6 +61,7 @@ router.get('/scorecard',                         getScorecard)
 router.get('/scorecard/auto',                    getAutoScorecard)
 router.get('/scorecard/notes',                   getScorecardNotesIndex)
 router.get('/scorecard/notes/:period',           getScorecardNote)
+router.post('/scorecard/notes/:period',          appendScorecardNote)   // agrega al final del doc colaborativo
 router.post('/scorecard',                        createMetric)
 router.patch('/scorecard/:id',                   updateMetric)
 router.delete('/scorecard/:id',                  deleteMetric)
@@ -94,6 +96,7 @@ router.delete('/traction/todos/:id',      deleteTodo)
 router.post('/traction/todos/:id/send-to-dashboard', sendTodoToDashboard)
 router.get('/traction/meetings/special',  listSpecialMeetings)
 router.put('/traction/meetings/:week',    upsertMeeting)
+router.post('/traction/meetings/:week/notes',  appendMeetingNotes)   // agrega al final del doc colaborativo
 router.post('/traction/meetings/:week/participants',       addParticipant)
 router.post('/traction/meetings/:week/participants/from-project', seedParticipantsFromProject)
 router.delete('/traction/meetings/:week/participants/:uid', removeParticipant)

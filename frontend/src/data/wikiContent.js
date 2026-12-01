@@ -1397,7 +1397,7 @@ Un agente no es solo un token: tiene **nombre, color, rol de equipo y una ficha 
         title: 'Qué puede (y qué no puede) hacer un agente',
         audience: 'todos',
         module: 'mcp',
-        summary: 'Proyectos, tareas, la Nube del proyecto, equipo, marketing, SEO, contenido, ventas, borradores de Mailing y responder WhatsApp sí; chat, calendario, finanzas, RRHH y EOS todavía no.',
+        summary: 'Proyectos, tareas, la Nube del proyecto, equipo, marketing, SEO, contenido, ventas, Mailing, responder WhatsApp y EOS sí; chat, calendario, finanzas y RRHH todavía no.',
         body: `El agente usa **tus mismos permisos**: puede hacer lo que vos podés hacer en la app, nunca más. Si no tenés acceso a un módulo, el agente tampoco.
 
 ## Lo que sí puede hacer
@@ -1419,6 +1419,7 @@ Un agente no es solo un token: tiene **nombre, color, rol de equipo y una ficha 
 - **Mailing** — leer la configuración (sin credenciales), las bases, los contactos y las campañas con sus métricas; **armar y editar borradores** (asunto, contenido, bases, test A/B de asunto), subir imágenes, calcular la audiencia, **mandar una prueba** a direcciones del equipo, preparar el reenvío a quienes no abrieron, desprogramar y borrar borradores, y **lanzar** una campaña (ahora o programada), **pausarla, reanudarla o cancelarla**. Con los contactos: armar bases (segmentos), corregir nombres, **dar de baja** a quien lo pida y **sumar contactos** de a 50 (entran suscriptos y queda registrado que los cargó el agente; a quien se dio de baja no lo vuelve a suscribir). Cuando un agente **lanza o programa una campaña**, el equipo del proyecto recibe un aviso en la campana con el nombre del agente y a cuántos contactos sale. Conviene pedirle que la lance solo después de revisar la prueba.
 
 ## Cuando el agente se traba (y cómo le contestás)
+- **EOS** (solo si sos admin u owner) — **leer todo**: la Visión, las Personas (Analizador, faltas y organigrama), el Scorecard con sus números (manuales y automáticos) y las notas de cada mes, los Asuntos, los Procesos, las Rocas, los To-Dos y la reunión de cada semana, y la Evaluación. **Escribir**: crear y actualizar Asuntos (y darlos por resueltos con lo decidido), crear y tildar To-Dos y mandarlos al dashboard del responsable, crear Rocas y actualizar su estado y avance, cargar valores de las métricas manuales del Scorecard, y documentar Procesos paso a paso. También puede **agregar** a las notas de la reunión (por ejemplo, pasar en limpio el acta de la L10) y a la nota del mes del Scorecard: lo que agrega aparece al instante si alguien las tiene abiertas, queda firmado con el nombre del agente y la hora, y nunca borra ni reemplaza lo que escribió el equipo. La información de Personas y de la Evaluación es sensible: la guía le pide al agente que no la copie a tareas, comentarios ni nada que vea el resto del equipo.
 
 Si al agente le falta algo para seguir —un acceso, un dato, tu aprobación— **bloquea la tarea con un motivo**: ese motivo es su pregunta. Te llega a la campanita ("Tu agente «X» bloqueó…") y la tarea aparece primero en la pestaña **Agentes** del Dashboard, en "Necesitan tu ayuda".
 
@@ -1441,9 +1442,10 @@ Y sin configurar nada: la próxima vez que uses el agente, sus novedades aparece
 ## Lo que todavía no puede hacer
 
 - Chat, notificaciones, Calendario y reuniones, Briefs, links y accesos de proyectos.
-- Finanzas, RRHH (vacaciones, legajos, beneficios), EOS y Gamification.
+- Finanzas, RRHH (vacaciones, legajos, beneficios) y Gamification.
+- En EOS: editar la Visión, calificar personas, cargar o levantar faltas, tocar el organigrama, responder o abrir/cerrar la Evaluación, crear o editar métricas del Scorecard, manejar la reunión (participantes, iniciar y finalizar), corregir o borrar notas ya escritas y borrar cualquier cosa. Son decisiones del equipo.
 - En WhatsApp: mandar plantillas o reabrir conversaciones vencidas (tienen costo), mandar imágenes o archivos, y configurar el bot o las automatizaciones.
-- En Mailing: lanzar, reanudar o cancelar campañas, cargar credenciales del remitente, importar contactos en masa (CSV o desde Ventas), cambiar el email de un contacto o volver a suscribirlo, y borrar contactos o una campaña ya lanzada.
+- En Mailing: cargar credenciales del remitente, importar contactos en masa (CSV o desde Ventas), cambiar el email de un contacto o volver a suscribirlo, y borrar contactos o una campaña ya lanzada.
 - Administración: invitar o desactivar personas, roles, preferencias, módulos, facturación.
 - En tareas: borrar las tuyas (solo puede borrar las del agente), editar o pasar tareas de otras personas, destacarlas, moverlas al backlog o seguirlas.
 - Subir archivos al chat, ni **conectar** integraciones (Google, Meta, TikTok, LinkedIn): conectar necesita el navegador — lo que sí puede es decirte qué falta y pasarte el link. A una tarea, a la Nube del proyecto y a una pieza de Contenido sí puede subir.

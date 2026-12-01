@@ -8,7 +8,7 @@ const { sessionRevoked } = require('../sessionFreshness')
 const { canWrite } = require('../projectAccess')
 const { hasModuleAccess } = require('../moduleAccess')
 const { isFlagEnabledForWorkspace } = require('../featureFlags')
-const { parseDocKey } = require('./docPersistence')
+const { parseDocKey, scopedKey } = require('./docKeys')
 
 // Mismo chequeo que hace `requireFeatureFlag(key)` en featureFlags.js (super
 // admins siempre pasan el flag, todos los demás necesitan el grant de SuperAdmin
@@ -78,6 +78,13 @@ async function resolveDocAccess(docKey, token) {
     return { userId, workspaceId, name }
   }
 
+  // Los docs de EOS llevan el workspace en el nombre (ver docKeys.js): uno de
+  // otro workspace, o con el formato viejo sin workspace, se rechaza antes de
+  // cargar nada.
+  if ((parsed.kind === 'eosMeeting' || parsed.kind === 'scorecardNote') && !scopedKey(parsed.rawId, workspaceId)) {
+    throw new Error('Documento de otro workspace')
+  }
+
   if (parsed.kind === 'eosMeeting') {
     await assertFeatureFlag('eos', workspace, isSuperAdmin)
     if (role !== 'admin' && role !== 'owner') throw new Error('Se requieren permisos de administrador')
@@ -85,7 +92,7 @@ async function resolveDocAccess(docKey, token) {
   }
 
   if (parsed.kind === 'scorecardNote') {
-    if (!/^\d{4}-\d{2}$/.test(parsed.rawId)) throw new Error('Período inválido')
+    if (!/^\d{4}-\d{2}$/.test(scopedKey(parsed.rawId, workspaceId))) throw new Error('Período inválido')
     await assertFeatureFlag('eos', workspace, isSuperAdmin)
     if (role !== 'admin' && role !== 'owner') throw new Error('Se requieren permisos de administrador')
     return { userId, workspaceId, name }

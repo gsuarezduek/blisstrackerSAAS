@@ -29,6 +29,7 @@ backend/
       lateNotification.test.js            # lateMinutes (regla de tardanza con tolerancia) + default template
       attendance.test.js                  # inArrivalWindow (ventana ±2h) + laborableDays (regla del >50%) + loginMinsFromMidnight
       eosAutoScorecard.service.test.js    # métricas automáticas del Scorecard EOS: tardanzas (top 3 días/min, tolerancia), ocupación (ponderada, licencias, sin horario) + mensuales (delta_horas, proyectos nuevos/perdidos, equipo, mes vencido)
+      collabDocKeys.test.js               # docs colaborativos de EOS con el workspace en el nombre (`eosMeeting:<ws>:<week>`, `scorecardNote:<ws>:<mes>`): parseo, `scopedKey`, y `resolveDocAccess` rechaza el de otro workspace y el formato viejo sin workspace
       linkedinScrape.test.js              # parseLinkedinCompany (URL/slug/showcase) + computeLinkedinScrapeMetrics (filtro por mes, totales, engagement rate por seguidores, campos null del scraping)
       facebookScrape.test.js              # parseFacebookPage (URL/slug/profile.php) + computeFacebookScrapeMetrics (filtro por mes, totales, engagement rate por seguidores, campos null del scraping)
       metaAds.multiAccount.test.js        # Meta Ads con varias cuentas: sumas y ratios recalculados desde los totales (no promediados), alcance marcado como suma, compras solo de las cuentas que aplican, filtro por accountId (una ajena da 400 sin consultar a Meta), una cuenta caída no tumba la otra, reconectar conserva la lista
@@ -48,6 +49,7 @@ backend/
       textSearch.test.js                  # búsqueda tolerante a tildes (backend): variantes de una palabra (lineales, por la regla de "una tilde por palabra" del español) y combinación de palabras con AND
       connectionCatalog.test.js           # estado de las fuentes de datos de un proyecto (active/expired/missing), el link de reconexión apunta a la app y no a OAuth, y el espejo con ConnectionsPanel.jsx del frontend
       mcpComposedTools.test.js            # tools que encadenan endpoints: el orden de los pasos de `task_log_done` (duración antes que fecha), qué devuelve cuando falla a mitad de camino, y el recorte de `list_projects`
+      mcpEosTools.test.js                 # tools `eos_*`: semana ISO / trimestre de hoy como default (incl. semana 53), `eos_scorecard_get` junta valores manuales y automáticos del año (y avisa si fallan las automáticas), filtro de `eos_issues_list`, y que no haya tools que escriban Visión/Personas/Evaluación
       tokenPurpose.test.js                # INVARIANTE: verifyToken acepta sólo tokens de sesión y rechaza mfaToken / state de OAuth / google-link / portal de cliente; oauthState ida y vuelta; tope de intentos del desafío de 2FA
       whatsappWebhookHealth.test.js       # salud del webhook de WhatsApp: unconfirmed (envíos a 2+ chats sin evento posterior), silent (silencio vs. la base de los 14 días previos), bad_signature; el cron solo empeora, avisa una vez por episodio; el webhook vuelve a ok y apaga los avisos
       projectFileThumbnails.test.js       # qué tipos de archivo de la Nube llevan portada propia (`canHaveThumbnail`): imagen, video y PDF sí; lo que el browser no puede rasterizar, no — es el espejo de servidor de `makeThumbnail`
@@ -69,6 +71,7 @@ backend/
     integration/
       auth.test.js
       memberDeactivateEos.test.js         # desactivar y EOS: el listado solo trae lo abierto (rocas sin completar desde el trimestre actual, asuntos abiertos, to-dos sin hacer desde la semana actual), se pasa a la persona elegida o queda sin responsable (puesto vacante), sin el campo no se toca, no se le pasa a un inactivo ni a sí misma, reactivar no toca EOS
+      eosAgentWrites.test.js              # EOS por MCP: agregar a las notas de la L10 y del mes (docKey con workspace, firma del agente con su nombre escapado, sin firma para una persona, validaciones, member → 403) y alta de asunto/roca/proceso con descripción
       starTask.test.js
       taskComments.test.js
       announcements.controller.test.js

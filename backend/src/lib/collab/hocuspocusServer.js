@@ -13,7 +13,7 @@ const { Hocuspocus } = require('@hocuspocus/server')
 const { WebSocketServer } = require('ws')
 const Y = require('yjs')
 const { resolveDocAccess } = require('./docAccess')
-const { loadDoc, saveDoc, htmlToYdocBytes } = require('./docPersistence')
+const { loadDoc, saveDoc, htmlToYdocBytes, appendHtmlToYdoc } = require('./docPersistence')
 
 const COLLAB_PATH = '/collab'
 
@@ -119,4 +119,21 @@ async function shutdownCollabServer() {
   wss?.close()
 }
 
-module.exports = { initCollabServer, shutdownCollabServer }
+// Escribe desde el servidor en un documento colaborativo: agrega `html` al final
+// (ver appendHtmlToYdoc). Va por una conexión directa de Hocuspocus y no contra la
+// DB porque el documento puede estar abierto: así quien lo tiene en pantalla ve
+// el texto aparecer, y su próximo guardado no lo pisa. Si nadie lo tenía abierto,
+// lo carga (onLoadDocument), agrega, guarda en el acto y lo descarga. No hay
+// chequeo de permisos acá: lo hace el endpoint HTTP que llama a esto.
+async function appendHtmlToDoc(documentName, workspaceId, html) {
+  const conn = await hocuspocus.openDirectConnection(documentName, { workspaceId })
+  let added = 0
+  try {
+    await conn.transact((document) => { added = appendHtmlToYdoc(document, html) })
+  } finally {
+    await conn.disconnect()
+  }
+  return added
+}
+
+module.exports = { initCollabServer, shutdownCollabServer, appendHtmlToDoc }

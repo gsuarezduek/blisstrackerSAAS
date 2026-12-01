@@ -12,7 +12,7 @@
 // a mano son las reglas, permisos y límites de abajo — mismo criterio que el
 // Wiki (frontend/src/data/wikiContent.js, categoría "Agentes IA (MCP)").
 
-const INSTRUCTIONS = `Estás conectado a BlissTracker, la plataforma de gestión de una agencia (tareas, proyectos/clientes, marketing, contenido, ventas/CRM, WhatsApp, equipo).
+const INSTRUCTIONS = `Estás conectado a BlissTracker, la plataforma de gestión de una agencia (tareas, proyectos/clientes, marketing, contenido, ventas/CRM, WhatsApp, equipo, EOS).
 
 Antes de tu primera acción en una conversación:
 1. Llamá a \`bliss_guide\` (sin argumentos) para leer qué podés y qué no podés hacer, las reglas del negocio y los flujos recomendados.
@@ -41,6 +41,7 @@ const AREAS = [
   { key: 'ventas',     label: 'Ventas / CRM',           match: n => n.startsWith('ventas_') },
   { key: 'whatsapp',   label: 'WhatsApp',               match: n => n.startsWith('whatsapp_') },
   { key: 'mailing',    label: 'Mailing (email marketing)', match: n => n.startsWith('mailing_') },
+  { key: 'eos',        label: 'EOS (Traction)',         match: n => n.startsWith('eos_') },
 ]
 // `backlink` cubre marketing_backlink_* y marketing_backlinks_*: sin eso caen en
 // "Marketing (métricas)" en vez de "SEO avanzado".
@@ -53,7 +54,7 @@ const SECTIONS = {
 - **Quién sos**: tu identidad es el conector con el que te conectás. \`whoami\` te devuelve tu nombre, tu rol, tu dueño y tus proyectos — eso es lo que ve el equipo en tu ficha y en las métricas, y es lo que agrupa tu trabajo.
 - **\`agentName\` (opcional, sólo para conectores compartidos)**: todas las tools lo aceptan. Existe para el caso en que varios agentes comparten UN token y hace falta distinguirlos: queda registrado al lado de lo que hacés y se ve como "<nombre del conector> · <tu nombre>" en tareas, comentarios, la Situación de la cuenta y WhatsApp. Si el conector es tuyo, no lo mandes. Usá un nombre corto y estable, y no te hagas pasar por otro agente.
 - Roles: **owner/admin** ven y administran todo el workspace; **member** trabaja sobre lo suyo y sobre los proyectos (cualquier miembro ve todos los proyectos no privados y puede crear tareas en cualquiera de ellos, aunque no sea de su equipo).
-- Módulos opcionales (pueden estar apagados o restringidos por rol): Marketing, Contenido, Ventas, WhatsApp (este último requiere además acceso a Ventas). Si una tool de un módulo devuelve 403/404, el módulo está apagado o la persona no tiene acceso — decíselo al usuario en vez de insistir. \`whoami\` → \`moduleAccess\` te lo anticipa.
+- Módulos opcionales (pueden estar apagados o restringidos por rol): Marketing, Contenido, Ventas, WhatsApp (este último requiere además acceso a Ventas), EOS (solo admin/owner). Si una tool de un módulo devuelve 403/404, el módulo está apagado o la persona no tiene acceso — decíselo al usuario en vez de insistir. \`whoami\` → \`moduleAccess\` te lo anticipa.
 - **Proyectos privados**: el nombre lo ve todo el workspace, pero el contenido (tareas, marketing, contenido, etc.) y la creación de tareas quedan reservados a su equipo y a los admins. Si una tool sobre un proyecto devuelve 403 para alguien que no es del equipo, probablemente es privado.
 - **Marketing y Contenido se apagan también por proyecto**: no todas las cuentas los llevan. Una tool \`marketing_*\`/\`contenido_*\` sobre una de esas cuentas devuelve **404 con \`code: PROJECT_MODULE_DISABLED\`** — eso NO es un error tuyo ni un permiso que falte: ese proyecto no usa esa sección. Decíselo al usuario y no lo reintentes con otros parámetros; prenderlo se hace a mano desde la ficha del proyecto → Ajustes.
 - Si el workspace tiene la facturación vencida (\`past_due\`), las escrituras pueden fallar con 402/403: solo lectura hasta que se regularice el pago.
@@ -223,13 +224,26 @@ Email marketing por proyecto: cada cliente manda con su propio proveedor y remit
 - **Bajas:** si alguien pide no recibir más, \`mailing_contact_unsubscribe\` con su email (y el motivo).
 - **Segmentar:** \`mailing_list_create\` + \`mailing_list_members\` con ids de contactos que ya existen (de \`mailing_contacts_list\` o de \`mailing_campaign_recipients\` con \`filter: "clicked"\`). \`mailing_contact_update\` corrige nombre y campos personalizados.
 - No se puede por MCP (403 \`HUMAN_ONLY\`): credenciales y verificación del remitente, importar contactos en masa (CSV o desde Ventas), cambiar el email de un contacto o re-suscribirlo, borrar contactos o una campaña ya lanzada, el formulario de suscripción.`,
+  eos: `## EOS — el sistema operativo de la empresa (Traction; módulo EOS, solo admin/owner)
+Es cómo se gestiona la agencia por dentro (no un cliente): visión, personas, números, asuntos, procesos y tracción. Todas las tools \`eos_*\` piden que la persona dueña del token sea admin/owner y que el módulo esté prendido: un 403 es eso, no lo reintentes.
+- **Para entender el contexto, leé en este orden**: \`eos_vision_get\` (estrategia, metas del año) → \`eos_rocks_list\` (prioridades del trimestre) → \`eos_scorecard_get\` (números) → \`eos_issues_list\` (problemas abiertos) → \`eos_week_get\` (To-Dos y reunión de la semana).
+- **Períodos**: semana ISO \`YYYY-Www\` (To-Dos, L10, métricas semanales), mes \`YYYY-MM\` (métricas mensuales, notas del Scorecard), trimestre \`YYYY-Q1..Q4\` (Rocas). Sin período, las tools usan el actual.
+- **Asuntos (IDS)**: \`eos_issue_create\` cuando detectás un problema que tiene que discutir el equipo (un número del Scorecard fuera de meta dos semanas seguidas, una Roca \`off_track\`, algo que se repite). Buscá antes si ya está abierto. Resolverlo lo decide el equipo en la reunión: marcalo \`solved\` (con lo decidido en \`notes\`) solo si te lo piden.
+- **To-Dos de la L10**: compromisos de 7 días con un responsable. \`eos_todo_send_to_dashboard\` lo convierte en una tarea del responsable (le avisa) y se tilda solo cuando la completa.
+- **Rocas**: las define el liderazgo cada trimestre. Crealas solo si te lo piden; lo que sí aporta es mantener el estado y las \`notes\` de avance al día con \`eos_rock_update\` cuando tenés el dato.
+- **Scorecard**: \`eos_scorecard_entry_set\` carga valores de métricas MANUALES, solo con números que salen de un dato real (nunca estimados). Las que tienen \`autoKey\` se calculan solas. Crear, editar o borrar métricas se hace en la app.
+- **Notas (de la reunión y del mes del Scorecard)**: son documentos que el equipo edita en vivo. \`eos_meeting_notes_append\` y \`eos_scorecard_note_append\` AGREGAN al final (firmado con tu nombre y la hora) y no pueden borrar ni reemplazar nada. Ideal para pasar en limpio el acta de la L10 o dejar el análisis de los números del mes. Escribí corto y con estructura (un título \`<h3>\`, listas).
+- **Procesos**: documentar procesos es un buen trabajo para vos — \`eos_process_create\`, un paso por vez con \`eos_process_step_add\` y \`documented\` cuando esté completo. \`followed\` (el equipo lo sigue) lo decide una persona.
+- **Personas y Evaluación son información sensible**: el Analizador (cómo se califica a cada persona), las faltas y las respuestas de la evaluación no se copian a tareas, comentarios, la Situación de la cuenta ni nada que vea el resto del equipo o un cliente. Usalas solo para responderle a la persona que te lo pidió.
+- No se puede por MCP: editar la Visión, calificar personas, cargar o levantar faltas, editar el organigrama, responder o abrir/cerrar la Evaluación, crear/editar métricas del Scorecard, manejar la reunión (participantes, iniciar/finalizar), reemplazar o borrar notas, y borrar cualquier cosa de EOS. Son decisiones del equipo: se hacen desde la app.`,
 }
 
 const LIMITS = `## Lo que hoy NO está disponible por MCP
 Estos módulos existen en la app pero no tienen tools: si el usuario lo pide, explicale que tiene que hacerlo desde blisstracker.app.
 - Chat interno, Notificaciones, Calendario/reuniones, Reuniones del proyecto, links y accesos/credenciales de proyectos.
 - Editar o borrar Briefs (leerlos sí, con \`project_briefs_list\`).
-- Finanzas (facturación electrónica, ingresos/egresos), RRHH (vacaciones, legajos, beneficios), EOS, Gamification.
+- Finanzas (facturación electrónica, ingresos/egresos), RRHH (vacaciones, legajos, beneficios), Gamification.
+- EOS: se lee todo, pero Visión, Personas, Evaluación, las métricas del Scorecard y el manejo de la reunión no se editan (ver sección EOS).
 - WhatsApp: plantillas, adjuntos, bot y automatizaciones (responder con texto dentro de la ventana de 24hs sí, ver sección WhatsApp).
 - Administración: invitar o desactivar personas, roles, preferencias, módulos, facturación/plan del workspace.
 - Subir archivos al chat interno. A una tarea sí (\`task_attach_file\`), a la Nube del proyecto también (\`project_file_upload\`) y a una pieza de Contenido también (\`contenido_asset_upload\`).

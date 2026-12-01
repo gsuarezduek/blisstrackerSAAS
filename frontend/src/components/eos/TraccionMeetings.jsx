@@ -3,6 +3,7 @@ import api from '../../api/client'
 import { adminMemberOptions } from '../../utils/adminMembers'
 import { avatarUrl } from '../../utils/avatarUrl'
 import CollaborativeRichTextEditor from '../CollaborativeRichTextEditor'
+import { useWorkspace } from '../../context/WorkspaceContext'
 import { CalendarDays, Check, ClipboardList, Repeat, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 
@@ -563,6 +564,10 @@ export const MEETING_TYPES = [
 ]
 
 export function MeetingCard({ week, meeting, members, meetingProjectReady, onSave, onStart, onFinish, onAddParticipant, onRemoveParticipant, onSeedFromProject }) {
+  // El docKey lleva el workspace: la semana se repite entre workspaces y el servidor
+  // colaborativo identifica los documentos por nombre (ver docPersistence.js scopedKey).
+  const workspaceId = useWorkspace()?.workspace?.id
+  const notesDocKey = workspaceId ? `eosMeeting:${workspaceId}:${week}` : null
   const [date, setDate]     = useState(meeting?.date || '')
   const [type, setType]     = useState(meeting?.type || 'weekly')
 
@@ -707,8 +712,8 @@ export function MeetingCard({ week, meeting, members, meetingProjectReady, onSav
       <div>
         <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Notas / Decisiones / Compromisos</label>
         <CollaborativeRichTextEditor
-          key={`eosMeeting:${week}`}
-          docKey={`eosMeeting:${week}`}
+          key={notesDocKey || `eosMeeting:${week}`}
+          docKey={notesDocKey}
           fallbackContent={meeting?.notes || ''}
           emptyText="Sin notas registradas todavía."
           minHeight={220}

@@ -1,11 +1,27 @@
 const { z } = require('zod')
 const { BLOCK_TYPES, normalizeBlock } = require('../lib/proposalDoc')
+const { todayString, DEFAULT_TZ } = require('../utils/dates')
 
 // Catálogo declarativo de tools del MCP. Cada entrada mapea 1:1 a un endpoint
 // que ya existe en la API (ver docs/claude/api-routes.md) — acá no hay lógica
 // de negocio nueva, sólo qué llamar y cómo armar query/body a partir de los
 // argumentos que manda el cliente MCP (Grok). `server.js` las registra todas
 // contra el mismo ejecutor genérico (apiBridge.callApi).
+
+// Semana ISO ("2026-W49") y trimestre ("2026-Q4") de hoy, para los defaults de las
+// tools de EOS. Con la zona por defecto y no la del workspace (el catálogo no la
+// conoce): la diferencia solo se nota unas horas en el borde de una semana.
+function currentIsoWeek() {
+  const [y, m, d] = todayString(DEFAULT_TZ).split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  dt.setUTCDate(dt.getUTCDate() + 4 - (dt.getUTCDay() || 7))
+  const week = Math.ceil(((dt - Date.UTC(dt.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7)
+  return `${dt.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+function currentQuarter() {
+  const today = todayString(DEFAULT_TZ)
+  return `${today.slice(0, 4)}-Q${Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1}`
+}
 
 const projectIdParam = { projectId: z.number().int().describe('ID del proyecto (ver marketing_list_projects / list_projects)') }
 
@@ -2417,6 +2433,273 @@ const tools = [
       content: z.string().describe('Contenido COMPLETO de la hoja (HTML simple o texto plano)'),
     },
     request: ({ projectId, entryId, content }) => ({ method: 'PATCH', path: `/projects/${projectId}/situation/${entryId}`, body: { content } }),
+  },
+  // ── EOS (Traction): requiere el módulo EOS y ser admin/owner ────────────
+  // Lectura de los seis componentes. Escritura solo donde un agente aporta sin
+  // decidir por las personas: Asuntos, To-Dos, Rocas, valores del Scorecard,
+  // Procesos y agregar a las notas (L10 y nota mensual). Visión, Personas
+  // (analizador, faltas, organigrama) y Evaluación quedan de solo lectura a
+  // propósito — ver la sección "eos" de mcp/guide.js.
+  {
+    name: 'eos_vision_get',
+    description: 'EOS → Visión (el V/TO): valores centrales (con descripción), propósito y nicho, meta a 10 años, estrategia de marketing (público, 3 diferenciales, proceso, garantía), imagen a 3 años y plan a 1 año (fecha, facturación, ganancia, metas). Es la estrategia de la empresa: leela antes de proponer Rocas, Asuntos o metas. Solo lectura por MCP.',
+    inputSchema: {},
+    request: () => ({ method: 'GET', path: '/eos' }),
+  },
+  {
+    name: 'eos_people_get',
+    description: 'EOS → Personas: el Analizador de Personas (cada miembro calificado +, +/- o - en cada valor central — `ratingsMap[userId][valor]` — y en GWC: Lo Entiende, Lo Quiere, Tiene la Capacidad), las faltas (strikes) de cada persona con su motivo, acuerdo y si siguen activas, y el organigrama de responsabilidades (asientos con responsable y funciones, `parentId` arma el árbol). Información sensible sobre personas: no la copies a tareas, comentarios ni nada que vea el resto del equipo o el cliente. Solo lectura por MCP.',
+    inputSchema: {},
+    request: () => ({ method: 'GET', path: '/eos/personas' }),
+  },
+  {
+    name: 'eos_people_history',
+    description: 'Evolución del People Score (qué porcentaje del equipo es "la persona correcta en el asiento correcto") mes a mes. Sin argumentos: los últimos 12 meses; con `year`, los 12 meses de ese año; con `month`, la tabla completa del Analizador tal como estaba capturada ese mes.',
+    inputSchema: {
+      year:  z.number().int().optional().describe('Año calendario (ej. 2026)'),
+      month: z.string().optional().describe('YYYY-MM — detalle de un mes puntual'),
+    },
+    request: ({ year, month }) => month
+      ? { method: 'GET', path: `/eos/personas/history/${encodeURIComponent(month)}` }
+      : { method: 'GET', path: '/eos/personas/history', query: { year } },
+  },
+  {
+    name: 'eos_scorecard_get',
+    description: 'EOS → Datos (Scorecard): las métricas semanales y mensuales con responsable, meta (`goal`, con `lowerIsBetter` si menor es mejor) y sus valores del año pedido en `values` ({ "YYYY-Www" | "YYYY-MM": valor }). Las métricas con `autoKey` son AUTOMÁTICAS: el sistema las calcula (tardanzas, ocupación, tareas completadas, proyectos nuevos/perdidos, etc.) y cada valor trae su `top3`; las mensuales se llenan a mes vencido, así que el mes en curso viene vacío. Las demás son manuales: las carga el equipo (o vos con eos_scorecard_entry_set).',
+    inputSchema: {
+      year: z.number().int().optional().describe('Año de los valores (default: el actual)'),
+    },
+    run: async ({ year }, call) => {
+      const y = year || Number(todayString(DEFAULT_TZ).slice(0, 4))
+      const base = await call('GET', '/eos/scorecard')
+      if (base.status >= 400) return base
+      const auto = await call('GET', '/eos/scorecard/auto', { query: { year: y } })
+      const autoData = auto.status < 400 ? (auto.data?.data || {}) : {}
+      const inYear = obj => Object.fromEntries(Object.entries(obj || {}).filter(([p]) => p.startsWith(`${y}-`)))
+      const { members = [], metrics = [], entriesMap = {} } = base.data || {}
+      return {
+        status: 200,
+        data: {
+          year: y,
+          members: members.map(m => ({ id: m.id, name: m.name, role: m.role })),
+          metrics: metrics.map(m => ({ ...m, values: m.autoKey ? inYear(autoData[m.autoKey]) : inYear(entriesMap[m.id]) })),
+          ...(auto.status >= 400 ? { warning: `No se pudieron calcular las métricas automáticas (error ${auto.status}): vienen sin valores.` } : {}),
+        },
+      }
+    },
+  },
+  {
+    name: 'eos_scorecard_note_get',
+    description: 'Lee la nota de un mes del Scorecard (EOS → Datos → Notas): el análisis que el equipo escribe sobre los números de ese mes. Devuelve HTML (vacío si nadie escribió).',
+    inputSchema: { period: z.string().describe('YYYY-MM') },
+    request: ({ period }) => ({ method: 'GET', path: `/eos/scorecard/notes/${encodeURIComponent(period)}` }),
+  },
+  {
+    name: 'eos_issues_list',
+    description: 'EOS → Asuntos (lista IDS: Identificar, Discutir, Solucionar). Cada asunto tiene título, descripción, responsable (`ownerId`), tipo (`weekly` = de la L10, `quarterly` = para la reunión trimestral), prioridad, estado y notas de la resolución. Por default solo los abiertos. `members` trae los ids y nombres para resolver responsables.',
+    inputSchema: {
+      status: z.enum(['open', 'solved', 'all']).optional().describe('Default "open"'),
+      type:   z.enum(['weekly', 'quarterly']).optional(),
+    },
+    run: async ({ status = 'open', type }, call) => {
+      const res = await call('GET', '/eos/issues')
+      if (res.status >= 400) return res
+      const issues = (res.data?.issues || [])
+        .filter(i => status === 'all' || i.status === status)
+        .filter(i => !type || i.type === type)
+      return { status: 200, data: { members: (res.data?.members || []).map(m => ({ id: m.id, name: m.name })), issues } }
+    },
+  },
+  {
+    name: 'eos_issue_create',
+    description: 'Agrega un asunto a la lista IDS de EOS (algo a discutir y resolver en la L10 o en la trimestral). Antes de crear, revisá eos_issues_list: si ya hay uno abierto sobre lo mismo, sumá contexto a ese con eos_issue_update. El título es el problema en una frase; el contexto va en `description`.',
+    inputSchema: {
+      title:       z.string().describe('El asunto en una frase'),
+      description: z.string().optional().describe('Contexto: datos, ejemplos, qué se probó'),
+      type:        z.enum(['weekly', 'quarterly']).optional().describe('Default "weekly" (L10)'),
+      priority:    z.enum(['high', 'medium', 'low']).optional().describe('Default "medium"'),
+      ownerId:     z.number().int().optional().describe('Responsable (id de members)'),
+    },
+    request: body => ({ method: 'POST', path: '/eos/issues', body }),
+  },
+  {
+    name: 'eos_issue_update',
+    description: 'Edita un asunto de EOS: texto, prioridad, tipo, responsable, notas de la discusión y estado. Marcarlo `solved` lo da por resuelto (dejá en `notes` qué se decidió); `open` lo reabre. `description` y `notes` reemplazan el texto entero: leelo antes y mandá todo.',
+    inputSchema: {
+      issueId:     z.number().int(),
+      title:       z.string().optional(),
+      description: z.string().optional(),
+      notes:       z.string().optional().describe('Lo discutido / la solución acordada'),
+      type:        z.enum(['weekly', 'quarterly']).optional(),
+      priority:    z.enum(['high', 'medium', 'low']).optional(),
+      status:      z.enum(['open', 'solved']).optional(),
+      ownerId:     z.number().int().nullable().optional().describe('null = sin responsable'),
+    },
+    request: ({ issueId, ...body }) => ({ method: 'PATCH', path: `/eos/issues/${issueId}`, body }),
+  },
+  {
+    name: 'eos_rocks_list',
+    description: 'EOS → Tracción → Rocas: las prioridades del trimestre (título, descripción, responsable, estado `not_started`/`on_track`/`off_track`/`complete` y notas de avance). Por default el trimestre actual.',
+    inputSchema: { quarter: z.string().optional().describe('YYYY-Q1..Q4 (default: el actual)') },
+    request: ({ quarter }) => ({ method: 'GET', path: '/eos/traction/rocks', query: { quarter: quarter || currentQuarter() } }),
+  },
+  {
+    name: 'eos_rock_create',
+    description: 'Crea una Roca (prioridad trimestral) de EOS. Las Rocas las define el equipo de liderazgo en la reunión trimestral: creala solo si el usuario te lo pidió. Una Roca es un resultado medible al cierre del trimestre ("Lanzar el servicio de SEO con 3 clientes"), no una tarea.',
+    inputSchema: {
+      title:       z.string(),
+      quarter:     z.string().optional().describe('YYYY-Q1..Q4 (default: el actual)'),
+      ownerId:     z.number().int().optional().describe('Responsable (id de members en eos_rocks_list)'),
+      description: z.string().optional().describe('Qué significa "terminada"'),
+    },
+    request: ({ quarter, ...body }) => ({ method: 'POST', path: '/eos/traction/rocks', body: { ...body, quarter: quarter || currentQuarter() } }),
+  },
+  {
+    name: 'eos_rock_update',
+    description: 'Actualiza una Roca: estado (`on_track`/`off_track`/`complete`/`not_started`), notas de avance, texto o responsable. `notes` y `description` reemplazan el texto entero: leelo antes y mandá todo.',
+    inputSchema: {
+      rockId:      z.number().int(),
+      status:      z.enum(['not_started', 'on_track', 'off_track', 'complete']).optional(),
+      notes:       z.string().optional().describe('Avance, bloqueos, próximos pasos'),
+      title:       z.string().optional(),
+      description: z.string().optional(),
+      ownerId:     z.number().int().nullable().optional().describe('null = sin responsable'),
+    },
+    request: ({ rockId, ...body }) => ({ method: 'PATCH', path: `/eos/traction/rocks/${rockId}`, body }),
+  },
+  {
+    name: 'eos_week_get',
+    description: 'EOS → Tracción, una semana: los To-Dos de la L10 (compromisos de 7 días, con responsable, si están hechos y la tarea del dashboard vinculada) y la reunión de esa semana (tipo, fecha, participantes, si se inició/terminó, duración y las notas en HTML). Por default la semana actual. `meetingProjectId` es el proyecto donde van las tareas de EOS.',
+    inputSchema: { week: z.string().optional().describe('YYYY-Www, semana ISO (default: la actual)') },
+    request: ({ week }) => ({ method: 'GET', path: '/eos/traction/week', query: { week: week || currentIsoWeek() } }),
+  },
+  {
+    name: 'eos_meetings_special_list',
+    description: 'Lista las reuniones trimestrales y anuales de EOS (las semanales L10 se leen por semana con eos_week_get), de la más nueva a la más vieja, con sus notas.',
+    inputSchema: { type: z.enum(['quarterly', 'annual']).optional() },
+    request: ({ type }) => ({ method: 'GET', path: '/eos/traction/meetings/special', query: { type } }),
+  },
+  {
+    name: 'eos_meeting_notes_append',
+    description: 'AGREGA texto al final de las notas de la reunión de una semana (L10, o la trimestral/anual de esa semana): el acta, las decisiones, los compromisos. No reemplaza ni borra lo que hay — las notas las edita el equipo en vivo, y lo que agregás aparece al instante en la pantalla de quien las tenga abiertas. Queda firmado con tu nombre y la hora. `content` en HTML simple (<h3>, <p>, <ul><li>, <strong>) o texto plano. Para corregir algo ya escrito, pedile a la persona que lo edite en la app.',
+    inputSchema: {
+      content: z.string().describe('Lo que se agrega (HTML simple o texto plano)'),
+      week:    z.string().optional().describe('YYYY-Www (default: la semana actual)'),
+    },
+    request: ({ week, content }) => ({ method: 'POST', path: `/eos/traction/meetings/${encodeURIComponent(week || currentIsoWeek())}/notes`, body: { content } }),
+  },
+  {
+    name: 'eos_todo_create',
+    description: 'Agrega un To-Do de la L10: un compromiso de 7 días con responsable. Por default en la semana actual. Si además tiene que aparecer en el dashboard del responsable, después usá eos_todo_send_to_dashboard.',
+    inputSchema: {
+      title:   z.string(),
+      ownerId: z.number().int().optional().describe('Responsable (id de members en eos_week_get)'),
+      week:    z.string().optional().describe('YYYY-Www (default: la actual)'),
+    },
+    request: ({ week, ...body }) => ({ method: 'POST', path: '/eos/traction/todos', body: { ...body, week: week || currentIsoWeek() } }),
+  },
+  {
+    name: 'eos_todo_update',
+    description: 'Edita un To-Do de la L10: tildarlo (`done: true`) o destildarlo, cambiar el texto o el responsable. Si está vinculado a una tarea del dashboard, completar esa tarea ya lo tilda solo.',
+    inputSchema: {
+      todoId:  z.number().int(),
+      done:    z.boolean().optional(),
+      title:   z.string().optional(),
+      ownerId: z.number().int().nullable().optional().describe('null = sin responsable'),
+    },
+    request: ({ todoId, ...body }) => ({ method: 'PATCH', path: `/eos/traction/todos/${todoId}`, body }),
+  },
+  {
+    name: 'eos_todo_send_to_dashboard',
+    description: 'Convierte un To-Do de la L10 en una tarea del dashboard de su responsable (le llega un aviso) y los vincula: cuando completa la tarea, el To-Do se tilda solo. El To-Do tiene que tener responsable y no estar ya vinculado (409). Sin `projectId` usa el proyecto de EOS configurado (400 NO_MEETING_PROJECT si no hay). Opcional: futura (`scheduledFor`) o recurrente (`recurrence`), excluyentes.',
+    inputSchema: {
+      todoId:       z.number().int(),
+      projectId:    z.number().int().optional().describe('Default: el proyecto de EOS (meetingProjectId de eos_week_get)'),
+      scheduledFor: z.string().optional().describe('YYYY-MM-DD — la tarea aparece recién ese día'),
+      recurrence: z.object({
+        frequency:  z.enum(['daily', 'weekly', 'monthly', 'annual']),
+        weekdays:   z.array(z.number().int().min(0).max(6)).optional().describe('Solo weekly: 0=domingo..6=sábado'),
+        dayOfMonth: z.number().int().min(1).max(31).optional().describe('Solo monthly/annual'),
+        month:      z.number().int().min(1).max(12).optional().describe('Solo annual'),
+        endDate:    z.string().optional().describe('YYYY-MM-DD'),
+      }).optional(),
+    },
+    request: ({ todoId, ...body }) => ({ method: 'POST', path: `/eos/traction/todos/${todoId}/send-to-dashboard`, body }),
+  },
+  {
+    name: 'eos_scorecard_entry_set',
+    description: 'Carga (o corrige) el valor de una métrica MANUAL del Scorecard para un período: semana ISO ("YYYY-Www") si la métrica es `weekly`, mes ("YYYY-MM") si es `monthly`. `value: null` borra el valor. Las métricas con `autoKey` las calcula el sistema y no se cargan (400). Cargá solo números que salgan de un dato real (una tool, un informe, lo que te pasó la persona), nunca estimados.',
+    inputSchema: {
+      metricId: z.number().int().describe('id de la métrica (eos_scorecard_get)'),
+      period:   z.string().describe('YYYY-Www (semanal) o YYYY-MM (mensual)'),
+      value:    z.number().nullable().describe('El valor; null = borrarlo'),
+    },
+    request: ({ metricId, period, value }) => ({ method: 'PUT', path: `/eos/scorecard/${metricId}/entries/${encodeURIComponent(period)}`, body: { value } }),
+  },
+  {
+    name: 'eos_scorecard_note_append',
+    description: 'AGREGA texto al final de la nota de un mes del Scorecard (el análisis de los números de ese mes). No reemplaza ni borra lo que hay: la nota la edita el equipo en vivo. Queda firmado con tu nombre y la hora. `content` en HTML simple o texto plano.',
+    inputSchema: {
+      period:  z.string().describe('YYYY-MM'),
+      content: z.string().describe('Lo que se agrega (HTML simple o texto plano)'),
+    },
+    request: ({ period, content }) => ({ method: 'POST', path: `/eos/scorecard/notes/${encodeURIComponent(period)}`, body: { content } }),
+  },
+  {
+    name: 'eos_processes_list',
+    description: 'EOS → Procesos: los procesos documentados de la empresa, cada uno con su rol responsable (`ownerRole`, el nombre de un rol de equipo — `roles` trae los disponibles), estado (`not_started`, `documented` = escrito, `followed` = el equipo lo sigue), descripción y pasos en orden.',
+    inputSchema: {},
+    request: () => ({ method: 'GET', path: '/eos/processes' }),
+  },
+  {
+    name: 'eos_process_create',
+    description: 'Crea un proceso nuevo en EOS → Procesos. Revisá antes eos_processes_list para no duplicar uno que ya existe con otro nombre. Los pasos se agregan después con eos_process_step_add.',
+    inputSchema: {
+      name:        z.string(),
+      ownerRole:   z.string().optional().describe('`name` de un rol de equipo (de `roles` en eos_processes_list)'),
+      description: z.string().optional().describe('Para qué sirve y cuándo se usa'),
+    },
+    request: body => ({ method: 'POST', path: '/eos/processes', body }),
+  },
+  {
+    name: 'eos_process_update',
+    description: 'Edita un proceso: nombre, rol responsable, descripción (reemplaza el texto entero) o estado (`not_started` / `documented` / `followed`). Pasalo a `documented` cuando tenga todos sus pasos escritos; `followed` es un juicio del equipo, no lo marques vos sin que te lo digan.',
+    inputSchema: {
+      processId:   z.number().int(),
+      name:        z.string().optional(),
+      ownerRole:   z.string().nullable().optional().describe('null = sin rol responsable'),
+      description: z.string().optional(),
+      status:      z.enum(['not_started', 'documented', 'followed']).optional(),
+    },
+    request: ({ processId, ...body }) => ({ method: 'PATCH', path: `/eos/processes/${processId}`, body }),
+  },
+  {
+    name: 'eos_process_step_add',
+    description: 'Agrega un paso al final de un proceso. Un paso por llamada, en orden: título corto y accionable, el detalle (herramientas, criterios, plantillas) en `description`.',
+    inputSchema: {
+      processId:   z.number().int(),
+      title:       z.string(),
+      description: z.string().optional(),
+    },
+    request: ({ processId, ...body }) => ({ method: 'POST', path: `/eos/processes/${processId}/steps`, body }),
+  },
+  {
+    name: 'eos_process_step_update',
+    description: 'Edita un paso de un proceso: título, descripción (reemplaza el texto entero) o posición (`order`, desde 0).',
+    inputSchema: {
+      processId:   z.number().int(),
+      stepId:      z.number().int(),
+      title:       z.string().optional(),
+      description: z.string().optional(),
+      order:       z.number().int().min(0).optional(),
+    },
+    request: ({ processId, stepId, ...body }) => ({ method: 'PATCH', path: `/eos/processes/${processId}/steps/${stepId}`, body }),
+  },
+  {
+    name: 'eos_assessment_get',
+    description: 'EOS → Evaluación organizacional: la ronda abierta (quiénes de los admins ya respondieron) y el historial de rondas cerradas con el resultado promediado por componente de EOS y el análisis. `currentRound.myAnswers` son las respuestas de la persona dueña del token. Solo lectura: responder la evaluación es una opinión personal de cada admin.',
+    inputSchema: {},
+    request: () => ({ method: 'GET', path: '/eos/assessment' }),
   },
 ]
 

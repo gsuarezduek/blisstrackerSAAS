@@ -30,13 +30,13 @@ async function getIssues(req, res, next) {
 }
 
 // ─── POST /api/eos/issues ────────────────────────────────────────────────────
-// body: { title, type?, priority?, ownerId? }
+// body: { title, description?, type?, priority?, ownerId? }
 
 async function createIssue(req, res, next) {
   try {
     const workspaceId = req.workspace.id
     const userId      = req.user.userId
-    const { title, type = 'weekly', priority = 'medium', ownerId } = req.body
+    const { title, description, type = 'weekly', priority = 'medium', ownerId } = req.body
 
     if (!title?.trim()) return res.status(400).json({ error: 'title es requerido' })
     if (!VALID_TYPES.includes(type))     return res.status(400).json({ error: 'type inválido' })
@@ -48,6 +48,7 @@ async function createIssue(req, res, next) {
       data: {
         workspaceId,
         title:       title.trim().slice(0, 300),
+        description: typeof description === 'string' && description.trim() ? description.trim() : null,
         type,
         priority,
         ownerId:     ownerId ? Number(ownerId) : null,

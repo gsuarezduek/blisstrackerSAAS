@@ -165,11 +165,11 @@ async function getRocks(req, res, next) {
 }
 
 // POST /api/eos/traction/rocks
-// body: { title, quarter, ownerId? }
+// body: { title, quarter, ownerId?, description? }
 async function createRock(req, res, next) {
   try {
     const workspaceId = req.workspace.id
-    const { title, quarter, ownerId } = req.body
+    const { title, quarter, ownerId, description } = req.body
 
     if (!title?.trim())               return res.status(400).json({ error: 'title es requerido' })
     if (!quarter || !QUARTER_RE.test(quarter)) return res.status(400).json({ error: 'quarter inválido' })
@@ -184,6 +184,7 @@ async function createRock(req, res, next) {
         title:   title.trim().slice(0, 300),
         quarter,
         ownerId: ownerId ? Number(ownerId) : null,
+        description: typeof description === 'string' && description.trim() ? description.trim() : null,
         order:   count,
       },
     })

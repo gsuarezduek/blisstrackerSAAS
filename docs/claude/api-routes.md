@@ -265,24 +265,26 @@ POST   /api/eos/accountability                   # crear nodo del Accountability
 PATCH  /api/eos/accountability/:id
 DELETE /api/eos/accountability/:id
 GET    /api/eos/scorecard                        # métricas + entradas manuales + autoCatalog
+GET    /api/eos/scorecard/notes/:period          # HTML de la nota del mes (YYYY-MM)
+POST   /api/eos/scorecard/notes/:period          # { content } — AGREGA al final de la nota colaborativa del mes (Hocuspocus, doc vivo); firmado si es un agente
 GET    /api/eos/scorecard/auto                    # ?year=YYYY — valores calculados de métricas automáticas por semana ISO { [autoKey]: { period: { value, top3 } } }
 POST   /api/eos/scorecard                         # body: { ...manual } | { autoKey, goal? } para agregar un dato automático
 PATCH  /api/eos/scorecard/:id
 DELETE /api/eos/scorecard/:id
 PUT    /api/eos/scorecard/:id/entries/:period    # upsert entrada semanal de métrica
 GET    /api/eos/processes
-POST   /api/eos/processes
+POST   /api/eos/processes                       # { name, ownerRole?, description? }
 PATCH  /api/eos/processes/:id
 DELETE /api/eos/processes/:id
 POST   /api/eos/processes/:id/steps
 PATCH  /api/eos/processes/:id/steps/:stepId
 DELETE /api/eos/processes/:id/steps/:stepId
 GET    /api/eos/issues                           # ?type=weekly|quarterly
-POST   /api/eos/issues
+POST   /api/eos/issues                          # { title, description?, type?, priority?, ownerId? }
 PATCH  /api/eos/issues/:id
 DELETE /api/eos/issues/:id
 GET    /api/eos/traction/rocks                   # ?quarter=YYYY-Q1
-POST   /api/eos/traction/rocks
+POST   /api/eos/traction/rocks                  # { title, quarter, ownerId?, description? }
 PATCH  /api/eos/traction/rocks/:id
 DELETE /api/eos/traction/rocks/:id
 GET    /api/eos/traction/week                    # ?week=YYYY-Www — rocks + todos + meeting
@@ -290,7 +292,8 @@ POST   /api/eos/traction/todos
 PATCH  /api/eos/traction/todos/:id
 DELETE /api/eos/traction/todos/:id
 POST   /api/eos/traction/todos/:id/send-to-dashboard   # crea + vincula una Task del dashboard al responsable (body { projectId? }; sin projectId usa EOSData.meetingProjectId); completarla tilda el To-Do
-PUT    /api/eos/traction/meetings/:week          # upsert datos de la reunión L10 (date/notes/type — sin rating)
+PUT    /api/eos/traction/meetings/:week          # upsert datos de la reunión L10 (date/type — sin rating; `notes` es derivado del doc colaborativo, no escribirlo por acá)
+POST   /api/eos/traction/meetings/:week/notes    # { content } — AGREGA al final de las notas colaborativas de la reunión (Hocuspocus, doc vivo); firmado si es un agente
 POST   /api/eos/traction/meetings/:week/participants        # agrega participante (body { userId }); crea la reunión si falta; solo antes de iniciar
 POST   /api/eos/traction/meetings/:week/participants/from-project  # agrega a todo el equipo del proyecto de EOS configurado (idempotente)
 DELETE /api/eos/traction/meetings/:week/participants/:uid   # quita participante (solo antes de iniciar)
