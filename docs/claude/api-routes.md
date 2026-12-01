@@ -604,7 +604,7 @@ POST   /api/marketing/projects/:id/mailing/campaigns/:campaignId/resend-non-open
 POST   /api/marketing/projects/:id/mailing/campaigns/:campaignId/preview   # { subject?, preheader?, blocks? } → { html } (mismo render que el envío)
 POST   /api/marketing/projects/:id/mailing/campaigns/:campaignId/test      # { emails ≤5 } — sin tracking, no consume tope ni métricas
 POST   /api/marketing/projects/:id/mailing/campaigns/:campaignId/launch    # { scheduledAt? } — futura → scheduled; si no, congela y encola (400 con problems si falta algo)
-POST   /api/marketing/projects/:id/mailing/campaigns/:campaignId/pause|resume|cancel|unschedule  # launch/resume/cancel vía MCP → 403 HUMAN_ONLY (pause sí)
+POST   /api/marketing/projects/:id/mailing/campaigns/:campaignId/pause|resume|cancel|unschedule  # todas vía MCP también; launch de un agente avisa al equipo (MAILING_LAUNCHED)
 GET    /api/marketing/projects/:id/mailing/campaigns/:campaignId/stats      # { campaign, progress por estado, pending, capacity, links, hourly (aperturas por hora, 72h) }
 GET    /api/marketing/projects/:id/mailing/campaigns/:campaignId/recipients # ?filter=opened|clicked|unsubscribed|<status>&q=&page=
 GET    /api/marketing/summary/mailing                               # sin proyecto: últimas 30 campañas del workspace (respeta privacidad y Marketing apagado)

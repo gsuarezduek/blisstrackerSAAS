@@ -2150,11 +2150,12 @@ const tools = [
   },
 
   // ── Mailing (Marketing → Mailing; requiere el flag `mailing`) ───────────
-  // Un agente arma y prueba borradores, lee métricas, segmenta, da de baja y suma
-  // contactos de a 50 (suscriptos, con consentSource 'agent'). LANZAR, reanudar o
-  // cancelar, las importaciones masivas, cambiar un email o re-suscribir, borrar
-  // contactos y las credenciales los hace una persona: la API responde 403
-  // HUMAN_ONLY a esas acciones vía MCP.
+  // Un agente arma y prueba borradores, lee métricas, segmenta, da de baja, suma
+  // contactos de a 50 (suscriptos, con consentSource 'agent') y LANZA, reanuda o
+  // cancela campañas (cuando lanza o programa, el equipo del proyecto recibe un
+  // aviso MAILING_LAUNCHED). Las importaciones masivas, cambiar un email o
+  // re-suscribir, borrar contactos o una campaña lanzada y las credenciales los
+  // hace una persona: la API responde 403 HUMAN_ONLY a esas acciones vía MCP.
   {
     name: 'mailing_config_get',
     description: 'Cómo manda mails un proyecto: proveedor (resend/ses/smtp), remitente, dirección del pie, tope diario, ventana horaria, calentamiento y si la configuración está verificada (`status: active`). Nunca trae credenciales. Si `status` no es `active`, ninguna campaña puede lanzarse ni salir.',
@@ -2242,7 +2243,7 @@ const tools = [
   },
   {
     name: 'mailing_campaign_resend_non_openers',
-    description: 'Arma un BORRADOR para reenviarle una campaña TERMINADA (status sent) a quienes la recibieron y no la abrieron. Conviene cambiarle el asunto con mailing_campaign_update antes de que una persona la lance.',
+    description: 'Arma un BORRADOR para reenviarle una campaña TERMINADA (status sent) a quienes la recibieron y no la abrieron. Conviene cambiarle el asunto con mailing_campaign_update antes de lanzarla.',
     inputSchema: { ...projectIdParam, campaignId: z.number().int().describe('La campaña original') },
     request: ({ projectId, campaignId }) => ({ method: 'POST', path: `/marketing/projects/${projectId}/mailing/campaigns/${campaignId}/resend-non-openers` }),
   },
@@ -2264,14 +2265,36 @@ const tools = [
     request: ({ projectId, campaignId, emails }) => ({ method: 'POST', path: `/marketing/projects/${projectId}/mailing/campaigns/${campaignId}/test`, body: { emails } }),
   },
   {
+    name: 'mailing_campaign_launch',
+    description: 'LANZA una campaña en borrador (o adelanta una programada): manda mails REALES a todos los contactos de la audiencia y no se puede deshacer (solo pausar o cancelar lo que falta salir). Con `scheduledAt` futuro queda programada y sale a esa hora (la audiencia se resuelve en ese momento). Antes de lanzar: mailing_campaign_preview, mailing_audience_count y mailing_campaign_test, y lanzá solo si el usuario te lo pidió o te lo tiene indicado. Si falta algo (asunto, bases, remitente, configuración verificada) responde 400 con la lista `problems`. El equipo del proyecto recibe un aviso de que la lanzaste vos. Sale de a poco según el tope diario y la ventana horaria: seguila con mailing_campaign_stats.',
+    inputSchema: {
+      ...projectIdParam,
+      campaignId:  z.number().int(),
+      scheduledAt: z.string().optional().describe('Fecha y hora ISO 8601 con zona (ej. 2026-12-05T10:00:00-03:00) para programarla. Sin esto sale ahora.'),
+    },
+    request: ({ projectId, campaignId, scheduledAt }) => ({ method: 'POST', path: `/marketing/projects/${projectId}/mailing/campaigns/${campaignId}/launch`, body: scheduledAt ? { scheduledAt } : {} }),
+  },
+  {
+    name: 'mailing_campaign_resume',
+    description: 'Reanuda una campaña PAUSADA (status paused): vuelve a mandar lo que faltaba salir.',
+    inputSchema: { ...projectIdParam, campaignId: z.number().int() },
+    request: ({ projectId, campaignId }) => ({ method: 'POST', path: `/marketing/projects/${projectId}/mailing/campaigns/${campaignId}/resume` }),
+  },
+  {
+    name: 'mailing_campaign_cancel',
+    description: 'Cancela una campaña que está saliendo o pausada: lo que faltaba mandar ya no sale. No tiene vuelta atrás (para frenar un rato, mailing_campaign_pause). Lo ya enviado queda con sus métricas.',
+    inputSchema: { ...projectIdParam, campaignId: z.number().int() },
+    request: ({ projectId, campaignId }) => ({ method: 'POST', path: `/marketing/projects/${projectId}/mailing/campaigns/${campaignId}/cancel` }),
+  },
+  {
     name: 'mailing_campaign_pause',
-    description: 'Pausa una campaña que está saliendo (frenar nunca manda nada, por eso lo puede hacer un agente). Reanudarla la hace una persona desde la app.',
+    description: 'Pausa una campaña que está saliendo: deja de mandar hasta que se reanude con mailing_campaign_resume.',
     inputSchema: { ...projectIdParam, campaignId: z.number().int() },
     request: ({ projectId, campaignId }) => ({ method: 'POST', path: `/marketing/projects/${projectId}/mailing/campaigns/${campaignId}/pause` }),
   },
   {
     name: 'mailing_campaign_unschedule',
-    description: 'Desprograma una campaña programada (status scheduled): vuelve a borrador y no sale. Frenar nunca manda nada; volver a programarla la hace una persona.',
+    description: 'Desprograma una campaña programada (status scheduled): vuelve a borrador y no sale. Se vuelve a programar con mailing_campaign_launch.',
     inputSchema: { ...projectIdParam, campaignId: z.number().int() },
     request: ({ projectId, campaignId }) => ({ method: 'POST', path: `/marketing/projects/${projectId}/mailing/campaigns/${campaignId}/unschedule` }),
   },

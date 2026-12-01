@@ -64,3 +64,6 @@ Finanzas → `FinanceAccount.balanceGroup` (TEXT NOT NULL DEFAULT `'available'`)
 
 ### `geo_competitor_audits`
 Marketing → GEO / SEO → Diagnóstico → `GeoCompetitorAudit` (tabla nueva, FKs a `Workspace` y `Project` con `ON DELETE CASCADE`, índices por `workspaceId` y `(projectId, createdAt)`). Sin backfill. Por qué no es una columna en `GeoAudit`: ver `schema-notes.md`.
+
+### `mailing_agent_launch_notice`
+`NotificationType` suma `MAILING_LAUNCHED`: aviso al equipo del proyecto y al dueño del agente cuando un agente (MCP) lanza o programa una campaña de Mailing (ver `mailing.md` → "Agentes (MCP)"). Solo el `ADD VALUE`, sin backfill.

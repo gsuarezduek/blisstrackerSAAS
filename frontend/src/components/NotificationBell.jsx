@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../api/client'
 import { avatarUrl } from '../utils/avatarUrl'
 import { useAuth } from '../context/AuthContext'
-import { Lock, LockOpen, Handshake, AtSign, MessageSquare, Eye, Bell, Check, TriangleAlert, Trash2, Plus, Briefcase, CalendarDays, Smartphone, Hand, Palmtree, Trophy, Pencil, UserRound, Bot, Play, CalendarX } from 'lucide-react'
+import { Lock, LockOpen, Handshake, AtSign, MessageSquare, Eye, Bell, Check, TriangleAlert, Trash2, Plus, Briefcase, CalendarDays, Smartphone, Hand, Palmtree, Trophy, Pencil, UserRound, Bot, Play, CalendarX, Mail } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
 
@@ -24,7 +24,7 @@ const FILTERS = [
   { key: 'TASK_MENTION', icon: AtSign, title: 'Asignaciones y menciones',  match: n => n.type === 'TASK_MENTION' || n.type === 'LEAD_ASSIGNED' || n.type === 'CHAT_MENTION' || n.type === 'CONTENT_MENTION' || n.type === 'WHATSAPP_MESSAGE' || n.type === 'CALENDAR_INVITE' },
   { key: 'TASK_COMMENT', icon: MessageSquare, title: 'Comentarios',               match: n => n.type === 'TASK_COMMENT' },
   { key: 'FOLLOWED',     icon: Eye, title: 'Seguidas y delegadas',      match: n => isFollowedCompleted(n) || n.type === 'STARTED' || n.type === 'TASK_DELETED' },
-  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'CALENDAR_CONNECTION'].includes(n.type) },
+  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'CALENDAR_CONNECTION', 'MAILING_LAUNCHED'].includes(n.type) },
   { key: 'COMPLETED',    icon: Check, title: 'Completadas',               match: n => n.type === 'COMPLETED' && !isFollowedCompleted(n), muted: true },
 ]
 
@@ -253,8 +253,10 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 const isWhatsappConnection = n.type === 'WHATSAPP_CONNECTION'
                 // Tu Google Calendar se desconectó (services/googleCalendarToken.service.js#markNeedsReconnect).
                 const isCalendarConnection = n.type === 'CALENDAR_CONNECTION'
+                // Un agente lanzó o programó una campaña de Mailing (services/mailing/agentLaunchNotify.js).
+                const isMailingLaunched = n.type === 'MAILING_LAUNCHED'
                 const isAssignment     = isMention || isLeadAssigned || isChatMention || isContentMention || isWhatsappMessage
-                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isLeadCreated
+                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isLeadCreated || isMailingLaunched
                 // Aviso de tarea delegada eliminada: misma urgencia visual que un bloqueo.
                 const isRedFamily      = isBlocked || isTaskDeleted || isWhatsappConnection || isCalendarConnection
 
@@ -310,6 +312,8 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                   // El aviso de Calendario tiene el botón "Reconectar".
                   : isCalendarConnection
                     ? '/calendario'
+                  : (isMailingLaunched && n.projectId)
+                    ? `/marketing?tab=mailing&sub=campanas&projectId=${n.projectId}`
                   : n.calendarEvent
                     ? `/calendario?view=semana&date=${n.calendarEvent.date}`
                     : n.type === 'VACATION_REQUEST'
@@ -367,7 +371,7 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                           />
                         ) : (
                           <div className="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 flex items-center justify-center text-gray-500 dark:text-gray-400">
-                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isLeadCreated ? Briefcase : (isBlocked || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
+                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isLeadCreated ? Briefcase : (isBlocked || isMailingLaunched || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
                           </div>
                         )}
                         {isBlocked && (
@@ -405,6 +409,9 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                         )}
                         {n.type === 'VACATION_REVIEWED' && (
                           <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-amber-500 rounded-full flex items-center justify-center text-white text-[8px] leading-none"><Icon as={Palmtree} size={9} strokeWidth={2.75} /></span>
+                        )}
+                        {isMailingLaunched && (
+                          <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-amber-500 rounded-full flex items-center justify-center text-white text-[8px] leading-none"><Icon as={Mail} size={9} strokeWidth={2.75} /></span>
                         )}
                         {isGameLaunched && (
                           <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-amber-500 rounded-full flex items-center justify-center text-white text-[8px] leading-none"><Icon as={Trophy} size={9} strokeWidth={2.75} /></span>

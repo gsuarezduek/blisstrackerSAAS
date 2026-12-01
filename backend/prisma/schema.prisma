@@ -1420,6 +1420,7 @@ enum NotificationType {
   LEGAJO_REQUESTED
   WHATSAPP_CONNECTION
   CALENDAR_CONNECTION
+  MAILING_LAUNCHED
 }
 
 model Notification {

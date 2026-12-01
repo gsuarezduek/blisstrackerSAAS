@@ -9,6 +9,7 @@ const { sanitizeBlocks, renderCampaignHtml, personalize } = require('../../servi
 const { countAudience, ownListIds, countNonOpeners } = require('../../services/mailing/audience')
 const { estimateFinish, effectiveDailyLimit } = require('../../services/mailing/schedule')
 const dispatcher = require('../../services/mailing/dispatcher')
+const { notifyAgentLaunch } = require('../../services/mailing/agentLaunchNotify')
 
 const EDITABLE = ['draft', 'scheduled']
 const SEND_STATUSES = ['held', 'queued', 'sending', 'sent', 'delivered', 'failed', 'bounced', 'complained', 'cancelled']
@@ -29,11 +30,6 @@ const LIST_SELECT = {
   subjectB: true, abWinner: true, resendOfId: true,
   createdAt: true, updatedAt: true, createdBy: { select: { id: true, name: true } },
 }
-
-// Lanzar (y reanudar o cancelar lo que está saliendo) es una decisión de una
-// persona: un agente puede armar el borrador, probarlo y leer las métricas, pero
-// el botón que manda mails a miles de contactos del cliente no lo aprieta él.
-const LAUNCH_HUMAN_ONLY = 'Lanzar, reanudar o cancelar una campaña lo hace una persona desde la app.'
 
 async function findCampaign(ctx, req, res) {
   const id = intParam(req.params.campaignId)
@@ -269,10 +265,13 @@ async function sendTestCampaign(req, res, next) {
  * POST .../launch { scheduledAt? }
  * Con fecha futura queda programada (el cron la lanza a esa hora, resolviendo la
  * audiencia en ese momento); sin fecha sale ahora.
+ *
+ * Un agente (MCP) también puede lanzar, con el mismo permiso de escritura que una
+ * persona del equipo. Lo que se suma es el aviso: cuando lanza o programa un
+ * agente, el equipo del proyecto y su dueño se enteran por la campana.
  */
 async function launch(req, res, next) {
   try {
-    if (rejectAgent(req, res, LAUNCH_HUMAN_ONLY)) return
     const ctx = await resolveCtx(req, res, { write: true })
     if (!ctx) return
     const c = await findCampaign(ctx, req, res)
@@ -287,17 +286,18 @@ async function launch(req, res, next) {
       if (Number.isNaN(at.getTime())) return res.status(400).json({ error: 'Fecha de programación inválida' })
       if (at.getTime() > Date.now() + 60000) {
         await prisma.mailingCampaign.update({ where: { id: c.id }, data: { status: 'scheduled', scheduledAt: at } })
+        if (ctx.agentId) await notifyAgentLaunch(req, ctx, c, { scheduledAt: at })
         return res.json({ status: 'scheduled', scheduledAt: at })
       }
     }
     const r = await dispatcher.launchCampaign(c.id)
+    if (ctx.agentId) await notifyAgentLaunch(req, ctx, c, { recipients: r?.recipients })
     res.json({ status: 'sending', ...r })
   } catch (err) { sendError(res, next, err) }
 }
 
-async function transition(req, res, next, { from, to, extra, humanOnly = false }) {
+async function transition(req, res, next, { from, to, extra }) {
   try {
-    if (humanOnly && rejectAgent(req, res, LAUNCH_HUMAN_ONLY)) return
     const ctx = await resolveCtx(req, res, { write: true })
     if (!ctx) return
     const c = await findCampaign(ctx, req, res)
@@ -312,9 +312,8 @@ async function transition(req, res, next, { from, to, extra, humanOnly = false }
 }
 
 const pause = (req, res, next) => transition(req, res, next, { from: ['sending'], to: 'paused' })
-// Pausar sí lo puede hacer un agente: frenar un envío nunca manda nada.
-const resume = (req, res, next) => transition(req, res, next, { from: ['paused'], to: 'sending', humanOnly: true })
-const cancel = (req, res, next) => transition(req, res, next, { from: ['sending', 'paused'], to: 'cancelled', extra: { finishedAt: new Date() }, humanOnly: true })
+const resume = (req, res, next) => transition(req, res, next, { from: ['paused'], to: 'sending' })
+const cancel = (req, res, next) => transition(req, res, next, { from: ['sending', 'paused'], to: 'cancelled', extra: { finishedAt: new Date() } })
 const unschedule = (req, res, next) => transition(req, res, next, { from: ['scheduled'], to: 'draft', extra: { scheduledAt: null } })
 
 /** GET .../stats — contadores, progreso, links y aperturas por hora (primeras 72h). */

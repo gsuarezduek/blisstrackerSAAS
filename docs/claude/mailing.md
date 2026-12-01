@@ -232,14 +232,15 @@ Cada base puede tener un formulario (`POST .../lists/:listId/form { enabled }`).
 
 ## Agentes (MCP)
 
-23 tools `mailing_*` (área "Mailing" en `mcp/guide.js`, sección `mailing` de la guía):
+26 tools `mailing_*` (área "Mailing" en `mcp/guide.js`, sección `mailing` de la guía):
 
 - **Lectura:** config sin credenciales, bases, contactos, campañas, métricas y destinatarios.
 - **Borradores:** crear, editar, duplicar, preparar el reenvío, ver el HTML final (`mailing_campaign_preview`), desprogramar y borrar (solo `draft`). Un bloque de texto acepta `{ type: 'text', text }` en texto plano (`render.js` `plainTextDoc`), así el agente no arma JSON de TipTap.
 - **Imágenes:** `mailing_image_upload` → `POST /images/direct` (JSON con `contentBase64` o `url`, resuelto por `lib/directUpload.js` con `assertPublicUrl` en cada redirect; mismo chequeo de magic bytes y tope de 5MB que la subida multipart). Los links de la Nube no sirven en un mail porque no son públicos.
+- **Lanzar** (`mailing_campaign_launch`, ahora o con `scheduledAt`), **reanudar** y **cancelar** (`mailing_campaign_resume`/`_cancel`): un agente lo hace con el mismo permiso de escritura que una persona del equipo, sin opt-in por proyecto ni por agente (decisión del producto, dic 2026; antes era `HUMAN_ONLY`). El resguardo es el aviso: cuando un agente **lanza o programa**, `services/mailing/agentLaunchNotify.js` crea un `MAILING_LAUNCHED` para el equipo activo del proyecto + el dueño del agente (sin `actorId`, el mensaje nombra al agente y lleva destinatarios o fecha; deep-link a Mailing → Campañas). Best-effort: si el aviso falla, la respuesta no cambia. Reanudar y cancelar no avisan; cuando lanza una persona, tampoco. La guía le pide al agente lanzar solo si el usuario se lo pidió y después de preview + audiencia + prueba.
 - **Otras acciones:** audiencia, prueba, pausar, dar de baja (`POST /contacts/unsubscribe`, por email o id, con motivo), corregir nombre y campos (`PATCH /contacts/:id`), crear bases y sumar o sacar contactos existentes (`/contacts/bulk` con `add-to-list`/`remove-from-list`). `mailing_campaign_recipients` devuelve `contactId` para armar segmentos ("los que hicieron clic").
 - **Alta de contactos** (`mailing_contacts_add` → `POST /contacts/batch`, hasta 50 por llamada): misma lógica que la importación (`importer.js` `importRows`). Los nuevos entran **suscriptos directo**, sin mail de confirmación (decisión del producto), con `source` y `consentSource` en `'agent'` para que quede quién declaró el consentimiento; un `POST /contacts` suelto de un agente también queda en `'agent'`. Un existente conserva su estado: a quien se dio de baja, rebotó o marcó spam no se lo re-suscribe.
-- **Lo que es de una persona** (403 **`HUMAN_ONLY`**, `_shared.js` `rejectAgent`, se chequea en la API y no solo por la ausencia de la tool): lanzar, reanudar y cancelar; importar en masa, CSV o desde Ventas (la vista previa `dryRun` sí); cambiar el email de un contacto o re-suscribirlo; borrar contactos (uno o en masa); borrar una campaña que no sea borrador. Tampoco hay tools de credenciales ni del formulario.
+- **Lo que es de una persona** (403 **`HUMAN_ONLY`**, `_shared.js` `rejectAgent`, se chequea en la API y no solo por la ausencia de la tool): importar en masa, CSV o desde Ventas (la vista previa `dryRun` sí); cambiar el email de un contacto o re-suscribirlo; borrar contactos (uno o en masa); borrar una campaña que no sea borrador. Tampoco hay tools de credenciales ni del formulario.
 
 ## Archivos
 
