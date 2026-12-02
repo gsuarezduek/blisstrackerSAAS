@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import api from '../../api/client'
 import InvoiceAttachmentsList from './InvoiceAttachmentsList'
+import InvoiceConceptsField, { joinConcepts } from './InvoiceConceptsField'
 import { ARCA_VAT_RATES } from './financeCatalog'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
@@ -16,7 +17,7 @@ function fmtDate(iso) {
   return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
-// Nueva factura (sección 4.8): cliente (solo con seguimiento), emisor
+// Nueva factura (sección 4.8): cliente (solo items marcados como cliente), emisor
 // opcional (facturación electrónica real vía ARCA, Etapa 2 — si no se elige
 // ninguno, sigue siendo la factura informativa de siempre con número tipeado
 // a mano), emisión, vencimiento (default emisión + 10 días, editable),
@@ -35,7 +36,7 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
   const [number, setNumber] = useState('')
   const [issueDate, setIssueDate] = useState(today())
   const [dueDate, setDueDate] = useState(plusDays(today(), 10))
-  const [concept, setConcept] = useState('')
+  const [concepts, setConcepts] = useState([''])
   const [amount, setAmount] = useState('')
   const [ivaRate, setIvaRate] = useState(String(ARCA_VAT_RATES[ARCA_VAT_RATES.length - 2])) // 21% default
   const [saving, setSaving] = useState(false)
@@ -68,12 +69,13 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
   const totalWithIva = addsIva && amount ? Number(amount) * (1 + Number(ivaRate) / 100) : null
 
   async function handleSave() {
-    if (!itemId || !concept.trim() || !amount || Number(amount) <= 0) { setError('Revisá los campos requeridos'); return }
+    const concept = joinConcepts(concepts)
+    if (!itemId || !concept || !amount || Number(amount) <= 0) { setError('Revisá los campos requeridos'); return }
     if (!issuerId && !number.trim()) { setError('Número requerido'); return }
     if (issuer?.taxCondition === 'responsable_inscripto' && !ivaRate) { setError('Elegí una alícuota de IVA'); return }
     setSaving(true); setError('')
     try {
-      const body = { itemId: Number(itemId), issueDate, dueDate, concept: concept.trim(), amount: Number(amount) }
+      const body = { itemId: Number(itemId), issueDate, dueDate, concept, amount: Number(amount) }
       if (issuerId) {
         body.issuerId = Number(issuerId)
         if (issuer?.taxCondition === 'responsable_inscripto') body.ivaRate = Number(ivaRate)
@@ -135,7 +137,7 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
                 <option value="">Elegir…</option>
                 {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
-              {customers.length === 0 && <p className="text-xs text-gray-400 mt-1">Solo aparecen los items con seguimiento de cuenta.</p>}
+              {customers.length === 0 && <p className="text-xs text-gray-400 mt-1">Solo aparecen los items marcados como cliente.</p>}
             </div>
 
             {issuers?.length > 0 && (
@@ -172,10 +174,7 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
                 <input type="date" className={input} value={dueDate} onChange={e => setDueDate(e.target.value)} />
               </div>
             </div>
-            <div>
-              <label className={label}>Concepto</label>
-              <input className={input} value={concept} onChange={e => setConcept(e.target.value)} />
-            </div>
+            <InvoiceConceptsField concepts={concepts} onChange={setConcepts} />
             <div>
               <label className={label}>{addsIva ? 'Monto (neto, sin IVA)' : 'Monto'}</label>
               <input type="number" step="any" className={input} value={amount} onChange={e => setAmount(e.target.value)} />

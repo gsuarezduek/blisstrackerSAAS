@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { Plus, Pencil, Search, Landmark, GripVertical } from 'lucide-react'
+import { Plus, Pencil, Search, GripVertical } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 import { Card, CardHeader, TextButton } from '../../pages/project-detail/ui.jsx'
 import ConfirmModal from '../ConfirmModal'
@@ -11,6 +11,7 @@ import TaxModal from './TaxModal'
 import IssuerModal from './IssuerModal'
 import ItemModal from './ItemModal'
 import FinanceAuditLogPanel from './FinanceAuditLogPanel'
+import CollapsibleCard from './CollapsibleCard'
 import { matchesSearch } from '../../utils/textSearch'
 
 const input = 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
@@ -28,7 +29,7 @@ export default function FinanzasConfiguracion({ onBack }) {
       api.get('/finanzas/accounts'),
       api.get('/finanzas/issuers'),
       api.get('/finanzas/categories'),
-      api.get('/finanzas/items'),
+      api.get('/finanzas/items', { params: { withCounts: 'true' } }),
       api.get('/finanzas/taxes'),
     ])
     setAccounts(a.data)
@@ -51,11 +52,11 @@ export default function FinanzasConfiguracion({ onBack }) {
         <div className="text-sm text-gray-400 py-10 text-center">Cargando…</div>
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <AccountsPanel accounts={accounts} taxes={taxes} issuers={issuers} onChanged={loadAll} />
-            <CategoriesPanel categories={categories} onChanged={loadAll} />
-            <ItemsPanel items={items} categories={categories} onChanged={loadAll} />
-          </div>
+          {/* Todo a ancho completo, en orden de uso: los items son lo que más
+              se toca; el resto es configuración que se arma una vez. */}
+          <ItemsPanel items={items} categories={categories} onChanged={loadAll} />
+          <AccountsPanel accounts={accounts} taxes={taxes} issuers={issuers} onChanged={loadAll} />
+          <CategoriesPanel categories={categories} onChanged={loadAll} />
           <TaxesPanel taxes={taxes} onChanged={loadAll} />
           <IssuersPanel issuers={issuers} onChanged={loadAll} />
           <FinanceAuditLogPanel />
@@ -123,14 +124,14 @@ function AccountsPanel({ accounts, taxes, issuers, onChanged }) {
       <CardHeader title="Bancos y cuentas" action={
         <TextButton onClick={() => setModalAccount(null)}><Icon as={Plus} size={14} className="inline -mt-0.5 mr-0.5" />Agregar</TextButton>
       } />
-      <div className="px-4 pb-4 space-y-2">
-        {order.length === 0 && <p className="text-sm text-gray-400 py-4 text-center">Sin cuentas todavía.</p>}
-        {order.length > 1 && <p className="text-[11px] text-gray-400 -mt-1">Arrastrá una cuenta para cambiar el orden.</p>}
-        {order.map((a, idx) => {
-          // Línea guía del lugar donde va a caer: arriba del destino si se sube, abajo si se baja.
-          const dragIdx = order.findIndex(x => x.id === dragId)
+      {order.length > 1 && <p className="px-4 text-xs text-gray-400 -mt-1 mb-2">Arrastrá una cuenta para cambiar el orden — ese orden se usa en Saldos, los selectores y el Resumen</p>}
+      <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+        {order.length === 0 && <p className="text-sm text-gray-400 py-4 text-center md:col-span-2 xl:col-span-3">Sin cuentas todavía.</p>}
+        {order.map(a => {
+          // En grilla, el destino se marca con un anillo (antes, en una sola
+          // columna, era una línea arriba o abajo).
           const isTarget = overId === a.id && dragId != null && dragId !== a.id
-          const guide = isTarget ? (dragIdx > idx ? 'border-t-primary-500 border-t-2' : 'border-b-primary-500 border-b-2') : ''
+          const guide = isTarget ? 'ring-2 ring-primary-500' : ''
           return (
           <div key={a.id} data-testid={`account-row-${a.id}`} draggable
             onDragStart={e => { setDragId(a.id); e.dataTransfer.effectAllowed = 'move' }}
@@ -267,10 +268,11 @@ function CategoriesPanel({ categories, onChanged }) {
   }
 
   return (
-    <Card className="p-4">
-      <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Categorías</h3>
-      {error && <p className="text-xs text-red-500 mb-2">{error}</p>}
-      <div className="space-y-4">
+    <Card>
+      <CardHeader title="Categorías" />
+      <p className="px-4 text-xs text-gray-400 -mt-1 mb-2">Agrupan los movimientos en Ingresos, Egresos y el Resumen. Tocá un nombre para renombrarla</p>
+      {error && <p className="px-4 text-xs text-red-500 mb-2">{error}</p>}
+      <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
         <Section label="Ingresos" type="income" list={income} />
         <Section label="Egresos" type="expense" list={expense} />
       </div>
@@ -281,18 +283,64 @@ function CategoriesPanel({ categories, onChanged }) {
 }
 
 // ─── Items ────────────────────────────────────────────────────────────────
+// Lo principal de la configuración: va primero y a ancho completo. "Cliente"
+// es `tracksAccount` (cuenta corriente: facturas, cobros y saldo); "Activo"
+// es otra cosa — un item inactivo deja de ofrecerse en los selectores pero
+// conserva su historial. Por eso la tabla los muestra en columnas separadas.
+const ITEM_KIND_FILTERS = [
+  { key: 'all',      label: 'Todos' },
+  { key: 'customer', label: 'Clientes' },
+  { key: 'other',    label: 'No clientes' },
+]
+
+// "12 movimientos · 3 facturas" / "Sin uso". Sin uso = se puede borrar de
+// verdad (si además no tiene extras ni próximas acciones, que el backend
+// vuelve a chequear al borrar).
+export function itemUsageLabel(item) {
+  if (!item._count) return '—'
+  const { movements = 0, invoices = 0 } = item._count
+  const parts = []
+  if (movements) parts.push(`${movements} movimiento${movements === 1 ? '' : 's'}`)
+  if (invoices) parts.push(`${invoices} factura${invoices === 1 ? '' : 's'}`)
+  return parts.length ? parts.join(' · ') : 'Sin uso'
+}
+
 function ItemsPanel({ items, categories, onChanged }) {
   const [search, setSearch] = useState('')
+  const [kind, setKind] = useState('all')
+  const [showInactive, setShowInactive] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [categoryId, setCategoryId] = useState('')
-  const [tracksAccount, setTracksAccount] = useState(false)
+  // "Cliente" viene marcado: es el caso más común. Mientras no se toque a
+  // mano, sigue a la categoría elegida — una categoría de egreso (alquiler,
+  // software) lo desmarca, porque un item de gasto marcado como cliente
+  // aparecería en Clientes y, una vez usado, ya no se puede desmarcar.
+  const [tracksAccount, setTracksAccount] = useState(true)
+  const [tracksTouched, setTracksTouched] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [modalItem, setModalItem] = useState(undefined) // undefined = cerrado, obj = editar
   const [toDelete, setToDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
 
-  const filtered = items.filter(i => matchesSearch(i.name, search))
+  const inactiveCount = items.filter(i => !i.active).length
+  const filtered = items.filter(i =>
+    matchesSearch(i.name, search)
+    && (showInactive || i.active)
+    && (kind === 'all' || (kind === 'customer' ? i.tracksAccount : !i.tracksAccount))
+  )
+
+  function resetForm() {
+    setName(''); setCategoryId(''); setTracksAccount(true); setTracksTouched(false); setError('')
+  }
+
+  function handleCategoryChange(v) {
+    setCategoryId(v)
+    if (tracksTouched) return
+    const cat = categories.find(c => c.id === Number(v))
+    setTracksAccount(cat ? cat.type === 'income' : true)
+  }
 
   async function handleDelete() {
     setDeleting(true)
@@ -310,7 +358,7 @@ function ItemsPanel({ items, categories, onChanged }) {
     setSaving(true); setError('')
     try {
       await api.post('/finanzas/items', { name: name.trim(), categoryId: Number(categoryId), tracksAccount })
-      setName(''); setCategoryId(''); setTracksAccount(false)
+      resetForm()
       onChanged()
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo crear')
@@ -318,35 +366,69 @@ function ItemsPanel({ items, categories, onChanged }) {
   }
 
   return (
-    <Card className="p-4">
-      <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Items</h3>
-      <div className="relative mb-3">
-        <Icon as={Search} size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input className={`${input} w-full pl-8`} placeholder="Buscar item…" value={search} onChange={e => setSearch(e.target.value)} />
+    <Card>
+      <CardHeader title={`Items (${items.filter(i => i.active).length})`} action={
+        !adding && <TextButton onClick={() => setAdding(true)}><Icon as={Plus} size={14} className="inline -mt-0.5 mr-0.5" />Nuevo item</TextButton>
+      } />
+      <p className="px-4 text-xs text-gray-400 -mt-1 mb-3">A qué corresponde cada ingreso o egreso. Los marcados como cliente tienen cuenta corriente: facturas, cobros y saldo</p>
+
+      {adding && (
+        <div className="mx-4 mb-3 bg-gray-50 dark:bg-gray-900/40 rounded-xl p-3">
+          <div className="flex flex-col md:flex-row md:items-center gap-2">
+            <input autoFocus className={`${input} md:flex-1`} placeholder="Nombre" value={name}
+              onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} />
+            <select className={`${input} md:w-72`} value={categoryId} onChange={e => handleCategoryChange(e.target.value)}>
+              <option value="">Categoría habitual…</option>
+              {['income', 'expense'].map(type => (
+                <optgroup key={type} label={type === 'income' ? 'Ingresos' : 'Egresos'}>
+                  {categories.filter(c => c.active && c.type === type).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 shrink-0 md:px-2">
+              <input type="checkbox" checked={tracksAccount} onChange={e => { setTracksAccount(e.target.checked); setTracksTouched(true) }} />
+              Cliente
+            </label>
+            <div className="flex gap-2 shrink-0">
+              <button onClick={() => { resetForm(); setAdding(false) }} className="border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg px-3 py-2 text-sm font-medium">Cancelar</button>
+              <button disabled={saving} onClick={submit} className="bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-lg px-4 py-2 text-sm disabled:opacity-50">Agregar</button>
+            </div>
+          </div>
+          {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
+        </div>
+      )}
+
+      <div className="px-4 mb-2 flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="relative sm:w-72">
+          <Icon as={Search} size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input className={`${input} w-full pl-8`} placeholder="Buscar item…" value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <div className="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 p-0.5 self-start sm:self-auto">
+          {ITEM_KIND_FILTERS.map(f => (
+            <button key={f.key} onClick={() => setKind(f.key)}
+              className={`px-3 py-1 text-xs font-medium rounded-md ${kind === f.key ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        {inactiveCount > 0 && (
+          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 sm:ml-auto">
+            <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} />
+            Mostrar inactivos ({inactiveCount})
+          </label>
+        )}
       </div>
 
-      <div className="bg-gray-50 dark:bg-gray-900/40 rounded-xl p-3 mb-3 space-y-2">
-        <input className={`${input} w-full`} placeholder="Nombre" value={name} onChange={e => setName(e.target.value)} />
-        <select className={`${input} w-full`} value={categoryId} onChange={e => setCategoryId(e.target.value)}>
-          <option value="">Categoría habitual (obligatoria)</option>
-          {categories.filter(c => c.active).map(c => <option key={c.id} value={c.id}>{c.name} ({c.type === 'income' ? 'Ingreso' : 'Egreso'})</option>)}
-        </select>
-        <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
-          <input type="checkbox" checked={tracksAccount} onChange={e => setTracksAccount(e.target.checked)} />
-          Seguimiento de cuenta (para clientes: facturas, cobros y saldo)
-        </label>
-        {error && <p className="text-xs text-red-500">{error}</p>}
-        <button disabled={saving} onClick={submit} className="w-full bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-lg py-1.5 text-sm disabled:opacity-50">Agregar</button>
-      </div>
-
-      <div className="max-h-80 overflow-y-auto">
+      <div className="px-4 pb-4 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-[11px] uppercase tracking-wide text-gray-400">
               <th className="pb-1.5 font-medium">Item</th>
               <th className="pb-1.5 font-medium">Categoría habitual</th>
-              <th className="pb-1.5 font-medium text-right">Seguimiento</th>
-              <th className="pb-1.5 font-medium text-right">Editar</th>
+              <th className="pb-1.5 font-medium">Cliente</th>
+              <th className="pb-1.5 font-medium">Uso</th>
+              <th className="pb-1.5 font-medium">Estado</th>
+              <th className="pb-1.5 font-medium text-right sr-only">Editar</th>
             </tr>
           </thead>
           {[{ type: 'income', label: 'Ingresos' }, { type: 'expense', label: 'Egresos' }].map(({ type, label: groupLabel }) => {
@@ -355,24 +437,32 @@ function ItemsPanel({ items, categories, onChanged }) {
             return (
               <tbody key={type}>
                 <tr>
-                  <td colSpan={4} className={`pt-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide ${type === 'income' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{groupLabel}</td>
+                  <td colSpan={6} className={`pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide ${type === 'income' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{groupLabel} · {group.length}</td>
                 </tr>
                 {group.map(i => (
-                  <tr key={i.id} className={`border-t border-gray-100 dark:border-gray-700 ${!i.active ? 'opacity-40' : ''}`}>
-                    <td className="py-1.5 text-gray-900 dark:text-white truncate max-w-[9rem]">{i.name}</td>
-                    <td className="py-1.5 text-gray-500 dark:text-gray-400 truncate max-w-[7rem]">{i.category?.name}</td>
-                    <td className="py-1.5 text-right">
-                      {i.tracksAccount && <span className="text-[11px] bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 rounded-full px-2 py-0.5">Activo</span>}
+                  <tr key={i.id} onClick={() => setModalItem(i)}
+                    className="border-t border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                    <td className={`py-2 pr-3 ${i.active ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>{i.name}</td>
+                    <td className="py-2 pr-3 text-gray-500 dark:text-gray-400">{i.category?.name}</td>
+                    <td className="py-2 pr-3">
+                      {i.tracksAccount && <span className="text-[11px] bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300 rounded-full px-2 py-0.5">Cliente</span>}
                     </td>
-                    <td className="py-1.5 text-right">
-                      <TextButton onClick={() => setModalItem(i)}>Editar</TextButton>
+                    <td className="py-2 pr-3 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{itemUsageLabel(i)}</td>
+                    <td className="py-2 pr-3">
+                      {i.active
+                        ? <span className="text-[11px] text-green-600 dark:text-green-400">Activo</span>
+                        : <span className="text-[11px] bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400 rounded-full px-2 py-0.5">Inactivo</span>}
+                    </td>
+                    <td className="py-2 text-right">
+                      <button onClick={e => { e.stopPropagation(); setModalItem(i) }} aria-label={`Editar ${i.name}`}
+                        className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"><Icon as={Pencil} size={14} /></button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             )
           })}
-          {filtered.length === 0 && <tbody><tr><td colSpan={4} className="text-center text-xs text-gray-400 py-4">Sin items.</td></tr></tbody>}
+          {filtered.length === 0 && <tbody><tr><td colSpan={6} className="text-center text-xs text-gray-400 py-6">{items.length === 0 ? 'Sin items todavía.' : 'Ningún item coincide con el filtro.'}</td></tr></tbody>}
         </table>
       </div>
 
@@ -406,11 +496,12 @@ function TaxesPanel({ taxes, onChanged }) {
     } finally { setDeleting(false) }
   }
 
+  // Los modales van fuera de la tarjeta: "Agregar" funciona también plegada.
   return (
-    <Card>
-      <CardHeader title="Catálogo de impuestos" action={
-        <TextButton onClick={() => setModalTax(null)}><Icon as={Plus} size={14} className="inline -mt-0.5 mr-0.5" />Agregar</TextButton>
-      } />
+    <>
+    <CollapsibleCard id="impuestos" title="Catálogo de impuestos"
+      summary={`${taxes.filter(t => t.active).length} impuesto${taxes.filter(t => t.active).length === 1 ? '' : 's'}`}
+      action={<TextButton onClick={() => setModalTax(null)}><Icon as={Plus} size={14} className="inline -mt-0.5 mr-0.5" />Agregar</TextButton>}>
       <p className="px-4 text-xs text-gray-400 -mt-1 mb-2">Después en cada banco tildás cuáles le corresponden</p>
       <div className="px-4 pb-4 overflow-x-auto">
         <table className="w-full text-sm">
@@ -439,6 +530,7 @@ function TaxesPanel({ taxes, onChanged }) {
           </tbody>
         </table>
       </div>
+    </CollapsibleCard>
 
       {modalTax !== undefined && (
         <TaxModal tax={modalTax} allTaxes={taxes}
@@ -449,7 +541,7 @@ function TaxesPanel({ taxes, onChanged }) {
       )}
       <ConfirmModal open={!!toDelete} title="Eliminar impuesto" message={`¿Eliminar "${toDelete?.name}"? Esta acción no se puede deshacer.`}
         loading={deleting} onConfirm={handleDelete} onCancel={() => setToDelete(null)} />
-    </Card>
+    </>
   )
 }
 
@@ -470,11 +562,12 @@ function IssuersPanel({ issuers, onChanged }) {
     } finally { setDeleting(false) }
   }
 
+  const activeIssuers = issuers.filter(is => is.active)
   return (
-    <Card>
-      <CardHeader title={<span><Icon as={Landmark} size={14} className="inline -mt-0.5 mr-1" />Emisores (facturación electrónica)</span>} action={
-        <TextButton onClick={() => setModalIssuer(null)}><Icon as={Plus} size={14} className="inline -mt-0.5 mr-0.5" />Agregar</TextButton>
-      } />
+    <>
+    <CollapsibleCard id="emisores" title="Emisores (facturación electrónica)"
+      summary={activeIssuers.length === 0 ? 'sin emisores' : activeIssuers.map(is => is.name).join(', ')}
+      action={<TextButton onClick={() => setModalIssuer(null)}><Icon as={Plus} size={14} className="inline -mt-0.5 mr-0.5" />Agregar</TextButton>}>
       <p className="px-4 text-xs text-gray-400 -mt-1 mb-2">Las razones sociales/CUIT propios desde los que se puede facturar — cada cliente elige uno como habitual</p>
       <div className="px-4 pb-4 overflow-x-auto">
         <table className="w-full text-sm">
@@ -511,6 +604,7 @@ function IssuersPanel({ issuers, onChanged }) {
           </tbody>
         </table>
       </div>
+    </CollapsibleCard>
 
       {modalIssuer !== undefined && (
         <IssuerModal issuer={modalIssuer}
@@ -521,6 +615,6 @@ function IssuersPanel({ issuers, onChanged }) {
       )}
       <ConfirmModal open={!!toDelete} title="Eliminar emisor" message={`¿Eliminar "${toDelete?.name}"? Esta acción no se puede deshacer.`}
         loading={deleting} onConfirm={handleDelete} onCancel={() => setToDelete(null)} />
-    </Card>
+    </>
   )
 }

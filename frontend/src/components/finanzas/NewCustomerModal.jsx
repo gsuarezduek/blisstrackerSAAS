@@ -7,7 +7,7 @@ const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
 const CUIT_RE = /^\d{2}-\d{8}-\d$/
 
 // Alta de cliente desde la pestaña Clientes (antes solo se podía desde
-// Configuración → Items, marcando "Seguimiento de cuenta" — este modal crea
+// Configuración → Items, marcando "Cliente" — este modal crea
 // directo un FinanceItem con tracksAccount:true, con los mismos datos que ya
 // se completan al editar un cliente (ver CustomerInfoCard.jsx), para no tener
 // que ir a Configuración y volver.

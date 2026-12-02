@@ -79,7 +79,7 @@ export default function EditInvoiceModal({ invoice, onClose, onSaved }) {
 
           <div>
             <label className={label}>Concepto</label>
-            <input className={input} value={concept} onChange={e => setConcept(e.target.value)} />
+            <textarea rows={Math.max(2, concept.split('\n').length)} className={`${input} resize-y`} value={concept} onChange={e => setConcept(e.target.value)} />
           </div>
 
           <div>

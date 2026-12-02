@@ -52,13 +52,19 @@ export default function ItemModal({ item, categories, onClose, onSaved, onDelete
             </select>
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-            <input type="checkbox" checked={tracksAccount} onChange={e => setTracksAccount(e.target.checked)} />
-            Seguimiento de cuenta (para clientes: facturas, cobros y saldo)
+          <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <input type="checkbox" className="mt-0.5" checked={tracksAccount} onChange={e => setTracksAccount(e.target.checked)} />
+            <span>
+              Cliente
+              <span className="block text-xs text-gray-400">Tiene cuenta corriente: facturas, cobros y saldo. Aparece en Clientes</span>
+            </span>
           </label>
 
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Activo</p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Activo</p>
+              <p className="text-xs text-gray-400">Si lo desactivás deja de ofrecerse al cargar, pero conserva todo su historial</p>
+            </div>
             <Toggle on={active} onToggle={() => setActive(v => !v)} />
           </div>
 

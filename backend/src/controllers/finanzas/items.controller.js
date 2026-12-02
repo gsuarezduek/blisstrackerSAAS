@@ -7,7 +7,7 @@ const { buildTextSearchFilters } = require('../../lib/textSearch')
 const ITEM_FIELD_LABELS = {
   name:              { label: 'Nombre' },
   categoryId:        { label: 'Categoría habitual' },
-  tracksAccount:     { label: 'Seguimiento de cuenta', format: 'boolean' },
+  tracksAccount:     { label: 'Cliente', format: 'boolean' },
   active:            { label: 'Activo', format: 'boolean' },
   legalName:         { label: 'Razón social' },
   contactName:       { label: 'Contacto' },
@@ -61,12 +61,18 @@ async function validateDefaultIssuer(workspaceId, defaultIssuerId) {
 async function listItems(req, res, next) {
   try {
     const workspaceId = req.workspace.id
-    const { search, tracksAccount, active } = req.query
+    const { search, tracksAccount, active, withCounts } = req.query
     const where = { workspaceId }
     if (search && search.trim()) where.AND = buildTextSearchFilters(search, 'name')
     if (tracksAccount !== undefined) where.tracksAccount = tracksAccount === 'true'
     if (active !== undefined) where.active = active === 'true'
-    const items = await prisma.financeItem.findMany({ where, orderBy: { name: 'asc' }, include: LIST_INCLUDE })
+    // `withCounts=true` lo pide solo Configuración → Items (columna "Uso"):
+    // el resto de los selectores no lo necesita y no paga los dos conteos.
+    // Cuenta lo vivo — un movimiento o factura borrados no son uso.
+    const include = withCounts === 'true'
+      ? { ...LIST_INCLUDE, _count: { select: { movements: { where: { deletedAt: null } }, invoices: { where: { deletedAt: null } } } } }
+      : LIST_INCLUDE
+    const items = await prisma.financeItem.findMany({ where, orderBy: { name: 'asc' }, include })
     res.json(items)
   } catch (err) { next(err) }
 }
@@ -150,13 +156,13 @@ async function updateItem(req, res, next) {
     }
     if (active !== undefined) data.active = !!active
     if (tracksAccount !== undefined && !!tracksAccount !== existing.tracksAccount) {
-      // Prender "Seguimiento de cuenta" siempre es seguro (recién a partir de ahora
+      // Marcar "Cliente" siempre es seguro (recién a partir de ahora
       // empieza a verse como cliente, no reescribe nada de lo ya cargado). Apagarlo
       // con historial ya cargado sí se bloquea — dejaría facturas/cobros existentes
       // sin la vista de cuenta corriente que los muestra.
       if (!tracksAccount) {
         const used = existing._count.movements + existing._count.invoices
-        if (used > 0) return res.status(409).json({ error: 'Este item ya tiene movimientos o facturas — no se puede desactivar el seguimiento de cuenta.' })
+        if (used > 0) return res.status(409).json({ error: 'Este item ya tiene movimientos o facturas — no se puede desmarcar como cliente. Si ya no lo usás, desactivalo.' })
       }
       data.tracksAccount = !!tracksAccount
     }

@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import api from '../../api/client'
-import { Card, CardHeader } from '../../pages/project-detail/ui.jsx'
+import CollapsibleCard from './CollapsibleCard'
 import { Avatar } from '../../pages/project-detail/ui.jsx'
 import { auditEntityTypeLabel, auditActionMeta, STATUS_BADGE } from './financeCatalog'
 
@@ -18,8 +18,17 @@ function fmtDateTime(iso) {
 // borrados masivos o cambios de montos, no para el uso diario. Reusa
 // FinanceAuditLog, la misma tabla que ya alimenta el historial por entidad
 // (AuditTimeline, dentro de cada modal de edición) — acá se lista sin
-// filtrar por entityId, con filtros de tipo/acción/fecha.
+// filtrar por entityId, con filtros de tipo/acción/fecha. Arranca plegado:
+// el cuerpo (y su pedido al backend) se monta recién al abrirlo.
 export default function FinanceAuditLogPanel() {
+  return (
+    <CollapsibleCard id="historial" title="Historial" summary="todo lo creado, editado o eliminado en Finanzas">
+      <AuditLogBody />
+    </CollapsibleCard>
+  )
+}
+
+function AuditLogBody() {
   const [entityType, setEntityType] = useState('')
   const [action, setAction] = useState('')
   const [from, setFrom] = useState('')
@@ -44,8 +53,7 @@ export default function FinanceAuditLogPanel() {
   useEffect(() => { load() }, [load])
 
   return (
-    <Card>
-      <CardHeader title="Historial" />
+    <>
       <p className="px-4 text-xs text-gray-400 -mt-1 mb-2">Todo lo creado, editado o eliminado en Finanzas — últimos 300 registros</p>
       <div className="px-4 flex flex-wrap items-center gap-2 mb-3">
         <select className={input} value={entityType} onChange={e => setEntityType(e.target.value)}>
@@ -91,6 +99,6 @@ export default function FinanceAuditLogPanel() {
           </ul>
         )}
       </div>
-    </Card>
+    </>
   )
 }

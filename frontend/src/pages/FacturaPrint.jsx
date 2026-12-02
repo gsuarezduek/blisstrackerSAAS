@@ -136,7 +136,7 @@ export default function FacturaPrint() {
         <tbody>
           {doc.lines.map((l, i) => (
             <tr key={i}>
-              <td>{l.description}</td>
+              <td style={{ whiteSpace: 'pre-line' }}>{l.description}</td>
               <td className="num">{l.quantity}</td>
               <td className="num">{l.unitPrice}</td>
               <td className="num">{fmtMoney(l.amount)}</td>

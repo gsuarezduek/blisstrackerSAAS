@@ -324,7 +324,7 @@ async function createInvoice(req, res, next) {
 
     if (!Number.isInteger(itemId)) return res.status(400).json({ error: 'Cliente requerido' })
     const item = await prisma.financeItem.findFirst({ where: { id: itemId, workspaceId, tracksAccount: true } })
-    if (!item) return res.status(400).json({ error: 'Cliente no encontrado (debe tener seguimiento de cuenta)' })
+    if (!item) return res.status(400).json({ error: 'Cliente no encontrado (el item tiene que estar marcado como cliente)' })
     if (!concept?.trim()) return res.status(400).json({ error: 'Concepto requerido' })
 
     const parsedIssue = parseDate(issueDate)

@@ -92,7 +92,7 @@ async function resolveMovementFields(workspaceId, fields, { excludeMovementId } 
         resolvedInvoice = invoice
       }
     } else if (accountApplication) {
-      throw businessError(400, 'Este item no tiene seguimiento de cuenta')
+      throw businessError(400, 'Este item no está marcado como cliente')
     }
 
     if (paymentMethod === 'check') {

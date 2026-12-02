@@ -136,7 +136,7 @@ export default function ExtraModal({ extra, items, categories, issuers, onClose,
                     <Icon as={Plus} size={13} /> Nuevo
                   </button>
                 </div>
-                <p className="text-[11px] text-gray-400 mt-1">Solo aparecen los clientes (ítems con seguimiento de cuenta).</p>
+                <p className="text-[11px] text-gray-400 mt-1">Solo aparecen los items marcados como cliente.</p>
               </div>
               <div>
                 <label className={label}>Acción</label>

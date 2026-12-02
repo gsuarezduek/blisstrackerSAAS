@@ -187,7 +187,7 @@ export default function InvoicesTable({ invoices, onReload, showCustomer = false
                   </td>
                   <td className="py-2 pr-2 text-gray-500 dark:text-gray-400 whitespace-nowrap">{fmtDate(inv.issueDate)}</td>
                   {showCustomer && <td className="py-2 pr-2 text-gray-700 dark:text-gray-300">{inv.item?.name || '—'}</td>}
-                  <td className="py-2 pr-2 text-gray-700 dark:text-gray-300">{inv.concept}</td>
+                  <td className="py-2 pr-2 text-gray-700 dark:text-gray-300 whitespace-pre-line">{inv.concept}</td>
                   <td className="py-2 pr-2 text-gray-500 dark:text-gray-400 whitespace-nowrap">{inv.issuer?.name || '—'}</td>
                   <td className="py-2 pr-2 text-right font-medium text-gray-900 dark:text-white whitespace-nowrap">{fmtMoney(inv.amount, inv.currency || 'ARS')}</td>
                   <td className="py-2 pr-2">

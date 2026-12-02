@@ -58,7 +58,7 @@ export default function CustomerLedgerPanel({ itemId, currency, refreshKey, onCr
             {data.rows.map(row => (
               <tr key={row.id} className="border-b border-gray-50 dark:border-gray-700/50">
                 <td className="py-2 pr-2 text-gray-500 dark:text-gray-400 whitespace-nowrap">{fmtDate(row.date)}</td>
-                <td className="py-2 pr-2 text-gray-900 dark:text-white">
+                <td className="py-2 pr-2 text-gray-900 dark:text-white whitespace-pre-line">
                   {row.concept}
                   {row.kind === 'invoice' && row.attachments?.length > 0 && (
                     <span className="ml-1.5 inline-flex items-center gap-1 text-xs text-gray-400"><Icon as={Paperclip} size={11} />{row.attachments[0].name}</span>
