@@ -8,7 +8,18 @@ jest.mock('../../src/lib/prisma', () => {
   return prisma
 })
 
+jest.mock('../../src/services/googleCalendarRetention.service', () => ({
+  releaseCalendarConnection: jest.fn(),
+  deleteCachedGoogleEvents:  jest.fn(),
+}))
+jest.mock('../../src/services/googleRevoke.service', () => ({
+  ...jest.requireActual('../../src/services/googleRevoke.service'),
+  previewRelease: jest.fn(),
+}))
+
 const request = require('supertest')
+const { releaseCalendarConnection } = require('../../src/services/googleCalendarRetention.service')
+const { previewRelease } = require('../../src/services/googleRevoke.service')
 const jwt     = require('jsonwebtoken')
 const prisma  = require('../../src/lib/prisma')
 const app     = require('../../src/app')
@@ -101,15 +112,35 @@ describe('GET /api/calendar/google/status', () => {
 })
 
 describe('DELETE /api/calendar/google', () => {
-  it('borra la conexión del usuario actual en este workspace', async () => {
-    prisma.googleCalendarConnection.deleteMany.mockResolvedValue({ count: 1 })
+  it('suelta la conexión del usuario actual en este workspace y devuelve dónde sigue conectada', async () => {
+    releaseCalendarConnection.mockResolvedValue({ released: true, revoked: false, stillConnectedIn: ['Google Analytics de Acme'] })
     const res = await request(app)
       .delete('/api/calendar/google')
       .set('Authorization', makeToken())
       .set('X-Workspace', WORKSPACE_SLUG)
     expect(res.status).toBe(200)
-    expect(prisma.googleCalendarConnection.deleteMany).toHaveBeenCalledWith({
-      where: { userId: 1, workspaceId: WORKSPACE_ID },
+    expect(res.body).toEqual({ ok: true, revoked: false, stillConnectedIn: ['Google Analytics de Acme'] })
+    expect(releaseCalendarConnection).toHaveBeenCalledWith({
+      userId: 1, workspaceId: WORKSPACE_ID, viewer: { workspaceId: WORKSPACE_ID, userId: 1 },
     })
+  })
+})
+
+describe('GET /api/calendar/google/usage', () => {
+  it('sin conexión: lista vacía', async () => {
+    prisma.googleCalendarConnection.findUnique.mockResolvedValue(null)
+    const res = await request(app).get('/api/calendar/google/usage')
+      .set('Authorization', makeToken()).set('X-Workspace', WORKSPACE_SLUG)
+    expect(res.body).toEqual({ stillConnectedIn: [], unknownAccount: false })
+    expect(previewRelease).not.toHaveBeenCalled()
+  })
+
+  it('con conexión: dónde más está conectada esa cuenta', async () => {
+    prisma.googleCalendarConnection.findUnique.mockResolvedValue({ id: 9 })
+    previewRelease.mockResolvedValue({ stillConnectedIn: ['YouTube de Acme'], unknownAccount: false })
+    const res = await request(app).get('/api/calendar/google/usage')
+      .set('Authorization', makeToken()).set('X-Workspace', WORKSPACE_SLUG)
+    expect(res.body.stillConnectedIn).toEqual(['YouTube de Acme'])
+    expect(previewRelease).toHaveBeenCalledWith({ calendarId: 9, viewer: { workspaceId: WORKSPACE_ID, userId: 1 } })
   })
 })

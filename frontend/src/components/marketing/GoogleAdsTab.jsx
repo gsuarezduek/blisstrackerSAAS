@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import api from '../../api/client'
+import { confirmGoogleDisconnect } from '../../lib/googleDisconnect'
 import ObjectiveProgressBars from './ObjectiveProgressBars'
 import useObjectiveProgress from './useObjectiveProgress'
 import AdsAdvisorPanel from './AdsAdvisorPanel'
@@ -399,7 +400,7 @@ export default function GoogleAdsTab({ projectId, onSelectProject, projects = []
   }
 
   async function handleDisconnect() {
-    if (!window.confirm('¿Desconectar la cuenta de Google Ads de este proyecto?')) return
+    if (!(await confirmGoogleDisconnect({ projectId, type: 'google_ads', question: '¿Desconectar la cuenta de Google Ads de este proyecto?' }))) return
     setDisconnecting(true)
     try {
       await api.delete(`/marketing/projects/${projectId}/integrations/google_ads`)

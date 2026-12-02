@@ -315,6 +315,10 @@ const MONTHLY_CHAIN = [
   ['InstagramSnapshot',  saveAllMonthlyInstagramSnapshots],
   ['TikTokSnapshot',     saveAllMonthlyTikTokSnapshots],
   ['YouTubeSnapshot',    saveAllMonthlyYouTubeSnapshots],
+  // Después del snapshot del mes: confirma la autorización contra Google y refresca
+  // títulos/miniaturas guardados (las políticas de YouTube piden ambas cosas cada 30
+  // días; la otra corrida es el día 15, cron 'youtubeRefreshMid').
+  ['YouTubeRefresh',     async () => { await require('./services/youtubeRetention.service').refreshYouTubeData() }],
   ['LinkedinSnapshot',   saveAllMonthlyLinkedinSnapshots],
   ['FacebookSnapshot',   saveAllMonthlyFacebookSnapshots],
   ['AdsSnapshot',        saveAllAdsSnapshots],
@@ -386,6 +390,25 @@ cron.schedule('*/15 * * * *', () => runCron('externalCalendarSync', 10 * 60 * 10
     const { checked, synced } = await syncAllDue()
     if (synced > 0) console.log(`[ExternalCalendar] ${synced}/${checked} calendarios refrescados.`)
   } catch (err) { console.error('[ExternalCalendar] Error en cron de refresco:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
+// Cron: retención de datos de Google — diario 04:15 ART. YouTube: programa el
+// borrado de los datos de conexiones caídas (verificando antes contra Google) y de
+// métricas sin canal, manda los avisos a los admins y ejecuta los borrados vencidos
+// (7 días al desconectar, 28 si se cayó). Calendar: suelta las conexiones caídas hace
+// más de 30 días. Ver youtubeRetention.service y googleCalendarRetention.service.
+cron.schedule('15 4 * * *', () => runCron('googleDataRetention', 30 * 60 * 1000, async () => {
+  try { await require('./services/youtubeRetention.service').runYouTubeRetention() }
+  catch (err) { console.error('[YouTubeRetention] Error en cron diario:', err.message) }
+  try { await require('./services/googleCalendarRetention.service').purgeStaleCalendarConnections() }
+  catch (err) { console.error('[CalendarRetention] Error en cron diario:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
+// Cron: refresco de YouTube a mitad de mes — día 15, 03:30 ART. Con la corrida del
+// día 1 (MONTHLY_CHAIN) ningún título, miniatura ni chequeo de autorización pasa 30 días.
+cron.schedule('30 3 15 * *', () => runCron('youtubeRefreshMid', 60 * 60 * 1000, async () => {
+  try { await require('./services/youtubeRetention.service').refreshYouTubeData() }
+  catch (err) { console.error('[YouTubeRetention] Error en refresco de mitad de mes:', err.message) }
 }), { timezone: DEFAULT_TZ })
 
 // Cron: respuestas del bot de WhatsApp en espera (prioridad a los agentes de IA,

@@ -110,6 +110,7 @@ router.get('/projects/:id/integrations',                      integrations.listI
 // '/projects/:id' y resuelve el gate de proyectos privados adentro del handler.
 router.get('/connections',                                    integrations.connectionsStatus)
 router.patch('/projects/:id/integrations/:type',              integrations.updateIntegration)
+router.get('/projects/:id/integrations/:type/disconnect-preview', integrations.disconnectPreview)
 router.delete('/projects/:id/integrations/:type',             integrations.disconnect)
 
 // Datos en tiempo real de integraciones
@@ -168,6 +169,7 @@ router.get('/projects/:id/youtube/snapshots',             youtube.getSnapshots)
 router.post('/projects/:id/youtube/snapshots',            youtube.saveSnapshot)
 router.delete('/projects/:id/youtube/snapshots/:month',   youtube.deleteSnapshot)
 router.get('/projects/:id/youtube/followers',             youtube.getFollowerLog)
+router.get('/projects/:id/youtube/data-purge',            youtube.getDataPurge)
 router.get('/projects/:id/youtube',                       youtube.getMetrics)
 
 // LinkedIn

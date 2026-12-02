@@ -165,6 +165,7 @@ model Workspace {
   tiktokSnapshots            TikTokSnapshot[]
   tiktokFollowerLogs         TikTokFollowerLog[]
   youtubeSnapshots           YouTubeSnapshot[]
+  youtubeDataPurges          YouTubeDataPurge[]
   youtubeFollowerLogs        YouTubeFollowerLog[]
   linkedinSnapshots          LinkedinSnapshot[]
   linkedinFollowerLogs       LinkedinFollowerLog[]
@@ -775,6 +776,7 @@ model Project {
   tiktokSnapshots          TikTokSnapshot[]
   tiktokFollowerLogs       TikTokFollowerLog[]
   youtubeSnapshots         YouTubeSnapshot[]
+  youtubeDataPurge         YouTubeDataPurge?
   youtubeFollowerLogs      YouTubeFollowerLog[]
   linkedinSnapshots        LinkedinSnapshot[]
   linkedinFollowerLogs     LinkedinFollowerLog[]
@@ -1420,6 +1422,7 @@ enum NotificationType {
   LEGAJO_REQUESTED
   WHATSAPP_CONNECTION
   CALENDAR_CONNECTION
+  YOUTUBE_DATA // los datos de YouTube de un proyecto tienen fecha de borrado (services/youtubeRetention.service.js)
   MAILING_LAUNCHED
 }
 
@@ -1977,6 +1980,11 @@ model ProjectIntegration {
   accountId    String? // sub estable del id_token de Google
   accountEmail String? // email de la cuenta autorizada (informativo/UI)
 
+  // Última vez que se confirmó contra Google que la autorización sigue vigente
+  // (refresco forzado del token). YouTube exige chequearlo cada 30 días como
+  // máximo: lo hace youtubeRetention.service los días 1 y 15. Solo google_youtube.
+  lastAuthCheckAt DateTime?
+
   connectedById Int?
   connectedAt   DateTime @default(now())
   createdAt     DateTime @default(now())
@@ -2527,6 +2535,33 @@ model YouTubeSnapshot {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, month])
+  @@index([workspaceId])
+}
+
+// ─── YOUTUBE: BORRADO PROGRAMADO ──────────────────────────────────────────────
+// Los datos de YouTube de un proyecto (snapshots, log de suscriptores, la sección
+// YouTube de informes y portal, miniaturas) tienen fecha de borrado cuando la
+// autorización se termina — lo exigen las YouTube API Services Developer Policies:
+//   - "disconnected": alguien desconectó desde BlissTracker → 7 días.
+//   - "expired": la autorización dejó de funcionar (revocada desde Google) → 30 días.
+//   - "orphan": había datos sin integración (desconectados antes de esto) → 30 días.
+// Reconectar con la misma cuenta de Google antes de `purgeAfter` cancela el borrado
+// y no se pierde nada. Ver services/youtubeRetention.service.js.
+model YouTubeDataPurge {
+  id            Int      @id @default(autoincrement())
+  workspaceId   Int
+  projectId     Int      @unique
+  reason        String // "disconnected" | "expired" | "orphan"
+  accountId     String? // cuenta de Google que estaba conectada; null = no se sabe (cualquier reconexión cancela)
+  accountEmail  String?
+  purgeAfter    DateTime
+  remindersSent Int      @default(0) // avisos a admins ya mandados (solo expired/orphan)
+  createdAt     DateTime @default(now())
+
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([purgeAfter])
   @@index([workspaceId])
 }
 
@@ -3304,16 +3339,23 @@ model CalendarEventParticipant {
 // invitación nativa sin que ellos necesiten conectar nada) — "traer" disponibilidad
 // desde Google queda para una fase futura, sin modelar todavía.
 model GoogleCalendarConnection {
-  id           Int       @id @default(autoincrement())
-  workspaceId  Int
-  userId       Int
-  accessToken  String? // cifrado
-  refreshToken String? // cifrado
-  expiresAt    DateTime?
-  accountEmail String? // cuenta de Google conectada, informativo
-  status       String    @default("active") // "active" | "expired" | "missing_scope" (conectó sin el permiso del calendario) — ver googleCalendarToken.service#markNeedsReconnect
-  connectedAt  DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                  Int       @id @default(autoincrement())
+  workspaceId         Int
+  userId              Int
+  accessToken         String? // cifrado
+  refreshToken        String? // cifrado
+  expiresAt           DateTime?
+  accountEmail        String? // cuenta de Google conectada, informativo
+  // sub del id_token: identifica la cuenta de Google para saber si sigue conectada
+  // en otro lado antes de revocar el acceso (googleRevoke.service). null en las
+  // conexiones anteriores a este campo: se compara por accountEmail.
+  accountId           String?
+  status              String    @default("active") // "active" | "expired" | "missing_scope" (conectó sin el permiso del calendario) — ver googleCalendarToken.service#markNeedsReconnect
+  // Desde cuándo está caída (expired | missing_scope). A los 30 días se borra la
+  // conexión y la copia de sus eventos (googleDataRetention.service). null = activa.
+  needsReconnectSince DateTime?
+  connectedAt         DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -183,4 +183,31 @@ async function sendSeoAlertEmail(emails, workspaceName, monthLabel, projectAlert
   }
 }
 
-module.exports = { sendProductivityDigestEmail, sendMarketingDigestEmail, sendSeoAlertEmail }
+// Los datos de YouTube de un proyecto tienen fecha de borrado (conexión caída o
+// métricas sin canal conectado) — ver services/youtubeRetention.service.js.
+// `message` es el mismo texto de la campana; trae la fecha y qué hacer.
+async function sendYouTubeDataNoticeEmail(emails, { workspaceName, projectName, message, appUrl }, workspaceId) {
+  if (!emails?.length) return
+  const from = await getEmailFrom(workspaceId)
+  const subject = `YouTube de ${projectName}: reconectalo para no perder sus métricas`
+  try {
+    const { error } = await resend.emails.send({
+      from, to: emails, subject,
+      html: emailShell(`
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
+          <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">YouTube de ${escHtml(projectName)}</h2>
+          <p style="color:#475569;margin:0 0 20px;font-size:14px;">${escHtml(message)}</p>
+          <div style="text-align:center;margin-top:24px;">
+            <a href="${appUrl}" style="display:inline-block;background:#F7931A;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 22px;border-radius:8px;">Ir a YouTube del proyecto</a>
+          </div>
+          <p style="color:#94a3b8;font-size:12px;margin:20px 0 0;text-align:center;">Las políticas de YouTube no nos dejan guardar métricas de un canal que ya no está autorizado. Aviso a los admins de ${escHtml(workspaceName)}.</p>
+        </div>`),
+    })
+    if (error) throw new Error(error.message)
+    await logEmail({ workspaceId, to: emails.join(','), subject, type: 'youtubeDataNotice', status: 'sent' })
+  } catch (err) {
+    await logEmail({ workspaceId, to: emails.join(','), subject, type: 'youtubeDataNotice', status: 'failed', errorMsg: err.message })
+  }
+}
+
+module.exports = { sendProductivityDigestEmail, sendMarketingDigestEmail, sendSeoAlertEmail, sendYouTubeDataNoticeEmail }

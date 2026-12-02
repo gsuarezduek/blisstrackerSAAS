@@ -157,6 +157,38 @@ async function findOrphanImageIds({ olderThanDays = 0 } = {}) {
  * @param {boolean} opts.vacuum       — correr VACUUM FULL después (default true)
  * @returns {Promise<{ deleted: number, vacuumed: boolean }>}
  */
+/** Ids de SocialImage citados en un texto (URL `/api/social-image/:id`). */
+function extractImageIds(text) {
+  const ids = new Set()
+  if (typeof text !== 'string') text = text == null ? '' : JSON.stringify(text)
+  let m
+  while ((m = SOCIAL_IMAGE_URL_RE.exec(text)) !== null) ids.add(m[1])
+  SOCIAL_IMAGE_URL_RE.lastIndex = 0
+  return [...ids]
+}
+
+/**
+ * Borra YA (fila + objeto en R2) las imágenes indicadas que ningún dato sigue
+ * citando. Para cuando hay un plazo que cumplir (borrado de datos de YouTube) y no
+ * se puede esperar a la limpieza semanal de huérfanas. Llamarla una vez por
+ * corrida con todos los ids juntos: recorre todas las fuentes de referencias.
+ * @returns {Promise<{ deleted: number }>}
+ */
+async function deleteImagesIfUnreferenced(ids) {
+  const candidates = [...new Set(ids || [])]
+  if (candidates.length === 0) return { deleted: 0 }
+  const used = await collectUsedImageIds()
+  const toDelete = candidates.filter(id => !used.has(id))
+  if (toDelete.length === 0) return { deleted: 0 }
+  const inR2 = await prisma.socialImage.findMany({
+    where:  { id: { in: toDelete }, objectKey: { not: null } },
+    select: { objectKey: true },
+  })
+  if (inR2.length > 0) await objectStorage.deleteObjects(inR2.map(r => r.objectKey))
+  const { count } = await prisma.socialImage.deleteMany({ where: { id: { in: toDelete } } })
+  return { deleted: count }
+}
+
 async function cleanupOrphanImages({ olderThanDays = 0, vacuum = true } = {}) {
   const ids = await findOrphanImageIds({ olderThanDays })
   if (ids.length === 0) return { deleted: 0, vacuumed: false, r2Deleted: 0 }
@@ -199,6 +231,8 @@ module.exports = {
   getDatabaseSize,
   getSocialImageStats,
   findOrphanImageIds,
+  extractImageIds,
+  deleteImagesIfUnreferenced,
   cleanupOrphanImages,
   IMAGE_REF_SOURCES,
 }

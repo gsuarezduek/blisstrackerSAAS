@@ -2,6 +2,8 @@ const prisma = require('../../lib/prisma')
 const { sendWorkspaceDeletionWarning, sendPlatformNotification, platformCard } = require('../../services/email.service')
 const { seedWorkspace, removeDemoProject } = require('../../services/workspaceSeed.service')
 const { DEFAULT_TZ } = require('../../utils/dates')
+const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
+const objectStorage = require('../../services/objectStorage.service')
 
 /**
  * GET /api/workspaces/current/deletion-request
@@ -123,6 +125,21 @@ async function cancelDeletion(req, res, next) {
   } catch (err) { next(err) }
 }
 
+async function releaseWorkspaceGoogleConnections(workspaceId) {
+  const [integrations, calendars] = await Promise.all([
+    prisma.projectIntegration.findMany({ where: { workspaceId, type: { in: GOOGLE_INTEGRATION_TYPES } }, select: { id: true } }),
+    prisma.googleCalendarConnection.findMany({ where: { workspaceId }, select: { id: true } }),
+  ])
+  if (!integrations.length && !calendars.length) return
+  const r = await releaseGoogleConnections({ integrationIds: integrations.map(i => i.id), calendarIds: calendars.map(c => c.id) })
+  console.log(`[deletion] Workspace ${workspaceId}: ${integrations.length + calendars.length} conexiones de Google soltadas, ${r.revoked} cuentas revocadas en Google.`)
+}
+
+async function deleteWorkspaceImageObjects(workspaceId) {
+  const rows = await prisma.socialImage.findMany({ where: { workspaceId, objectKey: { not: null } }, select: { objectKey: true } })
+  if (rows.length) await objectStorage.deleteObjects(rows.map(r => r.objectKey))
+}
+
 /**
  * Ejecuta la eliminación de un workspace y todos sus datos. Llamado desde el cron
  * job (solicitud de owner vencida a las 48hs) y desde SuperAdmin → Workspaces
@@ -137,6 +154,18 @@ async function cancelDeletion(req, res, next) {
  */
 async function executeWorkspaceDeletion(workspaceId) {
   console.log(`[deletion] Eliminando workspace ${workspaceId}...`)
+
+  // Conexiones de Google (integraciones de proyecto + Calendar de cada persona):
+  // se sueltan antes del borrado para revocar en Google el acceso de las cuentas
+  // que no sigan conectadas en OTRO workspace — todas las de este cuentan como
+  // borradas a la vez. Best effort: nunca frena el borrado. Los datos importados
+  // (snapshots de YouTube, copia de eventos, etc.) se van por cascade.
+  await releaseWorkspaceGoogleConnections(workspaceId)
+    .catch(err => console.error(`[deletion] No se pudieron soltar las conexiones de Google de ${workspaceId}:`, err.message))
+  // Las imágenes copiadas (miniaturas de redes) caen por cascade en la base, pero
+  // sus objetos en R2 no: se borran acá.
+  await deleteWorkspaceImageObjects(workspaceId)
+    .catch(err => console.error(`[deletion] No se pudieron borrar las imágenes de R2 de ${workspaceId}:`, err.message))
 
   // Obtener IDs de proyectos y workdays para borrar tasks
   const [projectIds, workdayIds] = await Promise.all([

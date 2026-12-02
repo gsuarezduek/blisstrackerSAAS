@@ -39,6 +39,7 @@ router.post  ('/availability/common-free-slots', calendar.commonFreeSlots)
 // googleCalendarAuth.controller.js / googleCalendarSync.service.js.
 router.get   ('/google/auth-url',              googleAuth.getAuthUrl)
 router.get   ('/google/status',                googleAuth.getStatus)
+router.get   ('/google/usage',                 googleAuth.getUsage)
 router.delete('/google',                       googleAuth.disconnect)
 
 // Calendarios de AFUERA traídos acá (el camino inverso al push de arriba): el

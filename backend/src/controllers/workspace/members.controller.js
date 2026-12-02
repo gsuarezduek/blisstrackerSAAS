@@ -7,6 +7,7 @@ const { validatePassword } = require('../../lib/passwordPolicy')
 const { assertValidMemberRoleAssignment } = require('./_shared')
 const { normalizeEmail } = require('../../lib/normalizeEmail')
 const { listEosOwnership, reassignEosOwnership } = require('../../lib/eosOwnership')
+const { releaseCalendarConnection } = require('../../services/googleCalendarRetention.service')
 
 const MEMBER_SELECT = {
   userId: true,
@@ -413,6 +414,15 @@ async function toggleMemberActive(req, res, next) {
     const updated = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
     })
+
+    // Al desactivar, su Google Calendar personal en este workspace se suelta: deja de
+    // sincronizarse, se borra la copia de sus eventos y se revoca en Google si esa
+    // cuenta no sigue conectada en otro lado. Fuera de la transacción porque puede
+    // llamar a Google; un fallo no frena la baja.
+    if (!newActive) {
+      await releaseCalendarConnection({ userId, workspaceId })
+        .catch(err => console.error('[Workspace] No se pudo soltar el Google Calendar del miembro desactivado:', err.message))
+    }
 
     // Sincronizar cantidad de seats en Stripe (fire-and-forget)
     syncSeatsToStripe(workspaceId).catch(err => console.error('[Workspace] Error sincronizando seats (member update):', err.message))

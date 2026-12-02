@@ -65,4 +65,47 @@ async function getValidAccessToken(integration) {
   return credentials.access_token
 }
 
-module.exports = { getValidAccessToken }
+/**
+ * Confirma contra Google que la autorización de la integración sigue vigente,
+ * refrescando el token aunque el access token actual todavía sirva (las YouTube
+ * API Services Developer Policies piden chequearlo cada 30 días como máximo).
+ *
+ * @returns {Promise<'ok'|'revoked'|'error'>}
+ *   'ok'      — Google renovó el token: deja la integración `active` y guarda el
+ *               token nuevo y `lastAuthCheckAt`.
+ *   'revoked' — `invalid_grant` o sin refresh token: la deja `expired`.
+ *   'error'   — otra falla (red, 5xx): no se sabe nada; no cambia el estado.
+ */
+async function verifyAuthorization(integration) {
+  if (!integration.refreshToken) {
+    await prisma.projectIntegration.update({ where: { id: integration.id }, data: { status: 'expired' } })
+      .catch(err => console.error('[TokenRefresh] Error al marcar integración como expirada:', err.message))
+    return 'revoked'
+  }
+  const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET)
+  try {
+    client.setCredentials({ refresh_token: decrypt(integration.refreshToken) })
+    const { credentials } = await client.refreshAccessToken()
+    await prisma.projectIntegration.update({
+      where: { id: integration.id },
+      data: {
+        accessToken:     encrypt(credentials.access_token),
+        expiresAt:       credentials.expiry_date ? new Date(credentials.expiry_date) : null,
+        status:          'active',
+        lastAuthCheckAt: new Date(),
+      },
+    })
+    return 'ok'
+  } catch (err) {
+    const isInvalidGrant = err.message?.includes('invalid_grant') || err.response?.data?.error === 'invalid_grant'
+    if (isInvalidGrant) {
+      await prisma.projectIntegration.update({ where: { id: integration.id }, data: { status: 'expired' } })
+        .catch(e => console.error('[TokenRefresh] Error al marcar integración como expirada:', e.message))
+      return 'revoked'
+    }
+    console.warn(`[TokenRefresh] No se pudo verificar la integración ${integration.id}: ${err.message}`)
+    return 'error'
+  }
+}
+
+module.exports = { getValidAccessToken, verifyAuthorization }

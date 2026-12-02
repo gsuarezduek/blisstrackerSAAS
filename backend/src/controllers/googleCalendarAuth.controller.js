@@ -5,6 +5,8 @@ const prisma           = require('../lib/prisma')
 const { encrypt }      = require('../lib/encryption')
 const { oauthReturnBase } = require('../lib/publicUrls')
 const { NEEDS_RECONNECT } = require('../services/googleCalendarToken.service')
+const { releaseCalendarConnection } = require('../services/googleCalendarRetention.service')
+const { previewRelease } = require('../services/googleRevoke.service')
 
 // Conexión OAuth de Google Calendar — POR PERSONA (no por proyecto, a diferencia
 // de integrations.controller.js que gestiona GA4/Ads/GSC/YouTube vía
@@ -97,11 +99,14 @@ async function handleCallback(req, res, next) {
     const expiresAt       = tokens.expiry_date   ? new Date(tokens.expiry_date)  : null
     const idPayload    = tokens.id_token ? (jwt.decode(tokens.id_token) || {}) : {}
     const accountEmail = idPayload.email || null
+    // `sub` de la cuenta: para saber, al desconectar, si sigue conectada en otro lado
+    // antes de revocar el acceso en Google (googleRevoke.service).
+    const accountId    = idPayload.sub || null
 
     await prisma.googleCalendarConnection.upsert({
       where:  { userId_workspaceId: { userId, workspaceId } },
-      update: { accessToken: encAccessToken, refreshToken: encRefreshToken, expiresAt, accountEmail, status: 'active' },
-      create: { userId, workspaceId, accessToken: encAccessToken, refreshToken: encRefreshToken, expiresAt, accountEmail, status: 'active' },
+      update: { accessToken: encAccessToken, refreshToken: encRefreshToken, expiresAt, accountEmail, accountId, status: 'active', needsReconnectSince: null },
+      create: { userId, workspaceId, accessToken: encAccessToken, refreshToken: encRefreshToken, expiresAt, accountEmail, accountId, status: 'active' },
     })
 
     // Reconectó: el aviso de "se desconectó" ya no aplica, y su calendario de Google
@@ -142,14 +147,32 @@ async function getStatus(req, res, next) {
   } catch (err) { next(err) }
 }
 
-// DELETE /api/calendar/google
-async function disconnect(req, res, next) {
+// GET /api/calendar/google/usage — antes de desconectar: dónde más sigue conectada
+// esta cuenta de Google. `[]` = desconectar le saca el acceso a BlissTracker en Google.
+async function getUsage(req, res, next) {
   try {
-    await prisma.googleCalendarConnection.deleteMany({
-      where: { userId: req.user.userId, workspaceId: req.workspace.id },
+    const connection = await prisma.googleCalendarConnection.findUnique({
+      where:  { userId_workspaceId: { userId: req.user.userId, workspaceId: req.workspace.id } },
+      select: { id: true },
     })
-    res.json({ ok: true })
+    if (!connection) return res.json({ stillConnectedIn: [], unknownAccount: false })
+    res.json(await previewRelease({ calendarId: connection.id, viewer: { workspaceId: req.workspace.id, userId: req.user.userId } }))
   } catch (err) { next(err) }
 }
 
-module.exports = { getAuthUrl, handleCallback, getStatus, disconnect }
+// DELETE /api/calendar/google
+// Borra la copia de los eventos de Google, desvincula las reuniones empujadas (no
+// las borra ni acá ni en Google) y revoca el acceso en Google si esta cuenta no
+// sigue conectada en otro lado. Ver googleCalendarRetention.service.
+async function disconnect(req, res, next) {
+  try {
+    const r = await releaseCalendarConnection({
+      userId:      req.user.userId,
+      workspaceId: req.workspace.id,
+      viewer:      { workspaceId: req.workspace.id, userId: req.user.userId },
+    })
+    res.json({ ok: true, revoked: !!r.revoked, stillConnectedIn: r.stillConnectedIn || [] })
+  } catch (err) { next(err) }
+}
+
+module.exports = { getAuthUrl, handleCallback, getStatus, getUsage, disconnect }

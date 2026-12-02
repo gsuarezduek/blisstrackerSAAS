@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import api from '../../api/client'
+import { confirmGoogleDisconnect } from '../../lib/googleDisconnect'
 import { clearOAuthResult, waitForOAuthResult } from '../../lib/oauthResultBridge'
 import { CalendarDays, ChartColumn, Hash, Monitor, TriangleAlert } from 'lucide-react'
 import { Icon } from '../ui/Icon'
@@ -83,7 +84,7 @@ export default function WebAnalyticsTab({ projectId, onSelectProject }) {
 
   async function handleDisconnectGoogle() {
     if (!projectId || disconnecting) return
-    if (!window.confirm('¿Desconectar Google Analytics de este proyecto? Vas a tener que volver a autorizar el acceso.')) return
+    if (!(await confirmGoogleDisconnect({ projectId, type: 'google_analytics', question: '¿Desconectar Google Analytics de este proyecto? Vas a tener que volver a autorizar el acceso.' }))) return
     setDisconnecting(true)
     try {
       await api.delete(`/marketing/projects/${projectId}/integrations/google_analytics`)

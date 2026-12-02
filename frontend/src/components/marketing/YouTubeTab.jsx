@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import api from '../../api/client'
+import { confirmGoogleDisconnect } from '../../lib/googleDisconnect'
 import RrssAdvisorPanel from './RrssAdvisorPanel'
 import LoadingSpinner from '../LoadingSpinner'
 import FunLoader from './networks/FunLoader'
@@ -10,7 +11,7 @@ import { LineChart, MonthNav, KpiCard, AudienceCard } from './networks/ui'
 import ConnectScreen, { OAuthMethod, ExpiredNotice } from './networks/ConnectScreen'
 import AccountHeader, { AccountBio } from './networks/AccountHeader'
 import CrossProjectNetworkPanel from './networks/CrossProjectNetworkPanel'
-import { Eye, Heart, MessageCircle } from 'lucide-react'
+import { Eye, Heart, MessageCircle, TriangleAlert } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 
 const BRAND = BRANDS.youtube
@@ -98,6 +99,31 @@ function TopOfMonth({ topOfMonth }) {
 
 // ── Componente principal ──────────────────────────────────────────────────────
 
+// Los datos de YouTube del proyecto tienen fecha de borrado: las políticas de YouTube
+// no dejan guardar métricas de un canal que ya no está autorizado (7 días si se
+// desconectó a mano, 28 si se cayó). Reconectar con la misma cuenta lo cancela.
+// Ver backend/src/services/youtubeRetention.service.js.
+const PURGE_WHY = {
+  disconnected: 'Se desconectó el canal.',
+  expired:      'Google ya no nos deja leer el canal (se revocó el acceso o venció).',
+  orphan:       'Hay métricas guardadas pero ningún canal conectado.',
+}
+export function DataPurgeNotice({ purge }) {
+  if (!purge) return null
+  const date = new Date(purge.purgeAfter).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })
+  return (
+    <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 px-4 py-3">
+      <Icon as={TriangleAlert} size={16} className="mt-0.5 flex-shrink-0 text-red-600 dark:text-red-400" />
+      <div className="text-sm text-red-800 dark:text-red-200">
+        <p className="font-medium">Las métricas de YouTube de este proyecto se borran el {date}.</p>
+        <p className="mt-0.5 text-xs text-red-700/80 dark:text-red-300/80">
+          {PURGE_WHY[purge.reason] || ''} Si conectás el mismo canal{purge.accountEmail ? ` (cuenta ${purge.accountEmail})` : ''} antes de esa fecha, no se pierde nada. Si no, se borran también de los informes ya generados.
+        </p>
+      </div>
+    </div>
+  )
+}
+
 export default function YouTubeTab({ projectId, onSelectProject, projects = [] }) {
   const currentMonth = todayAR().slice(0, 7)
 
@@ -113,10 +139,14 @@ export default function YouTubeTab({ projectId, onSelectProject, projects = [] }
   const [error,           setError]          = useState(null)
   const [disconnecting,   setDisconnecting]  = useState(false)
   const [deletingSnapshot, setDeletingSnapshot] = useState(false)
+  const [dataPurge,       setDataPurge]      = useState(null) // { purgeAfter, reason } si los datos tienen fecha de borrado
 
   const fetchData = useCallback(async () => {
     if (!projectId) return
     setLoading(true); setError(null)
+    api.get(`/marketing/projects/${projectId}/youtube/data-purge`)
+      .then(r => setDataPurge(r.data?.purge ?? null))
+      .catch(() => setDataPurge(null))
     try {
       const intgsRes = await api.get(`/marketing/projects/${projectId}/integrations`)
       const yt = intgsRes.data.find(i => i.type === 'google_youtube')
@@ -168,7 +198,7 @@ export default function YouTubeTab({ projectId, onSelectProject, projects = [] }
   useEffect(() => { fetchData() }, [fetchData])
 
   async function handleDisconnect() {
-    if (!window.confirm('¿Desconectar el canal de YouTube de este proyecto?')) return
+    if (!(await confirmGoogleDisconnect({ projectId, type: 'google_youtube', question: '¿Desconectar el canal de YouTube de este proyecto?' }))) return
     setDisconnecting(true)
     try {
       await api.delete(`/marketing/projects/${projectId}/integrations/google_youtube`)
@@ -205,11 +235,19 @@ export default function YouTubeTab({ projectId, onSelectProject, projects = [] }
 
   if (loading) return <FunLoader messages={YOUTUBE_LOADING_MESSAGES} />
 
-  if (!integration) return <ConnectPrompt projectId={projectId} onConnected={fetchData} />
+  if (!integration) return (
+    <>
+      <DataPurgeNotice purge={dataPurge} />
+      <ConnectPrompt projectId={projectId} onConnected={fetchData} />
+    </>
+  )
   if (integration.status === 'expired') return (
-    <ExpiredNotice brand={BRAND}>
-      <OAuthMethod brand={BRAND} getAuthUrl={authUrl(projectId)} onConnected={fetchData} cta="Reconectar con Google" />
-    </ExpiredNotice>
+    <>
+      <DataPurgeNotice purge={dataPurge} />
+      <ExpiredNotice brand={BRAND}>
+        <OAuthMethod brand={BRAND} getAuthUrl={authUrl(projectId)} onConnected={fetchData} cta="Reconectar con Google" />
+      </ExpiredNotice>
+    </>
   )
 
   const availableMonths = [...new Set([currentMonth, ...snapshots.map(s => s.month)])].sort().reverse()

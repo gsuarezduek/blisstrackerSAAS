@@ -2,7 +2,6 @@ const prisma = require('../lib/prisma')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { getValidAccessToken } = require('./tokenRefresh.service')
 const { fetchYouTubeMetrics }  = require('./youtube.service')
-const { cacheImagesInArray }   = require('./socialImageCache.service')
 const { DEFAULT_TZ } = require('../utils/dates')
 
 function currentMonthStr() {
@@ -38,9 +37,11 @@ async function saveYouTubeSnapshot(projectId, workspaceId, month, preloaded = nu
     metrics     = await fetchYouTubeMetrics(token, month, integration.propertyId || null)
   }
 
-  // Cacheamos las portadas de los top videos (consistencia con las otras redes).
-  const topVideosCached = await cacheImagesInArray(metrics.topVideos ?? [], 'coverUrl', workspaceId)
-  const topVideosJson   = JSON.stringify(topVideosCached)
+  // Las portadas de YouTube NO se copian a nuestro storage (a diferencia de IG/FB/
+  // TikTok, cuyas URLs firmadas vencen): las de i.ytimg.com no vencen, y una copia
+  // sería un dato más que las YouTube API Services Developer Policies obligan a
+  // refrescar o borrar cada 30 días (ver youtubeRetention.service).
+  const topVideosJson   = JSON.stringify(metrics.topVideos ?? [])
 
   const data = {
     subscriberCount: metrics.subscriberCount ?? 0,

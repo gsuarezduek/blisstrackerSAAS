@@ -1,9 +1,11 @@
 const { OAuth2Client }     = require('google-auth-library')
+const { releaseGoogleConnections, previewRelease } = require('../services/googleRevoke.service')
+const { scheduleYouTubePurge, onYouTubeConnected, DISCONNECT_GRACE_DAYS } = require('../services/youtubeRetention.service')
 const jwt                  = require('jsonwebtoken')
 const { signState, verifyState } = require('../lib/oauthState')
 const prisma               = require('../lib/prisma')
 const { getMetaAdAccounts } = require('../lib/metaAdAccounts')
-const { encrypt, decrypt } = require('../lib/encryption')
+const { encrypt } = require('../lib/encryption')
 const { saveCurrentMonthSnapshotSafe } = require('../services/analyticsSnapshot.service')
 const { clearCache: clearGscCache } = require('../services/googleSearchConsole.service')
 const { SOURCES, resolveConnections } = require('../lib/connectionCatalog')
@@ -196,6 +198,10 @@ async function connectExisting(req, res, next) {
     if (type === 'google_analytics') {
       saveCurrentMonthSnapshotSafe(projectId, req.workspace.id, req.workspace.timezone)
     }
+    // Reconectar YouTube con la misma cuenta cancela el borrado programado de sus datos.
+    if (type === 'google_youtube') {
+      await onYouTubeConnected({ projectId, workspaceId: req.workspace.id, accountId: source.accountId })
+    }
 
     res.json(integration)
   } catch (err) { next(err) }
@@ -276,6 +282,13 @@ async function handleCallback(req, res, next) {
         update: baseData,
         create: { projectId, type: t, ...baseData, ...rememberedFieldsFor(defaults, t) },
       })
+    }
+
+    // Reconectar YouTube con la misma cuenta de Google cancela el borrado programado
+    // de sus datos; con otra cuenta (otro canal) los del anterior se borran ya.
+    if (type === 'google_youtube') {
+      await onYouTubeConnected({ projectId, workspaceId, accountId })
+        .catch(err => console.error('[integrations.callback] Borrado programado de YouTube:', err.message))
     }
 
     // Auto-guardar snapshot del mes en curso al conectar GA4 (fire-and-forget).
@@ -528,8 +541,40 @@ async function updateIntegration(req, res, next) {
 }
 
 /**
+ * GET /api/marketing/projects/:id/integrations/:type/disconnect-preview
+ * Lo que hay que saber ANTES de desconectar, para el confirm: dónde más sigue
+ * conectada esa cuenta de Google (si no queda ninguno, se le revoca el acceso a
+ * BlissTracker en Google) y, para YouTube, cuándo se borrarían sus datos.
+ */
+async function disconnectPreview(req, res, next) {
+  try {
+    const projectId = Number(req.params.id)
+    const type      = req.params.type
+    const integration = await prisma.projectIntegration.findFirst({
+      where: { projectId, type, workspaceId: req.workspace.id },
+      select: { id: true },
+    })
+    if (!integration) return res.status(404).json({ error: 'Integración no encontrada' })
+    const preview = GOOGLE_REVOCABLE_TYPES.has(type)
+      ? await previewRelease({ integrationId: integration.id, viewer: { workspaceId: req.workspace.id, userId: req.user.userId } })
+      : { stillConnectedIn: [], unknownAccount: false }
+    const youtubePurgeAfter = type === 'google_youtube'
+      ? new Date(Date.now() + DISCONNECT_GRACE_DAYS * 24 * 60 * 60 * 1000)
+      : null
+    res.json({ ...preview, youtubePurgeAfter })
+  } catch (err) { next(err) }
+}
+
+/**
  * DELETE /api/marketing/projects/:id/integrations/:type
- * Desconecta una integración y revoca el token en Google.
+ * Desconecta una integración. Si es de Google, revoca el acceso en Google SOLO si
+ * esa cuenta no sigue conectada en otro lado (googleRevoke.service): antes se
+ * revocaba siempre, y como todas comparten el mismo permiso de Google, desconectar
+ * el GA4 de un proyecto cortaba el YouTube de otro y el Calendar de la persona.
+ *
+ * YouTube: sus datos NO se borran en el momento: se programa el borrado (las
+ * políticas de YouTube piden hacerlo dentro de 7 días) y reconectar con la misma
+ * cuenta antes de esa fecha lo cancela (youtubeRetention.service).
  */
 async function disconnect(req, res, next) {
   try {
@@ -538,38 +583,22 @@ async function disconnect(req, res, next) {
 
     const project = await prisma.project.findFirst({
       where: { id: projectId, workspaceId: req.workspace.id },
-      select: { id: true },
+      select: { id: true, integrationDefaults: true },
     })
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })
 
     const integration = await prisma.projectIntegration.findUnique({
       where: { projectId_type: { projectId, type } },
     })
-
-    // Revocar el token SOLO si es de Google: `revokeCredentials` le manda el token
-    // al endpoint de revocación de Google, y para una integración que no es de
-    // Google eso nunca pudo funcionar (Meta/TikTok/LinkedIn) y encima significa
-    // mandarle un secreto nuestro a un tercero — con la API key de ChatGPT Ads,
-    // que se guarda en este mismo campo, sería filtrarla.
-    if (integration?.accessToken && GOOGLE_REVOCABLE_TYPES.has(type)) {
-      try {
-        const client = buildOAuthClient()
-        client.setCredentials({ access_token: decrypt(integration.accessToken) })
-        await client.revokeCredentials()
-      } catch { /* ignorar si ya estaba revocado */ }
-    }
+    if (!integration) return res.status(404).json({ error: 'Integración no encontrada' })
 
     // Recordar los IDs configurados para no tener que volver a buscarlos al reconectar.
     const remembered = {}
-    if (integration?.propertyId) remembered.propertyId = integration.propertyId
-    if (integration?.customerId) remembered.customerId = integration.customerId
-    if (integration?.country)    remembered.country    = integration.country
+    if (integration.propertyId) remembered.propertyId = integration.propertyId
+    if (integration.customerId) remembered.customerId = integration.customerId
+    if (integration.country)    remembered.country    = integration.country
     if (Object.keys(remembered).length > 0) {
-      const proj = await prisma.project.findUnique({
-        where:  { id: projectId },
-        select: { integrationDefaults: true },
-      })
-      const defaults = parseIntegrationDefaults(proj?.integrationDefaults)
+      const defaults = parseIntegrationDefaults(project.integrationDefaults)
       defaults[type] = { ...(defaults[type] || {}), ...remembered }
       await prisma.project.update({
         where: { id: projectId },
@@ -577,17 +606,35 @@ async function disconnect(req, res, next) {
       })
     }
 
-    await prisma.projectIntegration.delete({
-      where: { projectId_type: { projectId, type } },
+    let youtubePurgeAfter = null
+    if (type === 'google_youtube') {
+      const purge = await scheduleYouTubePurge({
+        projectId, workspaceId: req.workspace.id, reason: 'disconnected',
+        accountId: integration.accountId, accountEmail: integration.accountEmail,
+      })
+      youtubePurgeAfter = purge?.purgeAfter ?? null
+    }
+
+    // Borra la fila; revoca en Google solo si es de Google y era el último uso de esa
+    // cuenta. Las que no son de Google NUNCA se mandan a Google: guardan un secreto de
+    // otro proveedor en ese campo (con la API key de ChatGPT Ads sería filtrarla).
+    const released = await releaseGoogleConnections({
+      integrationIds: [integration.id],
+      viewer: { workspaceId: req.workspace.id, userId: req.user.userId },
     })
 
-    if (type === 'google_search_console' && integration) clearGscCache(integration.id)
+    if (type === 'google_search_console') clearGscCache(integration.id)
 
-    res.json({ ok: true })
+    res.json({
+      ok: true,
+      revoked: released.revoked > 0,
+      stillConnectedIn: released.stillConnectedIn,
+      youtubePurgeAfter,
+    })
   } catch (err) {
     if (err.code === 'P2025') return res.status(404).json({ error: 'Integración no encontrada' })
     next(err)
   }
 }
 
-module.exports = { getAuthUrl, handleCallback, connectExisting, listIntegrations, connectionsStatus, updateIntegration, disconnect }
+module.exports = { getAuthUrl, handleCallback, connectExisting, listIntegrations, connectionsStatus, updateIntegration, disconnectPreview, disconnect }

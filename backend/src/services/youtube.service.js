@@ -207,4 +207,30 @@ async function fetchYouTubeMetrics(accessToken, targetMonth = null, channelId = 
   }
 }
 
-module.exports = { fetchYouTubeMetrics, parseISODuration, SHORT_MAX_SECONDS }
+/**
+ * Datos actuales de una lista de videos (para refrescar lo guardado). Lotes de 50
+ * (1 unidad de cuota cada uno). Los ids que no vuelven son videos borrados o que
+ * ya no son visibles con este token.
+ * @returns {Promise<{ found: Map<string, object>, calls: number }>}
+ */
+async function fetchVideosByIds(accessToken, ids) {
+  const found = new Map()
+  let calls = 0
+  for (let i = 0; i < ids.length; i += 50) {
+    const batch = ids.slice(i, i + 50)
+    const res = await ytGet('videos', accessToken, { part: 'snippet,statistics', id: batch.join(',') })
+    calls++
+    for (const v of res.data?.items ?? []) {
+      found.set(v.id, {
+        title:        v.snippet?.title ?? null,
+        coverUrl:     pickThumb(v.snippet?.thumbnails),
+        viewCount:    v.statistics?.viewCount    != null ? Number(v.statistics.viewCount)    : null,
+        likeCount:    v.statistics?.likeCount    != null ? Number(v.statistics.likeCount)    : null,
+        commentCount: v.statistics?.commentCount != null ? Number(v.statistics.commentCount) : null,
+      })
+    }
+  }
+  return { found, calls }
+}
+
+module.exports = { fetchYouTubeMetrics, fetchVideosByIds, parseISODuration, SHORT_MAX_SECONDS }

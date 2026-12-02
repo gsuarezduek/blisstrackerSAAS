@@ -415,7 +415,8 @@ POST   /api/calendar/availability/common-free-slots # { userIds, date, durationM
 GET    /api/calendar/google/auth-url                # inicia la conexión OAuth personal con Google Calendar
 GET    /api/calendar/google/callback                # callback OAuth (sin auth)
 GET    /api/calendar/google/status                  # { connected, accountEmail }
-DELETE /api/calendar/google                         # desconecta Google Calendar
+GET    /api/calendar/google/usage                   # { stillConnectedIn, unknownAccount } — dónde más sigue conectada esa cuenta de Google (para el confirm)
+DELETE /api/calendar/google                         # desconecta: borra la copia de eventos, desvincula reuniones empujadas, revoca en Google solo si es el último uso de la cuenta → { ok, revoked, stillConnectedIn }
 GET    /api/calendar/external-calendars             # mis calendarios traídos de afuera (la URL iCal nunca vuelve, solo su host)
 POST   /api/calendar/external-calendars             # { url, name?, color?, showDetails? } — suscribe una URL iCal (se prueba antes de guardar)
 PATCH  /api/calendar/external-calendars/:id         # { name?, color?, active?, showDetails? }
@@ -465,7 +466,8 @@ POST   /api/marketing/projects/:id/integrations/chatgpt-ads/connect-token # cone
 GET    /api/marketing/projects/:id/integrations             # lista integraciones del proyecto
 GET    /api/marketing/connections                           # ?projectId= y ?state=all|pending|expired|missing. Estado de TODAS las fuentes (active|expired|missing) + reconnectUrl a la pantalla de la app donde se conecta. Default: `all` con projectId, `pending` sin él. `expiresAt` solo si es futuro (el token con refresh se renueva solo). Resuelve el gate de privados adentro (no cuelga de /projects/:id)
 PATCH  /api/marketing/projects/:id/integrations/:type       # actualizar propertyId / customerId
-DELETE /api/marketing/projects/:id/integrations/:type       # desconectar integración + revocar token
+GET    /api/marketing/projects/:id/integrations/:type/disconnect-preview  # { stillConnectedIn, unknownAccount, youtubePurgeAfter } — para el confirm, no toca nada
+DELETE /api/marketing/projects/:id/integrations/:type       # desconectar; revoca en Google solo si es el último uso de la cuenta; YouTube programa el borrado de sus datos → { ok, revoked, stillConnectedIn, youtubePurgeAfter }
 
 # Marketing — Analytics GA4
 GET    /api/marketing/projects/:id/analytics                # ?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
@@ -511,6 +513,7 @@ GET    /api/marketing/projects/:id/youtube/snapshots        # ?months=12
 POST   /api/marketing/projects/:id/youtube/snapshots        # body: { month }
 DELETE /api/marketing/projects/:id/youtube/snapshots/:month
 GET    /api/marketing/projects/:id/youtube/followers        # ?from=YYYY-MM-DD&to=YYYY-MM-DD (suscriptores por día)
+GET    /api/marketing/projects/:id/youtube/data-purge       # { purge: { purgeAfter, reason, accountEmail } | null } — fecha de borrado de sus datos de YouTube
 
 # Marketing — LinkedIn (Company Page)
 GET    /api/marketing/integrations/linkedin/auth-url        # ?projectId=

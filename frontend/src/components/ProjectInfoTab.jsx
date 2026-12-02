@@ -1,5 +1,11 @@
 import { useState } from 'react'
 import api from '../api/client'
+import { confirmGoogleDisconnect } from '../lib/googleDisconnect'
+
+const INTEGRATION_LABEL = {
+  google_analytics: 'Google Analytics', google_search_console: 'Search Console',
+  google_ads: 'Google Ads', google_youtube: 'YouTube',
+}
 import { useFeatureFlag } from '../hooks/useFeatureFlag'
 import { useGoogleIntegration } from '../hooks/useGoogleIntegration'
 import { clearOAuthResult, waitForOAuthResult } from '../lib/oauthResultBridge'
@@ -152,6 +158,8 @@ export default function ProjectInfoTab({ project, onSave }) {
   }
 
   async function handleDisconnect(type) {
+    const label = INTEGRATION_LABEL[type] || 'esta integración'
+    if (!(await confirmGoogleDisconnect({ projectId: project.id, type, question: `¿Desconectar ${label} de este proyecto?` }))) return
     await disconnectIntegration(type)
     setExpandedKey(null)
   }

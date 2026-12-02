@@ -41,3 +41,6 @@
 - `prisma migrate dev` fails in non-interactive shells. Workaround: manually create the migration directory + SQL file, then run `prisma migrate deploy` + `prisma generate`.
 
 - Historial completo de migraciones (en orden, con descripción de cada una): `docs/claude/migrations.md`. Para el estado actual, `git log`/la carpeta `backend/prisma/migrations/` es la fuente autoritativa.
+- `GoogleCalendarConnection.accountId` (`sub` del id_token) identifica la cuenta de Google para no revocar un acceso que se sigue usando en otro lado; `null` en conexiones anteriores (se compara por `accountEmail`). `needsReconnectSince` = desde cuándo está caída (a los 30 días se suelta). Ver `calendario.md`.
+- `ProjectIntegration.lastAuthCheckAt` — último chequeo forzado de la autorización contra Google (solo `google_youtube`, días 1 y 15).
+- `YouTubeDataPurge` — borrado programado de los datos de YouTube de un proyecto (`reason` `disconnected` | `expired` | `orphan`, `purgeAfter`, `accountId` de la cuenta que estaba conectada, `remindersSent`). Uno por proyecto. Ver `marketing-rrss.md`.

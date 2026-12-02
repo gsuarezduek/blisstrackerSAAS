@@ -4,6 +4,9 @@ const { monthStringInTz } = require('../../lib/timeMetrics')
 const { createProject } = require('../../services/projects.service')
 const { isAdmin, canWrite } = require('../../lib/projectAccess')
 const { resolveProjectId, includeDetails } = require('./_shared')
+const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
+const { purgeYouTubeData, hasYouTubeData } = require('../../services/youtubeRetention.service')
+const { deleteImagesIfUnreferenced } = require('../../services/storageStats.service')
 
 const OPEN_TASK_STATUSES = ['PENDING', 'IN_PROGRESS', 'PAUSED', 'BLOCKED']
 
@@ -339,6 +342,22 @@ async function remove(req, res, next) {
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })
     if (project.active) {
       return res.status(400).json({ error: 'Desactivá el proyecto antes de eliminarlo definitivamente', code: 'PROJECT_ACTIVE' })
+    }
+
+    // Integraciones de Google del proyecto: se sueltan antes (revocando en Google la
+    // cuenta que no siga conectada en otro lado). Sus datos importados, incluidos los
+    // de YouTube, se van por cascade con el proyecto.
+    const googleIntegrations = await prisma.projectIntegration.findMany({
+      where: { projectId, type: { in: GOOGLE_INTEGRATION_TYPES } }, select: { id: true },
+    })
+    if (googleIntegrations.length) {
+      await releaseGoogleConnections({ integrationIds: googleIntegrations.map(i => i.id) })
+        .catch(err => console.error(`[projects.remove] No se pudieron soltar las integraciones de Google de ${projectId}:`, err.message))
+    }
+    // Las miniaturas de YouTube copiadas no caen por cascade: se borran ya.
+    if (await hasYouTubeData(projectId)) {
+      const imageIds = await purgeYouTubeData({ projectId, workspaceId })
+      await deleteImagesIfUnreferenced(imageIds).catch(err => console.error('[projects.remove] Imágenes de YouTube:', err.message))
     }
 
     await prisma.$transaction(async (tx) => {

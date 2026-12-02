@@ -18,8 +18,8 @@ const { emitTo }           = require('../lib/socket')
 const NEEDS_RECONNECT = ['expired', 'missing_scope']
 
 const RECONNECT_MESSAGE = {
-  expired:       'Tu Google Calendar se desconectó. Volvé a conectarlo desde Calendario → Mis calendarios para seguir viendo tus eventos y empujando tus reuniones.',
-  missing_scope: 'Tu Google Calendar está conectado sin permiso para el calendario. Volvé a conectarlo desde Calendario → Mis calendarios y dejá tildada la casilla del calendario.',
+  expired:       'Tu Google Calendar se desconectó. Volvé a conectarlo desde Calendario → Mis calendarios para seguir viendo tus eventos y empujando tus reuniones. Si no lo reconectás en 30 días, se quita la conexión.',
+  missing_scope: 'Tu Google Calendar está conectado sin permiso para el calendario. Volvé a conectarlo desde Calendario → Mis calendarios y dejá tildada la casilla del calendario. Si no lo reconectás en 30 días, se quita la conexión.',
 }
 
 function reconnectError(status) {
@@ -45,7 +45,7 @@ async function markNeedsReconnect(connection, status) {
   try {
     const res = await prisma.googleCalendarConnection.updateMany({
       where: { id: connection.id, status: 'active' },
-      data:  { status },
+      data:  { status, needsReconnectSince: new Date() },
     })
     changed = res.count
   } catch (err) {
@@ -55,6 +55,15 @@ async function markNeedsReconnect(connection, status) {
   if (!changed) return
 
   console.log(`[GoogleCalendarToken] Conexión ${connection.id} (user ${connection.userId}) → ${status}: se avisa para reconectar.`)
+  // Sin autorización que funcione no se muestran (ni se guardan) sus eventos de
+  // Google: la copia se borra ya y vuelve sola al reconectar. A los 30 días caída,
+  // se borra la conexión entera (googleCalendarRetention.service).
+  try {
+    const { deleteCachedGoogleEvents } = require('./googleCalendarRetention.service')
+    await deleteCachedGoogleEvents({ userId: connection.userId, workspaceId: connection.workspaceId })
+  } catch (err) {
+    console.error('[GoogleCalendarToken] No se pudo borrar la copia de eventos:', err.message)
+  }
   try {
     await prisma.notification.create({
       data: {

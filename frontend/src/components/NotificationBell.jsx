@@ -24,7 +24,7 @@ const FILTERS = [
   { key: 'TASK_MENTION', icon: AtSign, title: 'Asignaciones y menciones',  match: n => n.type === 'TASK_MENTION' || n.type === 'LEAD_ASSIGNED' || n.type === 'CHAT_MENTION' || n.type === 'CONTENT_MENTION' || n.type === 'WHATSAPP_MESSAGE' || n.type === 'CALENDAR_INVITE' },
   { key: 'TASK_COMMENT', icon: MessageSquare, title: 'Comentarios',               match: n => n.type === 'TASK_COMMENT' },
   { key: 'FOLLOWED',     icon: Eye, title: 'Seguidas y delegadas',      match: n => isFollowedCompleted(n) || n.type === 'STARTED' || n.type === 'TASK_DELETED' },
-  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'CALENDAR_CONNECTION', 'MAILING_LAUNCHED'].includes(n.type) },
+  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'CALENDAR_CONNECTION', 'YOUTUBE_DATA', 'MAILING_LAUNCHED'].includes(n.type) },
   { key: 'COMPLETED',    icon: Check, title: 'Completadas',               match: n => n.type === 'COMPLETED' && !isFollowedCompleted(n), muted: true },
 ]
 
@@ -253,12 +253,14 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 const isWhatsappConnection = n.type === 'WHATSAPP_CONNECTION'
                 // Tu Google Calendar se desconectó (services/googleCalendarToken.service.js#markNeedsReconnect).
                 const isCalendarConnection = n.type === 'CALENDAR_CONNECTION'
+                // Los datos de YouTube de un proyecto tienen fecha de borrado (services/youtubeRetention.service.js).
+                const isYouTubeData = n.type === 'YOUTUBE_DATA'
                 // Un agente lanzó o programó una campaña de Mailing (services/mailing/agentLaunchNotify.js).
                 const isMailingLaunched = n.type === 'MAILING_LAUNCHED'
                 const isAssignment     = isMention || isLeadAssigned || isChatMention || isContentMention || isWhatsappMessage
                 const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isLeadCreated || isMailingLaunched
                 // Aviso de tarea delegada eliminada: misma urgencia visual que un bloqueo.
-                const isRedFamily      = isBlocked || isTaskDeleted || isWhatsappConnection || isCalendarConnection
+                const isRedFamily      = isBlocked || isTaskDeleted || isWhatsappConnection || isCalendarConnection || isYouTubeData
 
                 const isGreenFamily = isUnblocked || isAddedProject || isContentApproved
 
@@ -312,6 +314,9 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                   // El aviso de Calendario tiene el botón "Reconectar".
                   : isCalendarConnection
                     ? '/calendario'
+                  // La pestaña de YouTube del proyecto muestra la fecha y el "Conectar".
+                  : (isYouTubeData && n.projectId)
+                    ? `/marketing?tab=rrss&sub=youtube&projectId=${n.projectId}`
                   : (isMailingLaunched && n.projectId)
                     ? `/marketing?tab=mailing&sub=campanas&projectId=${n.projectId}`
                   : n.calendarEvent

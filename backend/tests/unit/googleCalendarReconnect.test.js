@@ -66,12 +66,23 @@ describe('markNeedsReconnect', () => {
     await markNeedsReconnect(CONN, 'missing_scope')
 
     expect(prisma.googleCalendarConnection.updateMany).toHaveBeenCalledWith({
-      where: { id: 7, status: 'active' }, data: { status: 'missing_scope' },
+      where: { id: 7, status: 'active' }, data: { status: 'missing_scope', needsReconnectSince: expect.any(Date) },
     })
     expect(prisma.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       userId: 3, workspaceId: 1, type: 'CALENDAR_CONNECTION', message: expect.stringMatching(/sin permiso/),
     }) })
     expect(emitTo).toHaveBeenCalledWith('user:3', 'notification:new', { type: 'CALENDAR_CONNECTION' })
+  })
+
+  it('al caerse borra la copia de sus eventos de Google (no la conexión)', async () => {
+    prisma.googleCalendarConnection.updateMany.mockResolvedValue({ count: 1 })
+    prisma.externalCalendar.findMany.mockResolvedValue([{ id: 6 }])
+    prisma.externalCalendarEvent.deleteMany.mockResolvedValue({ count: 12 })
+
+    await markNeedsReconnect(CONN, 'expired')
+
+    expect(prisma.externalCalendar.findMany).toHaveBeenCalledWith({ where: { userId: 3, workspaceId: 1, source: 'google' }, select: { id: true } })
+    expect(prisma.externalCalendarEvent.deleteMany).toHaveBeenCalledWith({ where: { calendarId: { in: [6] } } })
   })
 
   it('si ya estaba caída (otro proceso ganó la transición) no vuelve a avisar', async () => {
@@ -135,12 +146,13 @@ describe('syncAllDue', () => {
     })
     prisma.googleCalendarConnection.updateMany.mockResolvedValue({ count: 1 })
     prisma.externalCalendar.update.mockResolvedValue({})
+    prisma.externalCalendarEvent.deleteMany.mockResolvedValue({ count: 0 })
     axios.get.mockRejectedValue(scopeError())
 
     const res = await syncAllDue()
 
     expect(res.synced).toBe(0)
-    expect(prisma.googleCalendarConnection.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'missing_scope' } }))
+    expect(prisma.googleCalendarConnection.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'missing_scope', needsReconnectSince: expect.any(Date) } }))
     expect(prisma.externalCalendar.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ lastSyncError: expect.stringMatching(/permiso del calendario/) }),
     }))

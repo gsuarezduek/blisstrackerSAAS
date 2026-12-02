@@ -1,4 +1,5 @@
 import useGoogleCalendarConnection from './useGoogleCalendarConnection'
+import { confirmCalendarDisconnect } from '../../lib/googleDisconnect'
 
 /**
  * Conexión personal con Google Calendar (push de eventos agendados) — botón
@@ -15,7 +16,9 @@ export default function GoogleCalendarConnectButton() {
   if (status.connected) {
     return (
       <button
-        onClick={() => { if (window.confirm('¿Desconectar Google Calendar? Dejarán de empujarse tus próximas reuniones agendadas.')) disconnect() }}
+        onClick={async () => {
+          if (await confirmCalendarDisconnect('¿Desconectar Google Calendar? Dejan de empujarse tus reuniones y se borra la copia de tus eventos de Google en BlissTracker. Tus reuniones de BlissTracker no se borran, ni acá ni en Google.')) disconnect()
+        }}
         title={`Conectado como ${status.accountEmail}`}
         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/40 transition-colors"
       >

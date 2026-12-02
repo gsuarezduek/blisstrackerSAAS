@@ -38,10 +38,15 @@ async function getMetrics(req, res, next) {
     try {
       token = await getValidAccessToken(integration)
     } catch (tokenErr) {
-      await prisma.projectIntegration.update({
-        where: { id: integration.id }, data: { status: 'expired' },
-      }).catch(err => console.error('[YouTube] Error al marcar integración expirada (token):', err.message))
-      return res.status(400).json({ error: tokenErr.message, code: 'TOKEN_EXPIRED' })
+      // Solo un token revocado/vencido (getValidAccessToken ya la marcó `expired`)
+      // cuenta como conexión caída. Antes cualquier falla —un corte de red al
+      // refrescar— la marcaba `expired`, y una conexión caída tiene fecha de borrado
+      // de datos (youtubeRetention.service).
+      if (tokenErr.code === 'TOKEN_EXPIRED') {
+        return res.status(400).json({ error: tokenErr.message, code: 'TOKEN_EXPIRED' })
+      }
+      console.error('[YouTube] No se pudo refrescar el token:', tokenErr.message)
+      return res.status(502).json({ error: 'No se pudo conectar con Google. Probá de nuevo en un rato.', code: 'API_ERROR' })
     }
 
     let metrics
@@ -186,4 +191,21 @@ async function getFollowerLog(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { getMetrics, getSnapshots, saveSnapshot, deleteSnapshot, getFollowerLog }
+/**
+ * GET /api/marketing/projects/:id/youtube/data-purge
+ * Si los datos de YouTube del proyecto tienen fecha de borrado (desconectado, caído
+ * o sin canal), cuándo y por qué: la pestaña lo muestra arriba del "Conectar".
+ * Ver services/youtubeRetention.service.js.
+ */
+async function getDataPurge(req, res, next) {
+  try {
+    const projectId = Number(req.params.id)
+    const purge = await prisma.youTubeDataPurge.findFirst({
+      where:  { projectId, workspaceId: req.workspace.id },
+      select: { purgeAfter: true, reason: true, accountEmail: true },
+    })
+    res.json({ purge })
+  } catch (err) { next(err) }
+}
+
+module.exports = { getMetrics, getSnapshots, saveSnapshot, deleteSnapshot, getFollowerLog, getDataPurge }
