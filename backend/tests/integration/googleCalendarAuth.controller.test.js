@@ -39,14 +39,18 @@ beforeEach(() => {
 })
 
 describe('GET /api/calendar/google/auth-url', () => {
-  it('devuelve una URL de consentimiento de Google con el scope calendar.events', async () => {
+  it('pide calendar.events.owned (+ openid email) y nunca el calendar.events amplio', async () => {
     const res = await request(app)
       .get('/api/calendar/google/auth-url')
       .set('Authorization', makeToken())
       .set('X-Workspace', WORKSPACE_SLUG)
 
     expect(res.status).toBe(200)
-    expect(res.body.url).toContain('calendar.events')
+    const scopes = new URL(res.body.url).searchParams.get('scope').split(' ')
+    expect(scopes).toEqual(expect.arrayContaining([
+      'https://www.googleapis.com/auth/calendar.events.owned', 'openid', 'email',
+    ]))
+    expect(scopes).not.toContain('https://www.googleapis.com/auth/calendar.events')
   })
 })
 

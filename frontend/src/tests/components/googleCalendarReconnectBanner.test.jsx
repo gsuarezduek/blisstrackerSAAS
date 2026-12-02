@@ -41,7 +41,7 @@ describe('GoogleCalendarReconnectBanner', () => {
   it('sin permiso del calendario: le dice que deje tildada la casilla', () => {
     hook.status = { connected: false, status: 'missing_scope', needsReconnect: true }
     render(<GoogleCalendarReconnectBanner />)
-    expect(screen.getByRole('alert')).toHaveTextContent('sin permiso para el calendario')
+    expect(screen.getByRole('alert')).toHaveTextContent('no tiene el permiso que BlissTracker necesita')
     expect(screen.getByRole('alert')).toHaveTextContent('dejá tildada la casilla')
   })
 

@@ -2,9 +2,10 @@ import useGoogleCalendarConnection from './useGoogleCalendarConnection'
 
 /**
  * Conexión personal con Google Calendar (push de eventos agendados) — botón
- * compacto para el header de Calendario.jsx. Mientras el scope `calendar.events`
- * no esté verificado por Google, esto solo funciona para la cuenta del
- * desarrollador o testers agregados a mano (ver CLAUDE.md).
+ * compacto para el header de Calendario.jsx. Mientras el scope
+ * `calendar.events.owned` no esté verificado por Google, esto solo funciona para
+ * la cuenta del desarrollador o testers agregados a mano (estado en
+ * docs/claude/integrations-oauth.md).
  */
 export default function GoogleCalendarConnectButton() {
   const { status, connecting, connect, disconnect } = useGoogleCalendarConnection()

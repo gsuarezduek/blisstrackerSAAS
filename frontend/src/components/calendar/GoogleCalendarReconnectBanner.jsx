@@ -5,10 +5,12 @@ import useGoogleCalendarConnection from './useGoogleCalendarConnection'
 
 // Qué le pasó a la conexión, en palabras de quien la usa. `missing_scope` es el
 // caso de conectar destildando la casilla del calendario en la pantalla de Google:
-// la conexión "anda" para el login pero no puede leer ni escribir eventos.
+// la conexión "anda" para el login pero no puede leer ni escribir eventos. También
+// es el estado de las conexiones hechas con el permiso viejo (`calendar.events`),
+// antes de pasar a `calendar.events.owned`.
 const COPY = {
   expired:       'Tu Google Calendar se desconectó: no se están trayendo tus eventos ni empujando tus reuniones.',
-  missing_scope: 'Tu Google Calendar está conectado sin permiso para el calendario: no se están trayendo tus eventos ni empujando tus reuniones.',
+  missing_scope: 'Tu Google Calendar no tiene el permiso que BlissTracker necesita: no se están trayendo tus eventos ni empujando tus reuniones.',
 }
 
 /**

@@ -56,8 +56,9 @@ function isStale(cal) {
 
 // ─── Fuente: Google Calendar (la conexión OAuth que ya existe) ────────────────
 
-// El scope `calendar.events` de GoogleCalendarConnection ya es de lectura y
-// escritura, así que traer los eventos no necesita consentimiento nuevo. Se pide
+// El scope `calendar.events.owned` de GoogleCalendarConnection ya es de lectura y
+// escritura sobre los calendarios propios (el `primary` lo es siempre), así que
+// traer los eventos no necesita consentimiento nuevo. Se pide
 // con singleEvents=true: Google expande las series por nosotros y así no hay que
 // interpretar RRULE.
 async function fetchGoogleEvents(cal, { from, to, tz }) {

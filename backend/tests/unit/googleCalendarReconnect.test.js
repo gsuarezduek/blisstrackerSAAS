@@ -156,7 +156,7 @@ describe('handleCallback — permiso del calendario', () => {
     return res.redirect.mock.calls[0][0]
   }
 
-  it('si Google no otorgó calendar.events no guarda nada y explica qué pasó', async () => {
+  it('si Google no otorgó calendar.events.owned no guarda nada y explica qué pasó', async () => {
     OAuth2Client.__getToken.mockResolvedValue({ tokens: { access_token: 'a', refresh_token: 'r', scope: 'openid https://www.googleapis.com/auth/userinfo.email' } })
 
     const url = await run()
@@ -166,8 +166,17 @@ describe('handleCallback — permiso del calendario', () => {
     expect(prisma.googleCalendarConnection.upsert).not.toHaveBeenCalled()
   })
 
-  it('con el scope guarda, marca leídos los avisos y fuerza el refresco de su calendario', async () => {
+  it('el calendar.events viejo (más amplio) no reemplaza a calendar.events.owned: no guarda nada', async () => {
     OAuth2Client.__getToken.mockResolvedValue({ tokens: { access_token: 'a', refresh_token: 'r', scope: 'openid https://www.googleapis.com/auth/calendar.events' } })
+
+    const url = await run()
+
+    expect(decodeURIComponent(url)).toMatch(/No diste permiso al calendario/)
+    expect(prisma.googleCalendarConnection.upsert).not.toHaveBeenCalled()
+  })
+
+  it('con el scope guarda, marca leídos los avisos y fuerza el refresco de su calendario', async () => {
+    OAuth2Client.__getToken.mockResolvedValue({ tokens: { access_token: 'a', refresh_token: 'r', scope: 'openid https://www.googleapis.com/auth/calendar.events.owned' } })
     prisma.googleCalendarConnection.upsert.mockResolvedValue({})
     prisma.notification.updateMany.mockResolvedValue({ count: 1 })
     prisma.externalCalendar.updateMany.mockResolvedValue({ count: 1 })

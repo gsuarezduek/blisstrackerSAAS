@@ -12,7 +12,9 @@ const { emitTo }           = require('../lib/socket')
 // Estados de GoogleCalendarConnection que piden que la persona vuelva a conectar:
 // `expired` (Google revocó o venció el refresh token) y `missing_scope` (conectó
 // destildando el permiso del calendario — la pantalla de Google lo permite, y el
-// token sirve para el login pero cada pedido al calendario da 403).
+// token sirve para el login pero cada pedido al calendario da 403 —, o conectó
+// antes del paso de `calendar.events` a `calendar.events.owned`: migración
+// google_calendar_events_owned_scope).
 const NEEDS_RECONNECT = ['expired', 'missing_scope']
 
 const RECONNECT_MESSAGE = {

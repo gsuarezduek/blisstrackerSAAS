@@ -11,18 +11,24 @@ const { NEEDS_RECONNECT } = require('../services/googleCalendarToken.service')
 // ProjectIntegration). Mismo mecanismo de state JWT + intercambio de code que esos,
 // pero sin projectId ni propagación entre proyectos (acá no aplica).
 //
-// ⚠️ calendar.events es un scope SENSIBLE de Google — como ya pasó con
-// youtube.readonly, agregarlo a una app OAuth en Production dispara una
-// re-verificación de Google. Hasta que esté aprobado, la conexión solo funciona
-// para la cuenta del desarrollador o hasta ~100 usuarios de prueba agregados a
-// mano en el OAuth Consent Screen (Testing users).
-const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events'
+// Scope `calendar.events.owned` ("ver, crear, cambiar y borrar eventos en los
+// calendarios de Google que te pertenecen"), no `calendar.events` ("todos tus
+// calendarios"): solo usamos el `primary` de la persona, que siempre es suyo, y
+// Google pide el scope más acotado que alcance. Cubre todos los métodos que se
+// usan (events.insert/update/patch/delete/list/instances). Las conexiones hechas
+// con el scope viejo se pasaron a `missing_scope` (migración
+// google_calendar_events_owned_scope) para que reconecten.
+//
+// ⚠️ Es un scope SENSIBLE: hasta que Google lo verifique, la conexión solo
+// funciona para la cuenta del desarrollador o usuarios de prueba agregados a
+// mano. Estado de la verificación: docs/claude/integrations-oauth.md.
+const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned'
 const SCOPES = [
   CALENDAR_SCOPE,
   'openid',
   'email',
 ]
-const MISSING_SCOPE_MESSAGE = 'No diste permiso al calendario. Volvé a conectar y dejá tildada la casilla del calendario ("Ver y editar eventos en todos tus calendarios").'
+const MISSING_SCOPE_MESSAGE = 'No diste permiso al calendario. Volvé a conectar y dejá tildada la casilla de Google Calendar en la pantalla de Google.'
 
 function buildRedirectUri() {
   const base = process.env.BACKEND_URL || 'http://localhost:3001'
@@ -78,6 +84,9 @@ async function handleCallback(req, res, next) {
     // calendario da 403. Si no vino el scope, no se guarda nada: se le dice ahí
     // mismo qué pasó, en vez de que se entere semanas después por un evento que no
     // aparece. Si ya tenía una conexión, queda como estaba.
+    // Comparación exacta por elemento: `calendar.events` (el scope viejo, más
+    // amplio) no cuenta, y un String.includes sobre la lista entera lo confundiría
+    // con `calendar.events.owned`.
     const granted = String(tokens.scope || '').split(/\s+/)
     if (tokens.scope && !granted.includes(CALENDAR_SCOPE)) {
       return res.redirect(`${frontendBase}/oauth-result?error=${encodeURIComponent(MISSING_SCOPE_MESSAGE)}&type=google_calendar`)
