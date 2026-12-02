@@ -1,8 +1,9 @@
 // "Comparar con meses anteriores": serie de los últimos meses por sección del informe.
 // Los datos vienen en `data.history` (backend: services/monthlyReport/history.js) y llegan
 // por contexto desde ReportViewer, así cada SectionCard solo pone <SectionHistory sectionKey=…/>.
-// SVG propio, sin hover obligatorio: valores y flechas siempre visibles (se ven igual en el PDF).
-import { createContext, useContext, useState } from 'react'
+// SVG propio dibujado al ancho real, sin hover obligatorio: valores y flechas siempre visibles
+// (se ven igual en el PDF); el tooltip del hover solo agrega el valor exacto.
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import { fmt } from './ReportViewerParts'
 
 export const ReportHistoryContext = createContext({ history: null, brandPrimary: '#f97316', printMode: false })
@@ -50,21 +51,82 @@ export function isBestMonth(values, index, invert = false) {
   return values[index] === best && known.filter(v => v === best).length === 1
 }
 
-// ── Gráfico ──────────────────────────────────────────────────────────────────
+// Valor exacto para el tooltip (la etiqueta de la barra va compacta: "$12,3k")
+export function formatHistoryExact(v, format) {
+  if (v == null) return 'Sin datos'
+  if (format === 'percent') return `${fmt(v, 2)}%`
+  if (format === 'decimal') return fmt(v, 1)
+  if (format === 'money') return `$${fmt(v, Math.abs(v) >= 1000 ? 0 : 2)}`
+  return fmt(v)
+}
 
-const W = 320
-const H = 150
-const PAD_X = 6
-const TOP = 16      // espacio para la etiqueta de valor sobre la barra más alta
-const PLOT_BOTTOM = 112
-const LABEL_Y = 126
-const DELTA_Y = 141
+// Escala "redonda" para las líneas guía: ~`count` tramos con paso 1/2/2,5/5 × 10^n
+export function niceTicks(min, max, count = 3) {
+  if (!(max > min)) max = min + 1
+  const raw = (max - min) / count
+  const pow = 10 ** Math.floor(Math.log10(raw))
+  const f = raw / pow
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * pow
+  const first = Math.floor(min / step + 1e-9) * step
+  const last = Math.ceil(max / step - 1e-9) * step
+  const ticks = []
+  for (let t = first; t <= last + step / 2; t += step) ticks.push(Number(t.toFixed(10)))
+  return ticks
+}
 
+// Rótulo de una línea guía: compacto, pero sin redondear un paso fraccionario ("2,5", no "3")
+function tickLabel(t, format) {
+  if ((format === 'number' || format === 'money') && !Number.isInteger(t) && Math.abs(t) < 1e4) {
+    return `${format === 'money' ? '$' : ''}${fmt(t, 2)}`
+  }
+  return formatHistoryValue(t, format)
+}
+
+const MONTHS_LONG = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+const monthLong = (month) => { const [y, m] = month.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}` }
+
+// Barra con esquinas redondeadas solo del lado del valor (arriba si es positiva, abajo si es negativa)
+function barPath(x, w, base, end) {
+  const h = Math.max(Math.abs(base - end), 1.5)
+  const up = end <= base
+  const tip = up ? base - h : base + h
+  const r = Math.min(4, w / 2, h)
+  const k = up ? 1 : -1
+  return `M ${x} ${base} L ${x} ${tip + k * r} Q ${x} ${tip} ${x + r} ${tip} L ${x + w - r} ${tip} Q ${x + w} ${tip} ${x + w} ${tip + k * r} L ${x + w} ${base} Z`
+}
+
+const HEIGHT = 178
+const PAD_TOP = 20        // espacio para la etiqueta de valor sobre la barra más alta
+const PAD_LEFT = 42       // rótulos de las líneas guía
+const PAD_RIGHT = 6
+const PLOT_BOTTOM = 136
+const LABEL_Y = 154
+const DELTA_Y = 170
+
+// Se dibuja al ancho real del contenedor (como GeoScoreChart): si se estirara un SVG fijo,
+// en una tarjeta a todo el ancho los textos y las barras quedarían 2–3 veces más grandes.
 export function HistoryChart({ months, metric, highlight = [], partialMonth = null, color = '#f97316' }) {
+  const wrapRef = useRef(null)
+  const [width, setWidth] = useState(560)
+  const [active, setActive] = useState(null)
+  const uid = useId().replace(/:/g, '')
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const update = () => { if (el.clientWidth) setWidth(el.clientWidth) }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   const values = metric.values
   const n = months.length
-  const slot = (W - PAD_X * 2) / n
-  const cx = (i) => PAD_X + slot * i + slot / 2
+  const plotW = Math.max(width - PAD_LEFT - PAD_RIGHT, 120)
+  const slot = plotW / n
+  const cx = (i) => PAD_LEFT + slot * i + slot / 2
   const spansYears = new Set(months.map(m => m.slice(0, 4))).size > 1
   const isHi = (i) => highlight.includes(months[i])
 
@@ -73,24 +135,25 @@ export function HistoryChart({ months, metric, highlight = [], partialMonth = nu
 
   // Escala: barras desde 0 (admite negativos: "seguidores nuevos" puede bajar);
   // línea con rango min–max para que se note la variación de una tasa.
-  let yFor
-  let baseline = PLOT_BOTTOM
+  let ticks
   if (isLine) {
     const min = Math.min(...known)
     const max = Math.max(...known)
     const range = max - min || Math.abs(max) || 1
-    const lo = min - range * 0.15
-    const hi = max + range * 0.15
-    yFor = (v) => PLOT_BOTTOM - ((v - lo) / (hi - lo)) * (PLOT_BOTTOM - TOP)
+    ticks = niceTicks(min - range * 0.15, max + range * 0.15)
   } else {
-    const max = Math.max(0, ...known)
-    const min = Math.min(0, ...known)
-    const span = (max - min) || 1
-    yFor = (v) => PLOT_BOTTOM - ((v - min) / span) * (PLOT_BOTTOM - TOP)
-    baseline = yFor(0)
+    ticks = niceTicks(Math.min(0, ...known), Math.max(0, ...known))
   }
+  // Barras con meses negativos: el piso es el mínimo real (+10%), no la guía redonda de abajo,
+  // para que un "-20" no se coma un tercio del gráfico. Las guías fuera del rango no se dibujan.
+  const minKnown = Math.min(0, ...known)
+  const lo = isLine || minKnown === 0 ? ticks[0] : minKnown - (ticks[ticks.length - 1] - minKnown) * 0.1
+  const hi = ticks[ticks.length - 1]
+  ticks = ticks.filter(t => t >= lo)
+  const yFor = (v) => PLOT_BOTTOM - ((v - lo) / (hi - lo)) * (PLOT_BOTTOM - PAD_TOP)
+  const baseline = isLine ? PLOT_BOTTOM : yFor(0)
 
-  const barW = Math.min(slot * 0.56, 30)
+  const barW = Math.min(slot * 0.52, 40)
 
   // Tramos de la línea: se corta donde falta el dato (no se interpola un mes sin snapshot)
   const segments = []
@@ -103,80 +166,154 @@ export function HistoryChart({ months, metric, highlight = [], partialMonth = nu
     if (cur.length) segments.push(cur)
   }
 
+  // Tooltip del mes activo (mouse, toque o foco con el teclado)
+  const act = active
+  const actV = act != null ? values[act] : null
+  const actDelta = act > 0 ? historyDelta(actV, values[act - 1], metric) : null
+  const TIP_W = 172
+  const actX = act != null ? cx(act) : 0
+  const actY = actV != null ? Math.min(yFor(actV), baseline) : baseline
+  const tipLeft = Math.min(Math.max(actX - TIP_W / 2, 0), width - TIP_W)
+  const tipBelow = actY < 78
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${metric.label}, últimos ${n} meses`}>
-      <defs>
-        <pattern id="hist-partial" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="5" height="5" fill={color} fillOpacity="0.35" />
-          <line x1="0" y1="0" x2="0" y2="5" stroke={color} strokeWidth="2.5" />
-        </pattern>
-      </defs>
+    <div ref={wrapRef} className="relative select-none" onMouseLeave={() => setActive(null)}>
+      <svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} className="block max-w-full h-auto overflow-visible"
+        role="img" aria-label={`${metric.label}, últimos ${n} meses`}>
+        <defs>
+          <linearGradient id={`${uid}-bar`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} />
+            <stop offset="100%" stopColor={color} stopOpacity="0.78" />
+          </linearGradient>
+          <pattern id={`${uid}-partial`} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="5" height="5" fill={color} fillOpacity="0.3" />
+            <line x1="0" y1="0" x2="0" y2="5" stroke={color} strokeWidth="2.5" />
+          </pattern>
+        </defs>
 
-      <line x1={PAD_X} y1={baseline} x2={W - PAD_X} y2={baseline} stroke="currentColor" strokeWidth="1" className="text-gray-200 dark:text-gray-700" />
-
-      {isLine && segments.map((seg, si) => (
-        <polyline key={si} points={seg.map(p => p.join(',')).join(' ')} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeOpacity="0.85" />
-      ))}
-
-      {values.map((v, i) => {
-        const x = cx(i)
-        const hi = isHi(i)
-        const partial = months[i] === partialMonth
-        const label = `${formatHistoryValue(v, metric.format)}${partial ? '*' : ''}`
-        if (v == null) {
+        {/* Líneas guía con el valor, muy tenues */}
+        {ticks.map(t => {
+          const y = yFor(t)
+          const isZero = !isLine && t === 0
           return (
-            <text key={i} x={x} y={baseline - 4} textAnchor="middle" fontSize="8.5" className="fill-gray-300 dark:fill-gray-600">
-              s/d
-            </text>
-          )
-        }
-        const y = yFor(v)
-        // Barra negativa: la etiqueta va sobre la línea base (debajo chocaría con el mes)
-        const labelY = isLine || v >= 0 ? y - 5 : baseline - 5
-        return (
-          <g key={i}>
-            <title>{`${historyMonthLabel(months[i], true)}: ${formatHistoryValue(v, metric.format)}`}</title>
-            {isLine ? (
-              <circle cx={x} cy={y} r={hi ? 4.5 : 3} fill={hi ? color : 'white'} stroke={color} strokeWidth="2" />
-            ) : (
-              <rect
-                x={x - barW / 2} y={Math.min(y, baseline)} width={barW} height={Math.max(Math.abs(baseline - y), 1.5)} rx="3"
-                fill={partial ? 'url(#hist-partial)' : hi ? color : undefined}
-                className={hi || partial ? undefined : v < 0 ? 'fill-red-200 dark:fill-red-900/60' : 'fill-gray-200 dark:fill-gray-600'}
-              />
-            )}
-            <text
-              x={x} y={labelY} textAnchor="middle" fontSize="9" fontWeight={hi ? 700 : 500}
-              fill={hi ? color : undefined} className={hi ? undefined : 'fill-gray-500 dark:fill-gray-400'}
-            >
-              {label}
-            </text>
-          </g>
-        )
-      })}
-
-      {months.map((m, i) => {
-        const d = i > 0 ? historyDelta(values[i], values[i - 1], metric) : null
-        return (
-          <g key={m}>
-            <text
-              x={cx(i)} y={LABEL_Y} textAnchor="middle" fontSize="9.5" fontWeight={isHi(i) ? 700 : 400}
-              className={isHi(i) ? 'fill-gray-800 dark:fill-gray-100' : 'fill-gray-400 dark:fill-gray-500'}
-            >
-              {historyMonthLabel(m, spansYears && (i === 0 || m.endsWith('-01')))}
-            </text>
-            {d && (
-              <text
-                x={cx(i)} y={DELTA_Y} textAnchor="middle" fontSize="8.5" fontWeight="600"
-                className={d.good == null ? 'fill-gray-400' : d.good ? 'fill-green-600 dark:fill-green-400' : 'fill-red-500 dark:fill-red-400'}
-              >
-                {d.text}
+            <g key={t}>
+              <line x1={PAD_LEFT} y1={y} x2={width - PAD_RIGHT} y2={y} stroke="currentColor" strokeWidth="1"
+                strokeDasharray={isZero ? undefined : '2 4'}
+                className={isZero ? 'text-gray-200 dark:text-gray-600' : 'text-gray-200/80 dark:text-gray-700'} />
+              <text x={PAD_LEFT - 8} y={y} textAnchor="end" dominantBaseline="middle" fontSize="10" className="fill-gray-400 dark:fill-gray-500">
+                {tickLabel(t, metric.format)}
               </text>
-            )}
-          </g>
-        )
-      })}
-    </svg>
+            </g>
+          )
+        })}
+
+        {/* Columna del mes activo */}
+        {act != null && (
+          <rect x={cx(act) - slot / 2 + 2} y={PAD_TOP - 14} width={slot - 4} height={PLOT_BOTTOM - PAD_TOP + 14} rx="6"
+            className="no-print fill-gray-100/70 dark:fill-gray-700/40" />
+        )}
+
+        {isLine && segments.map((seg, si) => (
+          <polyline key={si} points={seg.map(p => p.join(',')).join(' ')} fill="none" stroke={color} strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" />
+        ))}
+
+        {values.map((v, i) => {
+          const x = cx(i)
+          const hiM = isHi(i)
+          const on = hiM || i === act
+          const partial = months[i] === partialMonth
+          const label = `${formatHistoryValue(v, metric.format)}${partial ? '*' : ''}`
+          if (v == null) {
+            return (
+              <text key={i} x={x} y={baseline - 6} textAnchor="middle" fontSize="10" className="fill-gray-300 dark:fill-gray-600">
+                s/d
+              </text>
+            )
+          }
+          const y = yFor(v)
+          // Barra negativa: la etiqueta va sobre la línea base (debajo chocaría con el mes)
+          const labelY = isLine || v >= 0 ? y - 7 : baseline - 6
+          const fill = partial ? `url(#${uid}-partial)` : v < 0 ? '#ef4444' : hiM ? `url(#${uid}-bar)` : color
+          const opacity = partial || hiM ? 1 : v < 0 ? (i === act ? 0.55 : 0.35) : i === act ? 0.5 : 0.26
+          return (
+            <g key={i}>
+              {isLine ? (
+                <circle cx={x} cy={y} r={on ? 5 : 3.5} fill={on ? color : 'white'} stroke={on ? 'white' : color}
+                  strokeWidth={on ? 2.5 : 2} className={on ? undefined : 'dark:fill-gray-800'} />
+              ) : (
+                <path d={barPath(x - barW / 2, barW, baseline, y)} fill={fill} fillOpacity={opacity} />
+              )}
+              <text
+                x={x} y={labelY} textAnchor="middle" fontSize={hiM ? 11.5 : 10.5} fontWeight={on ? 700 : 500}
+                fill={on ? color : undefined} className={on ? undefined : 'fill-gray-500 dark:fill-gray-400'}
+              >
+                {label}
+              </text>
+            </g>
+          )
+        })}
+
+        {months.map((m, i) => {
+          const d = i > 0 ? historyDelta(values[i], values[i - 1], metric) : null
+          const on = isHi(i) || i === act
+          return (
+            <g key={m}>
+              <text
+                x={cx(i)} y={LABEL_Y} textAnchor="middle" fontSize="11" fontWeight={on ? 700 : 400}
+                className={on ? 'fill-gray-800 dark:fill-gray-100' : 'fill-gray-400 dark:fill-gray-500'}
+              >
+                {historyMonthLabel(m, spansYears && (i === 0 || m.endsWith('-01')))}
+              </text>
+              {d && (
+                <text
+                  x={cx(i)} y={DELTA_Y} textAnchor="middle" fontSize="10" fontWeight="600"
+                  className={d.good == null ? 'fill-gray-400' : d.good ? 'fill-green-600 dark:fill-green-400' : 'fill-red-500 dark:fill-red-400'}
+                >
+                  {d.text}
+                </text>
+              )}
+            </g>
+          )
+        })}
+
+        {/* Zonas de hover/tap: la columna completa de cada mes */}
+        {months.map((m, i) => (
+          <rect
+            key={`hit-${m}`}
+            x={PAD_LEFT + slot * i} y={0} width={slot} height={HEIGHT}
+            fill="transparent"
+            className="no-print cursor-pointer outline-none"
+            tabIndex={0}
+            aria-label={`${monthLong(m)}: ${formatHistoryExact(values[i], metric.format)}`}
+            onMouseEnter={() => setActive(i)}
+            onFocus={() => setActive(i)}
+            onBlur={() => setActive(null)}
+            onClick={() => setActive(i)}
+          />
+        ))}
+      </svg>
+
+      {act != null && (
+        <div
+          className="no-print pointer-events-none absolute z-10 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-800/95 shadow-lg px-3 py-2"
+          style={{ left: tipLeft, width: TIP_W, top: tipBelow ? actY + 12 : actY - 12, transform: tipBelow ? undefined : 'translateY(-100%)' }}
+          role="tooltip"
+        >
+          <p className="text-xs font-semibold text-gray-900 dark:text-white">
+            {monthLong(months[act])}{months[act] === partialMonth ? ' (parcial)' : ''}
+          </p>
+          <p className="text-[11px] text-gray-400 dark:text-gray-500">{metric.label}</p>
+          <p className="mt-0.5 text-base font-bold leading-tight" style={{ color: actV != null ? color : undefined }}>
+            {formatHistoryExact(actV, metric.format)}
+          </p>
+          {actDelta && (
+            <p className={`text-[11px] mt-0.5 font-medium ${actDelta.good == null ? 'text-gray-400' : actDelta.good ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
+              {actDelta.text} vs. {MONTHS_LONG[Number(months[act - 1].slice(5)) - 1].toLowerCase()}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

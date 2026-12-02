@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify'
 import RichTextEditor from '../RichTextEditor'
 import SocialIcon from './SocialIcon'
-import { Monitor, Smartphone, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 import {
   fmt, fmtDuration, monthLabel, monthShort, ScoreRing, BarChart, LineChart, SectionCard, GroupHeader,
@@ -827,8 +827,8 @@ export function SitioWebSection({ s, contextSitio, brandPrimary, brandSecondary,
       {/* Performance */}
       {s.performance && (
         <SectionCard title="Performance web" sectionKey="performance">
-          {/* Scores móvil / desktop */}
-          <div className="grid grid-cols-2 gap-4 mb-5">
+          {/* Solo el puntaje móvil / desktop: las Core Web Vitals no van en el informe */}
+          <div className="grid grid-cols-2 gap-4">
             {s.performance.mobile && (
               <div className="text-center bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
                 <p className={`text-4xl font-bold ${
@@ -854,48 +854,6 @@ export function SitioWebSection({ s, contextSitio, brandPrimary, brandSecondary,
               </div>
             )}
           </div>
-
-          {/* Core Web Vitals */}
-          {(() => {
-            const mm = s.performance.mobile?.metrics  || {}
-            const dm = s.performance.desktop?.metrics || {}
-            const cwv = [
-              { label: 'LCP',         desc: 'Largest Contentful Paint', mobile: mm.lcp != null ? `${(Number(mm.lcp)/1000).toFixed(1)}s` : null, desktop: dm.lcp != null ? `${(Number(dm.lcp)/1000).toFixed(1)}s` : null, good: v => parseFloat(v) <= 2.5, warn: v => parseFloat(v) <= 4.0 },
-              { label: 'CLS',         desc: 'Cumulative Layout Shift',  mobile: mm.cls != null ? Number(mm.cls).toFixed(3) : null,                desktop: dm.cls != null ? Number(dm.cls).toFixed(3) : null,                good: v => parseFloat(v) <= 0.1, warn: v => parseFloat(v) <= 0.25 },
-              { label: 'FCP',         desc: 'First Contentful Paint',   mobile: mm.fcp != null ? `${(Number(mm.fcp)/1000).toFixed(1)}s` : null, desktop: dm.fcp != null ? `${(Number(dm.fcp)/1000).toFixed(1)}s` : null, good: v => parseFloat(v) <= 1.8, warn: v => parseFloat(v) <= 3.0 },
-              { label: 'TBT',         desc: 'Total Blocking Time',      mobile: mm.tbt != null ? `${Math.round(Number(mm.tbt))}ms` : null,       desktop: dm.tbt != null ? `${Math.round(Number(dm.tbt))}ms` : null,       good: v => parseInt(v) <= 200,  warn: v => parseInt(v) <= 600 },
-              { label: 'Speed Index', desc: 'Speed Index',              mobile: mm.speedIndex != null ? `${(Number(mm.speedIndex)/1000).toFixed(1)}s` : null, desktop: dm.speedIndex != null ? `${(Number(dm.speedIndex)/1000).toFixed(1)}s` : null, good: v => parseFloat(v) <= 3.4, warn: v => parseFloat(v) <= 5.8 },
-              { label: 'TTI',         desc: 'Time to Interactive',      mobile: mm.tti != null ? `${(Number(mm.tti)/1000).toFixed(1)}s` : null, desktop: dm.tti != null ? `${(Number(dm.tti)/1000).toFixed(1)}s` : null, good: v => parseFloat(v) <= 3.8, warn: v => parseFloat(v) <= 7.3 },
-            ].filter(v => v.mobile || v.desktop)
-
-            if (cwv.length === 0) return null
-            return (
-              <div>
-                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Core Web Vitals</p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {cwv.map((v, i) => {
-                    const val = v.mobile || v.desktop
-                    const colorClass = !val ? 'text-gray-400'
-                      : v.good(val) ? 'text-green-600 dark:text-green-400'
-                      : v.warn(val) ? 'text-yellow-600 dark:text-yellow-400'
-                      : 'text-red-600 dark:text-red-400'
-                    return (
-                      <div key={i} className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-2.5 text-center">
-                        <p className={`text-base font-bold ${colorClass}`}>{val ?? '—'}</p>
-                        <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{v.label}</p>
-                        <p className="text-xs text-gray-400 dark:text-gray-500 truncate">{v.desc}</p>
-                        {v.mobile && v.desktop && v.mobile !== v.desktop && (
-                          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
-                            <Icon as={Smartphone} size={12} className="inline align-[-2px] mr-1" />{v.mobile} · <Icon as={Monitor} size={12} className="inline align-[-2px] mr-1" />{v.desktop}
-                          </p>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })()}
         </SectionCard>
       )}
     </>

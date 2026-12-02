@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import {
   ReportHistoryContext, SectionHistory,
   formatHistoryValue, historyDelta, isBestMonth, historyMonthLabel,
+  formatHistoryExact, niceTicks,
 } from '../../components/marketing/ReportHistory'
 
 const count   = { format: 'number',  invert: false }
@@ -17,6 +18,29 @@ describe('formatHistoryValue', () => {
     expect(formatHistoryValue(15000, 'money')).toBe('$15k')
     expect(formatHistoryValue(3.456, 'percent')).toBe('3,46%')
     expect(formatHistoryValue(null, 'number')).toBe('—')
+  })
+})
+
+describe('formatHistoryExact', () => {
+  it('muestra el valor completo para el tooltip', () => {
+    expect(formatHistoryExact(12345.67, 'money')).toBe('$12.346')
+    expect(formatHistoryExact(850.5, 'money')).toBe('$850,5')
+    expect(formatHistoryExact(12500, 'number')).toBe('12.500')
+    expect(formatHistoryExact(3.456, 'percent')).toBe('3,46%')
+    expect(formatHistoryExact(null, 'money')).toBe('Sin datos')
+  })
+})
+
+describe('niceTicks', () => {
+  it('arma una escala redonda que cubre el rango', () => {
+    expect(niceTicks(0, 12300)).toEqual([0, 5000, 10000, 15000])
+    expect(niceTicks(0, 100)).toEqual([0, 50, 100])
+    expect(niceTicks(-20, 300)).toEqual([-200, 0, 200, 400])
+    expect(niceTicks(1.8, 3.2)).toEqual([1.5, 2, 2.5, 3, 3.5])
+  })
+
+  it('no se rompe con un rango vacío (todos los meses en cero)', () => {
+    expect(niceTicks(0, 0).length).toBeGreaterThan(1)
   })
 })
 
@@ -113,6 +137,22 @@ describe('SectionHistory', () => {
   it('avisa cuando el último mes es parcial', () => {
     renderWith({ history: { ...history, partialMonth: '2026-09' } })
     expect(screen.getByText('* Mes en curso: datos parciales.')).toBeTruthy()
+  })
+
+  it('al pasar el mouse por un mes muestra el valor exacto y la variación', () => {
+    const spend = {
+      ...history,
+      sections: { metaAds: { metrics: [
+        { key: 'spend', label: 'Inversión', format: 'money', chart: 'bar', invert: false, values: [10000, 12000, 15250.4] },
+      ] } },
+    }
+    renderWith({ history: spend }, 'metaAds')
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.mouseEnter(screen.getByLabelText('Septiembre 2026: $15.250'))
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('Septiembre 2026')
+    expect(tip.textContent).toContain('$15.250')
+    expect(tip.textContent).toContain('↑27,1% vs. agosto')
   })
 
   it('no renderiza nada si la sección no tiene historial', () => {
