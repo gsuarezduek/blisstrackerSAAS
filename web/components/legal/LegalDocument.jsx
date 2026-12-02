@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import LegalPage from './LegalPage'
+import { splitLinks } from '../../lib/linkifyText'
 
 /**
  * Documento legal editable desde SuperAdmin → Legal (GET /api/legal/:docKey).
@@ -20,7 +21,7 @@ export default function LegalDocument({ doc, fallbackTitle, docKey }) {
         <p className="text-gray-400">No se pudo cargar el documento.</p>
       ) : doc.content ? (
         <div className="text-gray-300 leading-relaxed whitespace-pre-wrap text-sm">
-          {doc.content}
+          <LinkifiedText text={doc.content} />
         </div>
       ) : (
         <p className="text-gray-500 italic">Este documento aún no tiene contenido.</p>
@@ -36,4 +37,19 @@ export default function LegalDocument({ doc, fallbackTitle, docKey }) {
       )}
     </LegalPage>
   )
+}
+
+/**
+ * El contenido sigue siendo texto plano (React escapa todo); solo las URLs http(s)
+ * pasan a ser links. Google y YouTube piden que la política "linkee" a sus políticas.
+ */
+export function LinkifiedText({ text }) {
+  return splitLinks(text).map((part, i) => part.type === 'link'
+    ? (
+      <a key={i} href={part.value} target="_blank" rel="noopener noreferrer"
+        className="text-orange-400 hover:text-orange-300 underline break-all">
+        {part.value}
+      </a>
+    )
+    : part.value)
 }

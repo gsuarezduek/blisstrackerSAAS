@@ -36,6 +36,7 @@ const DISCONNECT_GRACE_DAYS = 6    // < 7: el cron diario borra antes del día 7
 const EXPIRED_GRACE_DAYS    = 28   // < 30, con el mismo margen
 const REMINDER_AFTER_DAYS   = 14   // segundo aviso
 const LAST_REMINDER_DAYS    = 5    // tercer aviso: "quedan 5 días"
+const AUTH_CHECK_EVERY_HOURS = 20  // el cron es diario: < 24 para no saltear un día
 const MAX_API_CALLS_PER_RUN = 3000 // tope de cuota de la Data API por corrida (1 unidad c/u)
 
 function fmtDate(d) {
@@ -173,6 +174,10 @@ async function notifyAdmins(purge, step) {
 /**
  * 1. Integraciones de YouTube caídas sin borrado programado: se prueban contra
  *    Google; si siguen revocadas, se programa el borrado (28 días) y se avisa.
+ *    Antes, las activas sin chequeo en el último día se verifican: así una revocación
+ *    hecha desde Google se detecta en ≤ 1 día y el borrado (a 28 días) queda dentro
+ *    de los 30 días DESDE LA REVOCACIÓN que pide la política. Es solo un refresco de
+ *    token: no gasta cuota de la Data API.
  * 2. Proyectos con datos de YouTube y sin integración (desconectados antes de que
  *    existiera esto): borrado en 28 días, con aviso.
  * 3. Segundo y tercer aviso.
@@ -182,6 +187,13 @@ async function notifyAdmins(purge, step) {
 async function runYouTubeRetention() {
   const now = new Date()
   const stats = { scheduled: 0, cancelled: 0, purged: 0, reminders: 0 }
+
+  // 0. Chequeo diario de las activas (detecta revocaciones hechas desde Google)
+  const staleCheck = new Date(now.getTime() - AUTH_CHECK_EVERY_HOURS * 60 * 60 * 1000)
+  const toCheck = await prisma.projectIntegration.findMany({
+    where: { type: 'google_youtube', status: 'active', OR: [{ lastAuthCheckAt: null }, { lastAuthCheckAt: { lt: staleCheck } }] },
+  })
+  for (const intg of toCheck) await verifyAuthorization(intg) // si está revocada la deja `expired` → paso 1
 
   // 1. Caídas
   const expired = await prisma.projectIntegration.findMany({

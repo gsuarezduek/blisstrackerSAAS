@@ -21,6 +21,23 @@ const RED = BRAND.color
 const authUrl = projectId => () =>
   api.get('/marketing/integrations/google/auth-url', { params: { projectId, type: 'google_youtube' } }).then(r => r.data.url)
 
+// Lo exige la YouTube API Services Developer Policy III.A.1: al conectar, el usuario
+// acepta los Términos de Servicio de YouTube, y hay que linkearlos junto con la
+// Política de Privacidad de Google y la nuestra.
+const LEGAL_LINK = 'underline hover:text-gray-700 dark:hover:text-gray-200'
+export function YouTubeTermsNote() {
+  return (
+    <p className="mt-3 text-[11px] leading-snug text-gray-400">
+      Al conectar aceptás los{' '}
+      <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" className={LEGAL_LINK}>Términos de Servicio de YouTube</a>
+      {' '}y la{' '}
+      <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className={LEGAL_LINK}>Política de Privacidad de Google</a>.
+      {' '}Cómo usamos estos datos:{' '}
+      <a href="https://blisstracker.app/privacidad" target="_blank" rel="noopener noreferrer" className={LEGAL_LINK}>nuestra Política de Privacidad</a>.
+    </p>
+  )
+}
+
 function ConnectPrompt({ projectId, onConnected }) {
   return (
     <ConnectScreen brand={BRAND} title="Conectá el canal de YouTube"
@@ -28,7 +45,12 @@ function ConnectPrompt({ projectId, onConnected }) {
       methods={[{
         key: 'official', title: 'Conexión oficial (Google)',
         description: 'Autorizá con la cuenta de Google dueña del canal. Solo lectura.',
-        body: <OAuthMethod brand={BRAND} getAuthUrl={authUrl(projectId)} onConnected={onConnected} cta="Conectar con Google" />,
+        body: (
+          <>
+            <OAuthMethod brand={BRAND} getAuthUrl={authUrl(projectId)} onConnected={onConnected} cta="Conectar con Google" />
+            <YouTubeTermsNote />
+          </>
+        ),
       }]}
     />
   )

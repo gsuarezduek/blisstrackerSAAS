@@ -146,6 +146,18 @@ describe('runYouTubeRetention (cron diario)', () => {
     expect(sendYouTubeDataNoticeEmail).toHaveBeenCalledWith(['admin@x.com'], expect.objectContaining({ projectName: 'Acme' }), 1)
   })
 
+  it('verifica cada día las activas sin chequeo reciente (detecta revocaciones hechas desde Google)', async () => {
+    emptyCron()
+    prisma.projectIntegration.findMany.mockResolvedValueOnce([{ id: 9, projectId: 7, status: 'active' }]).mockResolvedValue([])
+    verifyAuthorization.mockResolvedValue('ok')
+    await svc.runYouTubeRetention()
+    expect(prisma.projectIntegration.findMany.mock.calls[0][0]).toEqual({ where: {
+      type: 'google_youtube', status: 'active',
+      OR: [{ lastAuthCheckAt: null }, { lastAuthCheckAt: { lt: new Date(NOW.getTime() - 20 * 3600e3) } }],
+    } })
+    expect(verifyAuthorization).toHaveBeenCalledWith({ id: 9, projectId: 7, status: 'active' })
+  })
+
   it('si Google no contesta (error de red) no programa nada: un corte no cuenta como caída', async () => {
     emptyCron()
     prisma.projectIntegration.findMany.mockResolvedValue([{ id: 9, projectId: 7, workspaceId: 1, status: 'expired' }])

@@ -125,6 +125,8 @@ frontend/
       textSearch.test.js                  # búsqueda sin tildes del lado del browser (normalizeText/matchesSearch/matchesAnyField)
       linkify.test.jsx
       webTabDates.test.js                 # getDateParams, formatDateLabel, currentMonthStr, prevMonthStr
+    lib/
+      googleDisconnect.test.js          # confirm de desconectar algo de Google: "última conexión" (se revoca en Google) vs. la lista de dónde sigue conectada, la fecha de borrado de YouTube, y solo la pregunta si la cuenta es desconocida
     components/
       teamTabDeactivate.test.jsx        # diálogo de desactivar: directo si no hay tareas ni nada en EOS, se abre con solo EOS y exige destino (o "sin responsable"), y elegir destino de tareas precarga el de EOS
       MetaAdAccountsManager.test.jsx    # sumar una segunda cuenta de Meta Ads (la conectada queda primera), bloqueo con monedas distintas y error del backend al guardar
@@ -143,6 +145,7 @@ frontend/
       gscSitePicker.test.jsx            # elegir la propiedad de Search Console: la de Dominio marcada, el id exacto que se guarda, la que ya está "en uso", la sin verificar y la cuenta sin propiedades
       channelSwitcherViews.test.jsx     # selector de canales: "Últimos" ordena por mi participación (lastReadAt) y manda al fondo los que nunca abrí, aplana los grupos (general deja de estar clavado arriba), ordena igual mientras se busca, la vista elegida sobrevive al remonte, "No leídos" vacío ofrece "Ver todos" y un localStorage que tira cae en "Todos"
       googleCalendarReconnectBanner.test.jsx # aviso de Google Calendar caído: nada si está bien o no hay conexión, texto según expired/missing_scope, "Reconectar" llama a onReconnected, muestra el error si vuelve sin permiso, cancelar no es error
+      youtubeTermsNote.test.jsx         # conexión de YouTube: linkea los YouTube ToS, la Google Privacy Policy y /privacidad en pestaña aparte (YouTube Developer Policy III.A.1)
     pages/
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por publicación / más nuevas / más antiguas), grupos del Backlog (el proyecto con la publicación más próxima primero) y publishUrgency (rojo/naranja)
     hooks/
@@ -158,4 +161,5 @@ web/
     appRoutes.test.js   # la allowlist de rutas que se redirigen a la app: que incluya las de auth y las públicas con token (un link de baja de mailing viaja en cada campaña), que NO matchee ninguna página pública ni por prefijo incompleto (`/administracion` no es `/admin`), y que una ruta inventada no redirija — tiene que dar 404
     sanitize.test.js    # el HTML de un artículo se inyecta con dangerouslySetInnerHTML, así que esto define qué puede aparecer en una página pública: conserva el formato de Tiptap (listas, tablas, citas), saca scripts/iframes/handlers inline, rechaza los esquemas javascript: y data:, baja un h1 del editor a h2 (un segundo H1 rompería el criterio de la página) y descarta cualquier estilo que no sea color o resaltado
     blog.test.js        # rutas del listado: la página 1 vive sólo en /blog (dos URLs con el mismo contenido es duplicado), las siguientes en /blog/pagina/N, y el tamaño de página no pasa el tope del backend
+    linkifyText.test.jsx # documentos legales: las URLs del texto plano pasan a ser <a> (Google y YouTube piden "link to"), sin la puntuación pegada, sin interpretar HTML (<script> sale escapado) y sin linkear javascript:/mailto:
 ```

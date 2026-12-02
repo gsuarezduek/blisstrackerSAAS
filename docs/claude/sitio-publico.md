@@ -71,7 +71,7 @@ lo lee en el server con ISR:
 |---|---|---|
 | `/` | `/api/landing/content`, `/api/landing/trusted-companies`, `/api/landing/testimonials` | `LandingContent` + logos/testimonios |
 | `/`, `/pricing` | `/api/public/pricing` | `PlatformSetting` |
-| `/condiciones`, `/privacidad` | `/api/legal/:docKey` | `LegalDocument` |
+| `/condiciones`, `/privacidad` | `/api/legal/:docKey` | `LegalDocument` (texto plano; las URLs se dibujan como links con `lib/linkifyText.js`, sin HTML — Google y YouTube piden que la política linkee a sus políticas) |
 | `/blog`, `/blog/:slug` | `/api/public/blog` | `BlogPost` |
 
 `lib/landingDefaults.js` guarda el copy de respaldo si la API no contesta durante el

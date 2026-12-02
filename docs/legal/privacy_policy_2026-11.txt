@@ -1,0 +1,96 @@
+1. Quiénes somos
+BlissTracker (https://blisstracker.app) es una plataforma SaaS de gestión de equipos, proyectos y marketing para agencias y empresas. El responsable del tratamiento de los datos personales es SIJMAN SA, CUIT 30-71545801-9, con domicilio en Alzaga 4393, Luján de Cuyo, Mendoza, República Argentina ("BlissTracker", "nosotros"). SIJMAN SA desarrolla y comercializa BlissTracker bajo la marca BlissMKT (https://blissmkt.ar).
+Contacto de privacidad: soporte@blisstracker.app.
+La autoridad de control en Argentina es la Agencia de Acceso a la Información Pública (AAIP), ante la cual el titular de los datos puede presentar reclamos (Ley 25.326 de Protección de los Datos Personales).
+
+2. Qué datos recopilamos
+2.1 Datos de cuenta: nombre y apellido, email, contraseña (guardada con hash, nunca en texto plano), avatar y preferencias. Si iniciás sesión con Google, recibimos tu nombre, email y foto de perfil.
+2.2 Datos del workspace: nombre, miembros, roles, proyectos, tareas, reuniones, tiempos y actividad.
+2.3 Datos de uso y técnicos: registros de inicio de sesión, acciones y errores; cookies necesarias para mantener la sesión.
+2.4 Datos de servicios de terceros que vos conectás (ver sección 3).
+2.5 Datos de facturación: los procesa Stripe; no guardamos los números de tarjeta.
+
+3. Datos de Google y otros servicios conectados
+Solo accedemos a servicios de terceros cuando un usuario los conecta expresamente con OAuth, y solo para las funciones descritas acá. Cada conexión se puede quitar en cualquier momento.
+Todas las funciones de BlissTracker que usan Google comparten un mismo permiso por cuenta de Google. Por eso, cuando desconectás una, revocamos el acceso en Google solo si esa cuenta no sigue conectada en otra función de BlissTracker. Si sigue conectada, te mostramos dónde, para que la desconectes también o revoques el acceso desde tu cuenta de Google.
+
+3.1 Google Calendar (permiso calendar.events.owned; conexión personal, desde el módulo Calendario)
+- Qué hacemos: (a) cuando agendás, editás o cancelás una reunión en BlissTracker, creamos, actualizamos o borramos ese evento en tu calendario principal de Google, con su título, fecha y hora, enlace de videollamada, notas y los invitados como asistentes (Google les envía la invitación); (b) leemos los eventos de tu calendario principal, desde 30 días atrás hasta 90 días adelante, para mostrártelos en el Calendario de BlissTracker y para tener en cuenta esos horarios al buscar huecos libres para reuniones.
+- Qué ven los demás: los miembros de tu workspace ven los eventos de tu Google Calendar en el calendario del equipo, con su título, ubicación y organizador. Podés cambiarlo para que se vean solo como "Ocupado", sin detalle, desde Calendario → Mis calendarios.
+- Qué no hacemos: no accedemos a otros calendarios de tu cuenta, ni a calendarios de otras personas. Solo modificamos o borramos eventos que creó BlissTracker.
+- Qué guardamos: tokens de acceso cifrados (AES-256-GCM), el email y el identificador de la cuenta de Google conectada, el identificador de los eventos que creó BlissTracker y una copia de tus eventos dentro de la ventana indicada (título, fecha y hora, ubicación, descripción, enlace de videollamada, organizador e invitados). La copia se reemplaza en cada sincronización, aproximadamente cada 15 minutos.
+- Al desconectar: borramos de inmediato los tokens y la copia de tus eventos, y revocamos el acceso en Google si esa cuenta no sigue conectada en otra función de BlissTracker. Las reuniones creadas en BlissTracker siguen existiendo, en BlissTracker y en Google.
+- Si la conexión deja de funcionar (por ejemplo, porque revocaste el acceso desde tu cuenta de Google): borramos de inmediato la copia de tus eventos y te avisamos para que la reconectes. Si no la reconectás en 30 días, borramos también la conexión y sus tokens.
+- Si alguien deja de ser miembro del workspace, desconectamos su Google Calendar de ese workspace de la misma manera.
+
+3.2 YouTube (permiso youtube.readonly; conexión por proyecto, desde Marketing → RRSS → YouTube)
+BlissTracker usa los YouTube API Services. Al conectar un canal de YouTube aceptás quedar obligado por los Términos de Servicio de YouTube (https://www.youtube.com/t/terms). Los datos que procesa Google se rigen además por la Política de Privacidad de Google (https://policies.google.com/privacy).
+- Qué hacemos: leemos las estadísticas del canal autorizado (suscriptores, vistas totales, cantidad de videos) y de sus videos (vistas, me gusta, comentarios, duración, fecha de publicación, título y miniatura) para mostrar el tablero de YouTube y el informe mensual que la agencia comparte con su cliente. También mostramos el nombre, la descripción y la imagen del canal, que leemos en el momento y no guardamos. Nunca subimos, editamos, comentamos ni borramos nada en YouTube.
+- Qué guardamos: tokens de acceso cifrados (AES-256-GCM); un resumen mensual con estadísticas del canal; un registro diario de la cantidad de suscriptores; y, de los 3 videos destacados de cada mes, su título, el enlace a su miniatura en YouTube y sus estadísticas. Esa información también queda en la sección YouTube de los informes mensuales generados y en el portal del cliente.
+- Cuánto tiempo: guardamos las estadísticas mientras el canal siga conectado y autorizado, para el historial de informes. Verificamos todos los días que la autorización siga vigente. Al menos cada 15 días actualizamos desde YouTube los títulos, las miniaturas y las estadísticas de los videos guardados, y quitamos los videos que ya no existen.
+- Al desconectar el canal desde BlissTracker: dejamos de leerlo en ese momento y borramos todos sus datos de YouTube dentro de los 7 días corridos, incluida la sección YouTube de los informes ya generados (el resto del informe se conserva). Si antes de esa fecha volvés a conectar el mismo canal con la misma cuenta de Google, el borrado se cancela. Revocamos el acceso en Google si esa cuenta no sigue conectada en otra función de BlissTracker.
+- Si revocás el acceso desde tu cuenta de Google, o la autorización deja de funcionar: lo detectamos dentro del día, avisamos a los administradores del workspace para que puedan reconectar el canal y borramos todos sus datos de YouTube dentro de los 30 días corridos.
+
+3.3 Google Analytics 4, Google Search Console y Google Ads (permisos analytics.readonly, webmasters.readonly y adwords; conexión por proyecto, módulo Marketing)
+- Leemos métricas del sitio, de búsqueda y de campañas para los tableros, los análisis y los informes mensuales del proyecto. Guardamos resúmenes mensuales para el historial de informes. No modificamos campañas, presupuestos ni configuraciones.
+
+3.4 Google Business Profile (permiso business.manage), cuando esté disponible: solo lectura de métricas y reseñas de la ficha autorizada, para el módulo de SEO local.
+
+3.5 Meta (Instagram, Facebook, Meta Ads), TikTok y LinkedIn: estadísticas de las cuentas y páginas que el usuario conecta, con los mismos fines de reporte.
+
+3.6 Uso limitado de los datos de Google (Limited Use)
+El uso y la transferencia a cualquier otra aplicación de la información recibida de las APIs de Google por parte de BlissTracker se ajustan a la Política de Datos de Usuario de los Servicios de API de Google (Google API Services User Data Policy), incluidos los requisitos de Uso Limitado:
+https://developers.google.com/terms/api-services-user-data-policy#additional_requirements_for_specific_api_scopes
+En particular:
+- usamos los datos de Google solo para brindar y mejorar las funciones visibles para el usuario que describimos arriba;
+- no los vendemos ni los usamos para publicidad de ningún tipo;
+- no los transferimos a terceros, salvo a los proveedores que necesitamos para prestar esas funciones (infraestructura y, para los análisis con inteligencia artificial, los proveedores de la sección 5), cuando lo exige la ley o con tu consentimiento expreso;
+- nadie del equipo de BlissTracker lee tus datos de Google, salvo que nos des permiso expreso para un caso puntual (por ejemplo, para resolver un problema que nos reportes), que sea necesario por seguridad o para cumplir la ley, o que estén agregados y anonimizados;
+- no usamos los datos de Google (incluidos los de Calendar y YouTube) para entrenar ni desarrollar modelos de inteligencia artificial, ni generales ni propios.
+
+English summary (Google user data)
+BlissTracker's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements (https://developers.google.com/terms/api-services-user-data-policy).
+Google Calendar (calendar.events.owned): we use it only to add the meetings you schedule in BlissTracker to your primary Google Calendar and to show your existing events and busy times inside BlissTracker. When you disconnect, we delete your tokens and the copy of your events immediately.
+YouTube (youtube.readonly, YouTube API Services): we use it only to show channel and video statistics in your dashboard and monthly reports. We check every day that the authorization is still valid and refresh stored video titles and thumbnails at least every 15 days. If you disconnect a channel in BlissTracker, we delete its YouTube data within 7 days; if you revoke access from your Google account, we delete it within 30 days.
+Aggregated statistics (for example subscriber or view counts, never Calendar events) may be sent to our AI provider only to write the analysis of the report you requested. We do not sell Google user data, use it for advertising, or use it to train AI models.
+You can disconnect at any time from BlissTracker or revoke access at https://security.google.com/settings/security/permissions. Google Privacy Policy: https://policies.google.com/privacy. YouTube Terms of Service: https://www.youtube.com/t/terms. Privacy contact: soporte@blisstracker.app.
+
+4. Para qué usamos los datos
+Para prestar y operar el servicio; gestionar cuentas, workspaces y suscripciones; generar los informes y tableros que pedís; enviar emails transaccionales y avisos del servicio; cuidar la seguridad y prevenir fraudes; y mejorar el producto con métricas de uso agregadas.
+
+5. Inteligencia artificial
+Algunas funciones (el coach diario, los resúmenes, los análisis y los informes de marketing) envían a Anthropic, a través de su API, los datos necesarios para generar el resultado que pediste. Para el análisis del informe mensual y las recomendaciones de redes sociales, eso incluye estadísticas agregadas de las integraciones conectadas: por ejemplo, sesiones y búsquedas de Google Analytics y Search Console, o suscriptores, vistas y engagement de YouTube. No incluye títulos de videos ni datos personales de tu audiencia. Los eventos de Google Calendar nunca se envían a proveedores de IA.
+Si pedís transcribir el audio de una reunión, ese audio se envía a OpenAI, a través de su API, solo para la transcripción.
+Según sus condiciones de API, esos proveedores no usan los datos para entrenar sus modelos, y nosotros tampoco entrenamos modelos con tus datos.
+Si conectás a tu workspace un agente de IA externo por MCP, ese agente puede leer los datos que su credencial permita (por ejemplo, las métricas de marketing de tus proyectos), por decisión tuya y bajo las condiciones de ese proveedor.
+
+6. Con quién compartimos datos
+No vendemos datos personales. Los compartimos solo con proveedores que nos ayudan a prestar el servicio (hosting y base de datos, almacenamiento de archivos, envío de emails, pagos con Stripe y los proveedores de IA de la sección 5), con las plataformas que vos conectás (para leer tus datos ahí) y cuando lo exige la ley. Los informes de marketing solo los ve alguien de afuera del workspace si la agencia comparte su enlace.
+
+7. Seguridad
+Ciframos los tokens de terceros con AES-256-GCM, guardamos las contraseñas con hash, usamos conexiones HTTPS y controlamos el acceso por workspace y por rol. Ningún sistema es 100 % seguro, pero si hay un incidente que comprometa tus datos, avisamos a los afectados.
+
+8. Conservación y eliminación
+- Mientras la cuenta o el workspace estén activos, conservamos los datos necesarios para el servicio.
+- Datos de Google Calendar y YouTube: según las secciones 3.1 y 3.2.
+- Si eliminás el workspace (Preferencias → Globales), se borra después de un período de gracia de 48 horas, junto con todas las conexiones, los tokens y los datos importados de terceros. Antes del borrado revocamos en Google el acceso de las cuentas que no sigan conectadas en otro lado.
+- Podés pedir la eliminación de tus datos siguiendo los pasos de https://blisstracker.app/eliminar-datos o escribiendo a soporte@blisstracker.app.
+
+9. Tus derechos
+Podés acceder a tus datos, rectificarlos, actualizarlos y pedir que los suprimamos. También podés pedirnos una copia de los datos de tu workspace. El derecho de acceso es gratuito si lo ejercés a intervalos de seis meses o más, salvo que acredites un interés legítimo (art. 14, inc. 3, Ley 25.326). Escribinos a soporte@blisstracker.app; respondemos dentro de los plazos legales (10 días corridos para el acceso y 5 días hábiles para la rectificación o la supresión).
+Para revocar el acceso de Google: además de desconectar desde BlissTracker, podés hacerlo en cualquier momento desde https://security.google.com/settings/security/permissions.
+
+10. Cookies
+Usamos cookies y almacenamiento local necesarios para mantener la sesión. El sitio público (https://blisstracker.app) usa Google Analytics para medir las visitas.
+
+11. Transferencias internacionales
+Nuestros proveedores pueden almacenar y procesar datos fuera de Argentina (por ejemplo, en Estados Unidos), con medidas de protección adecuadas.
+
+12. Menores
+BlissTracker es una herramienta profesional y no está dirigida a menores de 18 años.
+
+13. Cambios
+Si cambiamos esta política de forma relevante (por ejemplo, para usar datos de una manera nueva), te avisamos por email o dentro de la app antes de que el cambio entre en vigencia y, cuando corresponda, te pedimos que la aceptes de nuevo.
+
+14. Contacto
+SIJMAN SA – soporte@blisstracker.app – https://blisstracker.app
