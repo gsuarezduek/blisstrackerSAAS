@@ -146,3 +146,46 @@ it('un error temporal en el último intento deja el envío fallido', async () =>
   await processProject(7, NOW)
   expect(prisma.mailingSend.update.mock.calls[0][0].data).toMatchObject({ status: 'failed', attempts: 3 })
 })
+
+it('el tope diario del plan del proveedor (guardado al verificar) recorta lo que sale', async () => {
+  prisma.mailingConfig.findUnique.mockResolvedValue(config({
+    dailyLimit: 500,
+    credentials: encrypt(JSON.stringify({ apiKey: 're_test_123456789', accountQuota: { plan: 'free', daily: 100, monthly: 3000 } })),
+  }))
+  prisma.mailingDailyUsage.findUnique.mockResolvedValue({ count: 98 })
+  prisma.mailingSend.findMany.mockResolvedValueOnce([{ id: 1 }, { id: 2 }]).mockResolvedValueOnce(sends(2))
+  provider.sendBatch.mockResolvedValue([{ ok: true, messageId: 'a' }, { ok: true, messageId: 'b' }])
+  await processProject(7, NOW)
+  expect(prisma.mailingSend.findMany.mock.calls[0][0].take).toBe(2)
+})
+
+it('cuota agotada: vuelve a la cola para la renovación sin gastar intento, y frena el resto de la cola', async () => {
+  prisma.mailingConfig.findUnique.mockResolvedValue(config())
+  prisma.mailingDailyUsage.findUnique.mockResolvedValue(null)
+  prisma.mailingSend.findMany.mockResolvedValueOnce([{ id: 1 }, { id: 2 }]).mockResolvedValueOnce(sends(2))
+  provider.sendBatch.mockResolvedValue([
+    { ok: false, retryable: true, quota: 'daily', error: 'daily_quota_exceeded' },
+    { ok: false, retryable: true, quota: 'daily', error: 'daily_quota_exceeded' },
+  ])
+  const r = await processProject(7, NOW)
+  expect(r).toEqual({ sent: 0, quota: 'daily' })
+  const resetAt = new Date('2026-11-19T00:05:00Z')
+  for (const [arg] of prisma.mailingSend.update.mock.calls) {
+    expect(arg.data).toMatchObject({ status: 'queued', nextAttemptAt: resetAt })
+    expect(arg.data.attempts).toBeUndefined()
+  }
+  expect(prisma.mailingSend.updateMany).toHaveBeenLastCalledWith({
+    where: { projectId: 7, status: 'queued', id: { notIn: [1, 2] }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lt: resetAt } }] },
+    data: { nextAttemptAt: resetAt },
+  })
+  expect(prisma.mailingCampaign.update).not.toHaveBeenCalled()
+})
+
+it('cuota mensual agotada: espera al 1° del mes siguiente (UTC)', async () => {
+  prisma.mailingConfig.findUnique.mockResolvedValue(config())
+  prisma.mailingDailyUsage.findUnique.mockResolvedValue(null)
+  prisma.mailingSend.findMany.mockResolvedValueOnce([{ id: 1 }]).mockResolvedValueOnce(sends(1))
+  provider.sendBatch.mockResolvedValue([{ ok: false, retryable: true, quota: 'monthly', error: 'monthly_quota_exceeded' }])
+  await processProject(7, NOW)
+  expect(prisma.mailingSend.update.mock.calls[0][0].data.nextAttemptAt).toEqual(new Date('2026-12-01T00:05:00Z'))
+})

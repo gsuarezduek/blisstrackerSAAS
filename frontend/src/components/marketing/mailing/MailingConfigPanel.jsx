@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, AlertTriangle, Copy } from 'lucide-react'
 import api from '../../../api/client'
 import { Icon } from '../../ui/Icon'
-import { Card, Field, inputCls, btnPrimary, btnSecondary, ErrorNote, WarnNote, apiError, fmtDateTime } from './ui'
+import { Card, Field, inputCls, btnPrimary, btnSecondary, ErrorNote, WarnNote, apiError, fmtDateTime, fmtInt } from './ui'
 
 const PROVIDERS = [
   { key: 'resend', label: 'Resend', help: 'Recomendado. Recibimos entregas, rebotes y quejas de spam automáticamente.' },
@@ -224,6 +224,10 @@ export default function MailingConfigPanel({ projectId }) {
           </p>
         </Card>
 
+        {config.provider === 'resend' && config.configured && (
+          <ResendPlanCard base={base} refreshKey={config.lastVerifiedAt} />
+        )}
+
         {config.provider === 'ses' && config.configured && (
           <Card className="p-5 space-y-3">
             <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">Rebotes y quejas (SNS)</p>
@@ -270,6 +274,68 @@ export default function MailingConfigPanel({ projectId }) {
           </Card>
         )}
       </div>
+    </div>
+  )
+}
+
+// Plan y consumo EN VIVO de la cuenta de Resend del cliente (GET /usage de Resend).
+// La API no dice el nombre del plan: el tope diario solo existe en el gratuito.
+function ResendPlanCard({ base, refreshKey }) {
+  const [state, setState] = useState({ loading: true })
+  useEffect(() => {
+    let alive = true
+    setState({ loading: true })
+    api.get(`${base}/config/usage`)
+      .then(r => alive && setState({ loading: false, ...r.data }))
+      .catch(err => alive && setState({ loading: false, ok: false, error: apiError(err, 'No se pudo consultar') }))
+    return () => { alive = false }
+  }, [base, refreshKey])
+
+  if (state.loading) return <Card className="p-5 text-xs text-gray-400">Consultando el plan de Resend…</Card>
+  if (state.supported === false) return null
+  if (!state.ok) {
+    return (
+      <Card className="p-5 space-y-2">
+        <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">Plan de Resend</p>
+        <p className="text-xs text-gray-600 dark:text-gray-400 leading-snug">
+          {state.restricted
+            ? 'La API key es de solo envío: Resend no deja leer el plan ni el consumo con ella. Con una key de acceso completo lo mostramos acá y el envío respeta los topes del plan.'
+            : `No pudimos leer el plan: ${state.error}`}
+        </p>
+      </Card>
+    )
+  }
+  const { plan, daily, monthly } = state.usage
+  return (
+    <Card className="p-5 space-y-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">Plan de Resend</p>
+        <span className="text-xs font-medium text-gray-600 dark:text-gray-300">{plan === 'free' ? 'Gratuito' : 'Pago'}</span>
+      </div>
+      {monthly.limit != null && <QuotaBar label="Este mes" used={monthly.used} limit={monthly.limit} resetsAt={monthly.resetsAt} />}
+      {daily.limit != null && <QuotaBar label="Hoy" used={daily.used} limit={daily.limit} resetsAt={daily.resetsAt} />}
+      <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-snug">
+        {plan === 'free'
+          ? `El plan gratuito permite ${fmtInt(daily.limit)} mails por día: el envío usa ese tope aunque el configurado sea mayor. Cuenta todo lo que manda la cuenta, no solo las campañas.`
+          : 'Sin tope diario. Cuenta todo lo que manda la cuenta, no solo las campañas.'}
+      </p>
+    </Card>
+  )
+}
+
+function QuotaBar({ label, used, limit, resetsAt }) {
+  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0
+  const color = pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-primary-500'
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between text-xs text-gray-600 dark:text-gray-400">
+        <span>{label}</span>
+        <span>{fmtInt(used)} de {fmtInt(limit)}</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
+        <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
+      </div>
+      {resetsAt && <p className="text-[11px] text-gray-500">Se renueva el {new Date(resetsAt).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</p>}
     </div>
   )
 }

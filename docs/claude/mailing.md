@@ -38,7 +38,8 @@ Email marketing **por proyecto**: cada cliente tiene su remitente, sus bases de 
   - `verify` hace tres cosas:
     1. lista los dominios y exige el del remitente `verified`;
     2. avisa si el dominio tiene el tracking propio de Resend (los links se reescribirían dos veces);
-    3. **crea solo el webhook** de entregas/rebotes/quejas en la cuenta del cliente y guarda su `signing_secret` cifrado.
+    3. **crea solo el webhook** de entregas/rebotes/quejas en la cuenta del cliente y guarda su `signing_secret` cifrado;
+    4. **lee el plan de la cuenta** (ver "Plan de la cuenta de Resend" abajo).
   - Con una key de solo envío (`restricted`) no puede crear el webhook: la UI ofrece crearlo a mano y pegar el `whsec_…` (`PUT .../config/webhook-secret`).
 - **Amazon SES** (`@aws-sdk/client-sesv2`, `SendEmail` con contenido `Simple` + `Headers` para el one-click):
   - `verify` llama a `GetAccount`: el envío no puede estar pausado, y avisa si la cuenta está en **sandbox**.
@@ -91,10 +92,19 @@ Los contactos `subscribed` que están en **alguna** base incluida y en **ninguna
       - los reclama (`queued → sending`) y **re-chequea el estado del contacto** (si se dio de baja mientras esperaba, `cancelled`);
       - manda y registra todo en una transacción, incluido el `+N` del uso diario.
 
-   El tope efectivo es `min(MailingConfig.dailyLimit, setting mailingMaxDailyPerProject)`. El setting de plataforma (SuperAdmin → Configuración, default 10.000, 0 = sin techo) es un techo global que protege al proceso web: el envío corre en el mismo proceso que la API (ver la deuda de escalabilidad de los crons en `CLAUDE.md`).
+   El tope efectivo es `min(MailingConfig.dailyLimit, setting mailingMaxDailyPerProject, tope diario del plan del proveedor)` (el último solo existe en el plan gratuito de Resend, ver abajo). El setting de plataforma (SuperAdmin → Configuración, default 10.000, 0 = sin techo) es un techo global que protege al proceso web: el envío corre en el mismo proceso que la API (ver la deuda de escalabilidad de los crons en `CLAUDE.md`).
 3. Lo que no entra hoy sale mañana. `schedule.js` `estimateFinish` estima el día en que termina. Cuenta lo que ya hay en cola de otras campañas del proyecto, que sale antes. La estimación se muestra al lanzar y en el progreso.
 4. **Pausar / reanudar / cancelar** cambian el estado de la campaña: el dispatcher solo toma campañas en `sending`, y cancelar marca los `queued` como `cancelled`. Una campaña lanzada no se edita: se duplica.
 5. **Prueba** (`POST .../test`): hasta 5 direcciones, con datos de ejemplo y sin tracking. No consume el tope ni cuenta en métricas.
+
+## Plan de la cuenta de Resend
+
+Resend no devuelve el nombre del plan, pero `GET https://api.resend.com/usage` (desde oct-2026; el SDK 6.x no lo trae, va por `fetch` en `providers/resend.js` `usage`) da consumo y límites, y el plan se **deduce**: `emails.daily.limit` es 100 en el gratuito y `null` en cualquier pago; `emails.monthly.limit` escala con el plan (3.000 Free, 50.000 Pro…). Ambos cuentan **todo** lo que manda (y recibe) la cuenta, no solo las campañas. Requiere key de acceso completo: con una de solo envío responde 401/403 y la UI lo explica.
+
+- **Al verificar**, los límites (`accountQuota: { plan, daily, monthly, checkedAt }`) se guardan **dentro de las credenciales cifradas**, igual que la `maxSendRate` de SES — sin columna ni migración. Si no se pudo leer, se borran los viejos (pudo cambiar de plan). `publicConfig` expone `accountQuota` (no es secreto). Aviso si `dailyLimit` supera el tope diario del plan, o si el cupo del mes ya está agotado.
+- **El tope diario del plan recorta el tope efectivo** (`schedule.js` `effectiveDailyLimit` `providerDailyQuota`) en el dispatcher y en la estimación. Sin esto, en el plan gratuito el calentamiento (50, 75, 113…) chocaba contra los 100/día al tercer día.
+- **Cuota agotada igual** (la cuenta pudo gastarla con otros envíos del cliente): Resend responde 429 `daily_quota_exceeded`/`monthly_quota_exceeded`, `classify` lo marca con `quota`, y el dispatcher devuelve esos envíos a la cola **sin gastar intento** con `nextAttemptAt` en la renovación (00:05 UTC del día siguiente, o del 1° del mes siguiente) y corre el resto de la cola del proyecto a esa misma hora, para no pegarle a la API en cada tick.
+- **Consumo en vivo:** `GET .../config/usage` (tarjeta "Plan de Resend" en Configuración, barras del mes y del día). La estimación de lanzamiento (`capacityInfo`) trae `providerMonthly` (cacheado 1 min por proyecto) y el modal avisa si la audiencia + la cola superan lo que queda del mes: en el gratuito queda en cola hasta la renovación; en uno pago sale solo si la cuenta tiene el pago por uso activado.
 
 ## Contenido — bloques, no HTML
 

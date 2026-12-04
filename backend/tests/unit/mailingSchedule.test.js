@@ -75,6 +75,17 @@ describe('calentamiento del dominio', () => {
     expect(effectiveDailyLimit({ dailyLimit: 1000, hardCap: 300, warmupEnabled: false, tz: TZ, now })).toEqual({ limit: 300, warmup: null })
   })
 
+  it('el tope diario del plan del proveedor también recorta (plan gratuito de Resend: 100)', () => {
+    const now = at('2026-11-18T15:00:00Z')
+    expect(effectiveDailyLimit({ dailyLimit: 500, providerDailyQuota: 100, warmupEnabled: false, tz: TZ, now }).limit).toBe(100)
+    expect(effectiveDailyLimit({ dailyLimit: 50, providerDailyQuota: 100, warmupEnabled: false, tz: TZ, now }).limit).toBe(50)
+    expect(effectiveDailyLimit({ dailyLimit: 500, providerDailyQuota: null, warmupEnabled: false, tz: TZ, now }).limit).toBe(500)
+    // Con calentamiento, el día 5 la curva da 253 pero el plan corta en 100, y la curva ya "terminó".
+    const startedAt = at('2026-11-14T15:00:00Z')
+    expect(effectiveDailyLimit({ dailyLimit: 500, providerDailyQuota: 100, warmupEnabled: true, warmupStartedAt: startedAt, tz: TZ, now }))
+      .toEqual({ limit: 100, warmup: { day: 5, limit: 253, done: true } })
+  })
+
   it('la estimación recorre el tope de cada día', () => {
     // 50 + 75 + 113 + 169 + 253 + 380 = 1040 → 6 días
     const r = estimateFinish({ count: 1000, limitForDay: warmupLimit, tz: TZ, start: '09:00', end: '20:00', now: at('2026-11-18T15:00:00Z') })

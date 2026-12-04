@@ -101,12 +101,15 @@ function daysBetweenYmd(a, b) {
 
 /**
  * Tope de HOY para un proyecto: el configurado, recortado por el techo de
- * plataforma (`hardCap`, 0 = sin techo) y, con calentamiento, por la curva del día.
+ * plataforma (`hardCap`, 0 = sin techo), por el tope diario del plan del
+ * proveedor (`providerDailyQuota`, ej. 100 en el plan gratuito de Resend; null =
+ * sin tope) y, con calentamiento, por la curva del día.
  * @returns {{ limit, warmup: null | { day, limit, done } }}
  */
-function effectiveDailyLimit({ dailyLimit, hardCap = 0, warmupEnabled, warmupStartedAt, tz, now = new Date() }) {
+function effectiveDailyLimit({ dailyLimit, hardCap = 0, providerDailyQuota = null, warmupEnabled, warmupStartedAt, tz, now = new Date() }) {
   let limit = Math.max(0, dailyLimit || 0)
   if (hardCap > 0) limit = Math.min(limit, hardCap)
+  if (providerDailyQuota > 0) limit = Math.min(limit, providerDailyQuota)
   if (!warmupEnabled || !warmupStartedAt) return { limit, warmup: null }
   const day = Math.max(0, daysBetweenYmd(dateStringInTz(new Date(warmupStartedAt), tz), dateStringInTz(now, tz)))
   const w = warmupLimit(day)

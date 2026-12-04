@@ -51,6 +51,8 @@ function publicConfig(config) {
     // Resend: el secreto de firma. SES: el tópico SNS confirmado (no hay secreto, firma AWS).
     webhookConfigured: config.provider === 'ses' ? !!config.webhookId : !!webhookSecret,
     webhookUrl: config.provider === 'smtp' ? null : webhookUrlFor(config),
+    // Límites del plan del proveedor guardados en la última verificación (Resend).
+    accountQuota: creds?.accountQuota || null,
   }
 }
 

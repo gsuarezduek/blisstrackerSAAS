@@ -579,7 +579,8 @@ POST   /api/marketing/projects/:id/backlinks/profile/readings     # body: { repo
 # Marketing — Mailing (flag 'mailing' además de los gates de Marketing). Escritura: canWrite. Ver docs/claude/mailing.md
 GET    /api/marketing/projects/:id/mailing/config                   # forma pública: sin credentials ni webhookSecret (configured + credentialsHint + webhookUrl)
 PUT    /api/marketing/projects/:id/mailing/config                   # { provider, credentials?, fromName, fromEmail, replyTo, postalAddress, brandColor, dailyLimit, sendWindowStart, sendWindowEnd } — clave ausente = no se toca; credentials ausente = conservar; cambiar proveedor/credencial/remitente → unverified
-POST   /api/marketing/projects/:id/mailing/config/verify            # verifica con el proveedor (Resend: dominio verificado + crea el webhook) → { config, warnings, info }; 400 deja status=invalid con lastError
+POST   /api/marketing/projects/:id/mailing/config/verify            # verifica con el proveedor (Resend: dominio verificado + crea el webhook + guarda los límites del plan) → { config, warnings, info }; 400 deja status=invalid con lastError
+GET    /api/marketing/projects/:id/mailing/config/usage             # plan y consumo EN VIVO de la cuenta del proveedor (solo Resend: { supported, ok, usage: { plan: free|paid, daily, monthly } } | { ok:false, restricted }); otros → { supported: false }
 PUT    /api/marketing/projects/:id/mailing/config/webhook-secret    # { secret: 'whsec_…' } — webhook de Resend creado a mano (key de solo envío)
 GET    /api/marketing/projects/:id/mailing/lists                    # { lists: [{…, total, subscribed}], contactCounts por estado }
 POST   /api/marketing/projects/:id/mailing/lists                    # { name, description? } — nombre único por proyecto (409)

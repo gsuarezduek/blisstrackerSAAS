@@ -138,7 +138,16 @@ function LaunchModal({ base, campaign, audience, onClose, onLaunched }) {
             Tope de {fmtInt(cap.dailyLimit)} mails por día{cap.warmup && !cap.warmup.done ? ` hoy (calentamiento, día ${cap.warmup.day}: crece cada día)` : ''} entre {cap.sendWindowStart} y {cap.sendWindowEnd}
             {cap.queuedAhead > 0 && <> · hay {fmtInt(cap.queuedAhead)} mails de otras campañas en cola antes</>}.{' '}
             {cap.days <= 1 ? 'Debería salir completa hoy.' : <>Si sale ahora, termina el <b>{fmtDay(cap.finishDate)}</b> ({cap.days} días de envío).</>}
+            {cap.providerDailyQuota && <> El tope lo pone el plan gratuito de Resend ({fmtInt(cap.providerDailyQuota)} por día).</>}
           </p>
+        )}
+        {cap?.providerMonthly && audience.count + (cap.queuedAhead || 0) > cap.providerMonthly.remaining && (
+          <WarnNote>
+            A la cuenta de Resend le quedan {fmtInt(cap.providerMonthly.remaining)} mails este mes (de {fmtInt(cap.providerMonthly.limit)}).{' '}
+            {cap.providerMonthly.plan === 'free'
+              ? 'En el plan gratuito, lo que no entre queda en cola hasta que se renueve el cupo.'
+              : 'Lo que pase de ahí sale solo si la cuenta tiene el pago por uso activado (con cargo extra); si no, queda en cola hasta que se renueve el cupo.'}
+          </WarnNote>
         )}
         <div className="flex gap-2">
           {[['now', 'Enviar ahora'], ['later', 'Programar']].map(([k, l]) => (

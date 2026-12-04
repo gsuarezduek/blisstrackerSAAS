@@ -13,10 +13,15 @@ function client(creds) {
 }
 
 // Errores de toda la request (no de un mail puntual). Auth/permisos invalidan la
-// configuración entera; rate limit y 5xx se reintentan más tarde.
+// configuración entera; rate limit y 5xx se reintentan más tarde. Cuota agotada
+// (429 daily_quota_exceeded / monthly_quota_exceeded) se marca aparte: no es un
+// fallo del destinatario, así que el dispatcher la reprograma para cuando se
+// renueva la cuota sin gastar intentos.
 function classify(error) {
   const status = Number(error?.statusCode) || 0
   const name = String(error?.name || '')
+  if (/daily_quota_exceeded/i.test(name)) return { retryable: true, fatal: false, quota: 'daily' }
+  if (/monthly_quota_exceeded/i.test(name)) return { retryable: true, fatal: false, quota: 'monthly' }
   if (status === 401 || status === 403 || /api_key|restricted|unauthorized|forbidden/i.test(name)) {
     return { retryable: false, fatal: true }
   }
@@ -72,6 +77,59 @@ async function sendBatch(creds, messages) {
   return results
 }
 
+// ─── Plan y consumo de la cuenta (GET /usage) ───────────────────────────────
+// La API no devuelve el nombre del plan: se deduce de los límites. El tope diario
+// solo existe en el plan gratuito (100/día); en cualquier plan pago es `null`. El
+// mensual siempre viene y escala con el plan (3.000 en Free, 50.000 en Pro…).
+// Requiere una key con acceso completo; con una de solo envío devuelve 401/403.
+// El SDK (6.x) todavía no trae `usage`, así que va por fetch.
+const USAGE_URL = 'https://api.resend.com/usage'
+const USAGE_TIMEOUT_MS = 8000
+
+function numOrNull(v) {
+  return Number.isFinite(Number(v)) && v !== null ? Number(v) : null
+}
+
+/** Normaliza la respuesta de GET /usage a lo que usa Mailing. */
+function parseUsage(raw) {
+  const daily = raw?.emails?.daily || {}
+  const monthly = raw?.emails?.monthly || {}
+  const dailyLimit = numOrNull(daily.limit)
+  const monthlyLimit = numOrNull(monthly.limit)
+  return {
+    plan: dailyLimit != null ? 'free' : 'paid',
+    daily: { limit: dailyLimit, used: numOrNull(daily.used) ?? 0, resetsAt: daily.resets_at || null },
+    monthly: { limit: monthlyLimit, used: numOrNull(monthly.used) ?? 0, resetsAt: monthly.resets_at || null },
+  }
+}
+
+/**
+ * Consumo y límites de la cuenta del cliente.
+ * @returns {Promise<{ ok: true, usage } | { ok: false, restricted?: boolean, error }>}
+ */
+async function usage(creds) {
+  if (!creds?.apiKey) return { ok: false, error: 'Falta la API key de Resend' }
+  try {
+    const res = await fetch(USAGE_URL, {
+      headers: { Authorization: `Bearer ${creds.apiKey}` },
+      signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
+    })
+    const body = await res.json().catch(() => null)
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, restricted: /restricted/i.test(body?.name || body?.message || '') || res.status === 403, error: body?.message || 'Sin permiso para leer el consumo' }
+    }
+    if (!res.ok || !body) return { ok: false, error: body?.message || `Resend respondió ${res.status}` }
+    return { ok: true, usage: parseUsage(body) }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+}
+
+/** Lo que se guarda junto a la credencial: los límites del plan (no el consumo). */
+function accountQuotaFrom(u) {
+  return { plan: u.plan, daily: u.daily.limit, monthly: u.monthly.limit, checkedAt: new Date().toISOString() }
+}
+
 /**
  * Valida la key y el dominio del remitente. Si la key tiene permisos completos,
  * además crea (una sola vez) el webhook de entregas/rebotes/quejas en la cuenta
@@ -100,6 +158,20 @@ async function verify(creds, { fromEmail, webhookUrl, webhookId }) {
     warnings.push('El dominio tiene activado el tracking propio de Resend. Desactivalo (Domains → Configuration): BlissTracker ya mide aperturas y clics, y con los dos activos los links se reescriben dos veces.')
   }
 
+  // Plan de la cuenta: con el tope diario del plan gratuito (100) el envío se
+  // traba al tercer o cuarto día de calentamiento si no lo sabemos de antemano.
+  const u = await usage(creds)
+  if (u.ok) {
+    info.usage = u.usage
+    info.accountQuota = accountQuotaFrom(u.usage)
+    const m = u.usage.monthly
+    if (m.limit && m.used >= m.limit) {
+      warnings.push(`La cuenta de Resend ya usó todo su cupo del mes (${m.used} de ${m.limit}). Hasta que se renueve${m.resetsAt ? ` (${m.resetsAt.slice(0, 10)})` : ''} no sale ningún mail, salvo que tenga el pago por uso activado.`)
+    }
+  } else {
+    warnings.push(`No pudimos leer el plan de la cuenta de Resend (${u.error}): el envío no va a respetar sus topes de antemano.`)
+  }
+
   let webhook = null
   if (!webhookId && webhookUrl) {
     if (!/^https:\/\//.test(webhookUrl)) {
@@ -116,4 +188,4 @@ async function verify(creds, { fromEmail, webhookUrl, webhookId }) {
   return { warnings, info, webhook }
 }
 
-module.exports = { sendBatch, verify, classify, PER_TICK: 200, supportsWebhooks: true }
+module.exports = { sendBatch, verify, classify, usage, parseUsage, accountQuotaFrom, PER_TICK: 200, supportsWebhooks: true }

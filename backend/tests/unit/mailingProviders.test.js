@@ -20,6 +20,59 @@ describe('resend.classify', () => {
   })
 })
 
+describe('resend: cuota del plan', () => {
+  it('la cuota agotada se reintenta y dice cuál fue (no es fatal ni culpa del destinatario)', () => {
+    expect(resend.classify({ statusCode: 429, name: 'daily_quota_exceeded' })).toEqual({ retryable: true, fatal: false, quota: 'daily' })
+    expect(resend.classify({ statusCode: 429, name: 'monthly_quota_exceeded' })).toEqual({ retryable: true, fatal: false, quota: 'monthly' })
+  })
+
+  it('parseUsage deduce el plan: tope diario solo en el gratuito', () => {
+    const free = resend.parseUsage({
+      emails: {
+        daily: { used: 10, limit: 100, resets_at: '2026-12-05T00:00:00.000Z' },
+        monthly: { used: 1240, limit: 3000, resets_at: '2027-01-01T00:00:00.000Z' },
+      },
+    })
+    expect(free).toEqual({
+      plan: 'free',
+      daily: { limit: 100, used: 10, resetsAt: '2026-12-05T00:00:00.000Z' },
+      monthly: { limit: 3000, used: 1240, resetsAt: '2027-01-01T00:00:00.000Z' },
+    })
+    const pro = resend.parseUsage({ emails: { daily: { used: 900, limit: null }, monthly: { used: 20000, limit: 50000 } } })
+    expect(pro).toMatchObject({ plan: 'paid', daily: { limit: null, used: 900 }, monthly: { limit: 50000, used: 20000 } })
+  })
+
+  describe('usage()', () => {
+    const realFetch = global.fetch
+    afterEach(() => { global.fetch = realFetch })
+
+    it('lee GET /usage con la key del cliente', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true, status: 200,
+        json: async () => ({ emails: { daily: { used: 1, limit: null }, monthly: { used: 5, limit: 50000 } } }),
+      })
+      const r = await resend.usage({ apiKey: 're_test_123456789' })
+      expect(global.fetch).toHaveBeenCalledWith('https://api.resend.com/usage', expect.objectContaining({
+        headers: { Authorization: 'Bearer re_test_123456789' },
+      }))
+      expect(r).toMatchObject({ ok: true, usage: { plan: 'paid', monthly: { limit: 50000 } } })
+    })
+
+    it('con una key de solo envío no rompe: avisa que es restringida', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false, status: 401,
+        json: async () => ({ name: 'restricted_api_key', message: 'This API key is restricted to only send emails' }),
+      })
+      expect(await resend.usage({ apiKey: 're_test_123456789' })).toMatchObject({ ok: false, restricted: true })
+    })
+
+    it('un error de red vuelve como ok:false, no como excepción', async () => {
+      global.fetch = jest.fn().mockRejectedValue(new Error('ECONNRESET'))
+      expect(await resend.usage({ apiKey: 're_test_123456789' })).toEqual({ ok: false, error: 'ECONNRESET' })
+    })
+  })
+})
+
 describe('smtp.classify', () => {
   it('4xx temporal, 5xx permanente, EAUTH fatal, conexión caída corta el lote', () => {
     expect(smtp.classify({ responseCode: 451 })).toMatchObject({ retryable: true, fatal: false })

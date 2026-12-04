@@ -288,9 +288,19 @@ async function recoverStuck(now) {
   })
 }
 
-async function dailyCap(config, tz, now) {
+async function dailyCap(config, creds, tz, now) {
   const hardCap = Number(await getSetting('mailingMaxDailyPerProject').catch(() => 0)) || 0
-  return effectiveDailyLimit({ ...config, hardCap, tz, now }).limit
+  return effectiveDailyLimit({ ...config, hardCap, providerDailyQuota: creds?.accountQuota?.daily ?? null, tz, now }).limit
+}
+
+// Cuota del proveedor agotada (plan gratuito de Resend: 100/día y 3.000/mes; la
+// cuenta además puede gastarla con otros envíos del cliente). Los mails vuelven a
+// la cola para cuando se renueva — medianoche UTC la diaria, el 1° del mes UTC la
+// mensual — sin gastar intento: no es culpa del destinatario.
+function quotaResetAt(kind, now) {
+  const d = new Date(now)
+  if (kind === 'monthly') return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 5))
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 5))
 }
 
 async function processProject(projectId, now) {
@@ -309,7 +319,7 @@ async function processProject(projectId, now) {
   // del reloj): un tick que arranca 23:59:59 cuenta en ese día.
   const date = dateStringInTz(now, tz)
   const usage = await prisma.mailingDailyUsage.findUnique({ where: { projectId_date: { projectId, date } } })
-  const remaining = (await dailyCap(config, tz, now)) - (usage?.count || 0)
+  const remaining = (await dailyCap(config, creds, tz, now)) - (usage?.count || 0)
   if (remaining <= 0) return { skipped: 'cap' }
 
   const provider = getProvider(config.provider)
@@ -383,7 +393,12 @@ async function processProject(projectId, now) {
   ready.forEach((s, i) => {
     const r = results[i] || { ok: false, error: 'Sin respuesta del proveedor', retryable: true }
     const attempts = s.attempts + 1
-    if (r.ok) {
+    if (!r.ok && r.quota) {
+      ops.push(prisma.mailingSend.update({
+        where: { id: s.id },
+        data: { status: 'queued', errorMsg: String(r.error || '').slice(0, 500), nextAttemptAt: quotaResetAt(r.quota, now) },
+      }))
+    } else if (r.ok) {
       sentByCampaign.set(s.campaignId, (sentByCampaign.get(s.campaignId) || 0) + 1)
       ops.push(prisma.mailingSend.update({
         where: { id: s.id },
@@ -402,6 +417,16 @@ async function processProject(projectId, now) {
       }))
     }
   })
+  // Con la cuota agotada, el resto de la cola del proyecto tampoco va a salir:
+  // se corre entera a la renovación en vez de pegarle al proveedor en cada tick.
+  const quotaHit = results.find(r => !r.ok && r.quota)
+  if (quotaHit) {
+    const resetAt = quotaResetAt(quotaHit.quota, now)
+    ops.push(prisma.mailingSend.updateMany({
+      where: { projectId, status: 'queued', id: { notIn: ready.map(s => s.id) }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lt: resetAt } }] },
+      data: { nextAttemptAt: resetAt },
+    }))
+  }
   const sentTotal = [...sentByCampaign.values()].reduce((a, b) => a + b, 0)
   for (const [id, n] of sentByCampaign) ops.push(prisma.mailingCampaign.update({ where: { id }, data: { sentCount: { increment: n } } }))
   for (const [id, n] of failedByCampaign) ops.push(prisma.mailingCampaign.update({ where: { id }, data: { failedCount: { increment: n } } }))
@@ -413,7 +438,7 @@ async function processProject(projectId, now) {
     }))
   }
   await prisma.$transaction(ops)
-  return { sent: sentTotal }
+  return quotaHit ? { sent: sentTotal, quota: quotaHit.quota } : { sent: sentTotal }
 }
 
 /** Campañas en `sending` sin nada pendiente pasan a `sent`. */

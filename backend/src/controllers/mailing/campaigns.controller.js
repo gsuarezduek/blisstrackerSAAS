@@ -9,6 +9,8 @@ const { sanitizeBlocks, renderCampaignHtml, personalize } = require('../../servi
 const { countAudience, ownListIds, countNonOpeners } = require('../../services/mailing/audience')
 const { estimateFinish, effectiveDailyLimit } = require('../../services/mailing/schedule')
 const dispatcher = require('../../services/mailing/dispatcher')
+const { readCredentials } = require('../../services/mailing/config')
+const { getProvider } = require('../../services/mailing/providers')
 const { notifyAgentLaunch } = require('../../services/mailing/agentLaunchNotify')
 
 const EDITABLE = ['draft', 'scheduled']
@@ -201,6 +203,24 @@ async function previewCampaign(req, res, next) {
   } catch (err) { next(err) }
 }
 
+// Consumo del mes de la cuenta del proveedor, para avisar si la campaña no entra.
+// La vista previa de audiencia se pide en cada cambio de bases: un minuto de
+// caché por proyecto evita pegarle a la API del cliente en cada click.
+const USAGE_TTL_MS = 60 * 1000
+const usageCache = new Map()
+
+async function providerMonthly(config, creds) {
+  const provider = getProvider(config.provider)
+  if (!creds || !provider?.usage) return null
+  const hit = usageCache.get(config.projectId)
+  if (hit && Date.now() - hit.at < USAGE_TTL_MS) return hit.value
+  const r = await provider.usage(creds).catch(() => ({ ok: false }))
+  const m = r.ok ? r.usage.monthly : null
+  const value = m?.limit ? { plan: r.usage.plan, limit: m.limit, used: m.used, remaining: Math.max(0, m.limit - m.used), resetsAt: m.resetsAt } : null
+  usageCache.set(config.projectId, { at: Date.now(), value })
+  return value
+}
+
 async function capacityInfo(projectId, count) {
   const config = await prisma.mailingConfig.findUnique({
     where: { projectId },
@@ -209,19 +229,26 @@ async function capacityInfo(projectId, count) {
   if (!config) return null
   const tz = config.workspace?.timezone || 'America/Argentina/Buenos_Aires'
   const hardCap = Number(await getSetting('mailingMaxDailyPerProject').catch(() => 0)) || 0
-  const { limit: dailyLimit, warmup } = effectiveDailyLimit({ ...config, hardCap, tz })
+  const creds = readCredentials(config)
+  const providerDailyQuota = creds?.accountQuota?.daily ?? null
+  const { limit: dailyLimit, warmup } = effectiveDailyLimit({ ...config, hardCap, providerDailyQuota, tz })
   const usage = await prisma.mailingDailyUsage.findUnique({ where: { projectId_date: { projectId, date: todayString(tz) } } })
   // Lo que ya está en cola de otras campañas sale antes (FIFO por lanzamiento).
   const queuedAhead = await prisma.mailingSend.count({ where: { projectId, status: { in: ['queued', 'sending'] } } })
   const now = new Date()
   const limitForDay = warmup && !warmup.done
-    ? d => effectiveDailyLimit({ ...config, hardCap, tz, now: new Date(now.getTime() + d * 86400000) }).limit
+    ? d => effectiveDailyLimit({ ...config, hardCap, providerDailyQuota, tz, now: new Date(now.getTime() + d * 86400000) }).limit
     : null
   const est = estimateFinish({
     count: count + queuedAhead, dailyLimit, limitForDay, usedToday: usage?.count || 0, now,
     tz, start: config.sendWindowStart, end: config.sendWindowEnd,
   })
-  return { dailyLimit, warmup, usedToday: usage?.count || 0, queuedAhead, ...est, sendWindowStart: config.sendWindowStart, sendWindowEnd: config.sendWindowEnd }
+  return {
+    dailyLimit, warmup, usedToday: usage?.count || 0, queuedAhead, ...est, sendWindowStart: config.sendWindowStart, sendWindowEnd: config.sendWindowEnd,
+    // El tope del día lo pone el plan del proveedor (ej. 100 en el gratuito de Resend).
+    providerDailyQuota: providerDailyQuota && providerDailyQuota < config.dailyLimit ? providerDailyQuota : null,
+    providerMonthly: await providerMonthly(config, creds),
+  }
 }
 
 /** POST /projects/:id/mailing/audience { includeListIds, excludeListIds } → conteo + estimación */

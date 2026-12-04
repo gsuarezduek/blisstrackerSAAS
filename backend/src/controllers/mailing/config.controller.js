@@ -175,6 +175,17 @@ async function verifyConfig(req, res, next) {
         result.warnings = [...(result.warnings || []), `El tope diario (${config.dailyLimit}) supera la cuota de 24 h de la cuenta de SES (${quota}): bajalo o pedí más cuota a AWS.`]
       }
     }
+    // Resend: los límites del plan (100/día solo en el gratuito; el mensual según el
+    // plan) quedan junto a la credencial para que el envío y la estimación los
+    // respeten sin consultar la API en cada tick.
+    if (config.provider === 'resend') {
+      const { accountQuota, ...credsWithoutQuota } = creds
+      data.credentials = writeCredentials(result.info?.accountQuota ? { ...credsWithoutQuota, accountQuota: result.info.accountQuota } : credsWithoutQuota)
+      const daily = result.info?.accountQuota?.daily
+      if (daily && config.dailyLimit > daily) {
+        result.warnings = [...(result.warnings || []), `La cuenta de Resend está en el plan gratuito, que permite ${daily} mails por día: el envío va a usar ese tope aunque el configurado sea ${config.dailyLimit}. Para mandar más por día hace falta un plan pago de Resend.`]
+      }
+    }
     if (result.webhook) {
       data.webhookId = result.webhook.id
       data.webhookSecret = encrypt(result.webhook.secret)
@@ -182,6 +193,24 @@ async function verifyConfig(req, res, next) {
     const updated = await prisma.mailingConfig.update({ where: { id: config.id }, data })
     res.json({ config: publicConfig(updated), warnings: result.warnings || [], info: result.info || {} })
   } catch (err) { sendError(res, next, err) }
+}
+
+/**
+ * GET /projects/:id/mailing/config/usage
+ * Plan y consumo EN VIVO de la cuenta del proveedor. Solo Resend lo expone; para
+ * el resto `supported: false`. Con una key de solo envío `ok: false, restricted`.
+ */
+async function getUsage(req, res, next) {
+  try {
+    const ctx = await resolveCtx(req, res)
+    if (!ctx) return
+    const config = await prisma.mailingConfig.findUnique({ where: { projectId: ctx.projectId } })
+    const creds = readCredentials(config)
+    const provider = config && getProvider(config.provider)
+    if (!creds || !provider?.usage) return res.json({ supported: false })
+    const r = await provider.usage(creds)
+    res.json({ supported: true, ...r })
+  } catch (err) { next(err) }
 }
 
 /**
@@ -201,4 +230,4 @@ async function saveWebhookSecret(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { getConfig, saveConfig, verifyConfig, saveWebhookSecret }
+module.exports = { getConfig, saveConfig, verifyConfig, getUsage, saveWebhookSecret }

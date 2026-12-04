@@ -16,6 +16,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: ima
 router.get('/config', config.getConfig)
 router.put('/config', config.saveConfig)
 router.post('/config/verify', config.verifyConfig)
+router.get('/config/usage', config.getUsage)
 router.put('/config/webhook-secret', config.saveWebhookSecret)
 
 router.get('/lists', contacts.listLists)
