@@ -17,7 +17,7 @@
 
 // Fecha de última actualización del Wiki (YYYY-MM-DD). Actualizar al cambiar el contenido.
 // Se muestra al inicio del Wiki como referencia para el equipo.
-export const WIKI_LAST_UPDATED = '2026-11-07'
+export const WIKI_LAST_UPDATED = '2026-12-04'
 
 export const WIKI_CATEGORIES = [
   // ── Primeros pasos ────────────────────────────────────────────────────────
@@ -1070,6 +1070,69 @@ El inventario lista las notas igual, pero para medirlas el proyecto necesita **G
           'El filtro de URL es opcional y conviene dejarlo vacío salvo que el sitio publique las notas bajo una ruta propia: muchos las publican en la raíz. Desde el sitemap sí suele hacer falta, porque trae también las páginas del sitio.',
         ],
         related: ['marketing-avanzado', 'contenido-intro'],
+      },
+      {
+        id: 'marketing-mailing',
+        title: 'Mailing: campañas de email del cliente',
+        audience: 'todos',
+        module: 'marketing',
+        summary: 'Mandar campañas de email desde la cuenta de Resend, Amazon SES o SMTP del cliente: configuración, plan de Resend, bases, campañas, ritmo de envío y métricas.',
+        body: `Está en **Marketing → Mailing** (si tu workspace lo tiene habilitado). Cada proyecto tiene su propio remitente, sus bases de contactos, sus campañas y sus métricas. Los mails salen **desde la cuenta del cliente**, nunca desde BlissTracker: la reputación del dominio y el costo del envío quedan de su lado.
+
+## Configuración
+
+En **Mailing → Configuración**:
+
+- **Proveedor** — **Resend** (recomendado: los rebotes y las quejas de spam llegan solos), **Amazon SES** (el más barato a volumen; los rebotes se conectan por SNS siguiendo los pasos de la pantalla) o **SMTP** (Google Workspace o el hosting del cliente, sin aviso de rebotes).
+- **Remitente** — nombre y email. El dominio tiene que estar verificado en el proveedor.
+- **Dirección postal** — obligatoria: va al pie de cada mail junto al link de baja (la exigen las leyes anti-spam y Gmail).
+- **Guardar y verificar** — revisa la credencial y el dominio, y en Resend crea solo el webhook de rebotes. Hasta que la configuración esté verificada podés armar campañas y mandar pruebas, pero no lanzarlas.
+
+## El plan de la cuenta de Resend
+
+Con Resend, al verificar se lee el **plan de la cuenta del cliente** y aparece la tarjeta **Plan de Resend**: si es **gratuito** o **pago**, cuántos mails lleva usados en el mes (y, en el gratuito, en el día) y cuándo se renueva el cupo.
+
+- **Plan gratuito:** 3.000 mails por mes y **100 por día**. El envío respeta ese tope de 100 aunque el configurado sea mayor, y te avisa al verificar.
+- **Plan pago:** sin tope diario. El cupo mensual depende del plan (por ejemplo, 50.000 en Pro).
+- El consumo cuenta **todo lo que manda la cuenta**, no solo las campañas: si el cliente usa la misma cuenta para los mails de su web, eso también gasta cupo.
+- Para leer el plan, la API key tiene que ser de **acceso completo**. Con una de solo envío el mailing funciona igual, pero sin conocer los topes de antemano (y el webhook de rebotes se crea a mano).
+- Si el cupo se agota igual, **no se pierde ningún mail**: lo que falta queda en cola y sale solo cuando se renueva (al día siguiente o el 1° del mes).
+
+## Ritmo de envío
+
+- **Tope por día** y **horario** (en la hora del workspace). Lo que no entra hoy sale mañana; al lanzar te dice qué día termina.
+- **Calentamiento del dominio** — para un dominio que nunca mandó volumen: el primer día salen como mucho 50 mails y el tope crece 50% por día (50, 75, 113, 169…) hasta llegar al configurado. Los proveedores de correo desconfían de un dominio que de golpe manda miles.
+
+## Contactos y bases
+
+Un contacto es único por proyecto: aunque esté en varias bases, recibe **un solo mail** por campaña. La baja es "no me escribas más de este cliente", no "sacame de esta lista".
+
+- **Importar CSV** — elegís qué columna es el email, el nombre, el apellido o una variable propia. Hay que declarar que los contactos dieron su consentimiento.
+- **Importar desde Ventas** — trae los contactos del CRM con email, filtrando por estado u origen del lead (necesitás acceso a Ventas). "Volver a sincronizar" suma los nuevos.
+- **Formulario de suscripción** — cada base puede tener un formulario para pegar en la web del cliente, con **doble opt-in**: el contacto confirma por mail antes de empezar a recibir campañas.
+- A quien se dio de baja o marcó spam **nunca se lo vuelve a suscribir** desde una importación. Mejor darlo de baja que borrarlo: si lo borrás, una importación posterior lo vuelve a sumar.
+
+## Campañas
+
+- **Contenido por bloques** — título, texto, imagen, botón, separador y espacio. El pie con la baja se agrega siempre.
+- **Variables** — \`{{nombre}}\`, \`{{apellido}}\`, \`{{email}}\`, \`{{campo.x}}\` y un valor por defecto con \`{{nombre|amigo}}\`.
+- **Bases** — elegís cuáles incluir y cuáles excluir. La audiencia se calcula al momento de salir.
+- **Prueba** — hasta 5 direcciones, con datos de ejemplo. No consume el tope.
+- **Test A/B de asunto** — una parte de la audiencia recibe el asunto A, otra el B, y después de unas horas el resto recibe el que tuvo más clics.
+- **Lanzar** ahora o programada; se puede **pausar, reanudar o cancelar**. Una campaña lanzada no se edita: se duplica. Al lanzar, si la campaña supera lo que le queda a la cuenta de Resend en el mes, te avisa.
+- **Reenviar a quienes no abrieron** — arma un borrador nuevo para los que no abrieron la original. Conviene cambiarle el asunto.
+
+## Métricas
+
+Entregados, aperturas, clics (también por link), bajas, rebotes y quienes lo marcaron como spam. Las **aperturas son estimadas** (Apple Mail abre todo solo y otros bloquean las imágenes): el dato confiable son los **clics**. Los rebotes definitivos y las quejas sacan al contacto de la base solos, porque volver a escribirles es lo que más castiga la reputación del dominio.
+
+Las campañas del mes también aparecen en el **informe mensual** del cliente, en la sección Email marketing.`,
+        tips: [
+          'Antes de lanzar, mandate una prueba y revisala en el celular: la mayoría de los mails se abren ahí.',
+          'Con un dominio nuevo, prendé el calentamiento y empezá por la base más comprometida (los que más abren y hacen clic).',
+          'Si la cuenta de Resend del cliente es gratuita y la base tiene miles de contactos, la campaña va a tardar días (100 por día): conviene que el cliente pase a un plan pago antes de lanzar.',
+        ],
+        related: ['marketing-intro', 'marketing-informes'],
       },
     ],
   },
