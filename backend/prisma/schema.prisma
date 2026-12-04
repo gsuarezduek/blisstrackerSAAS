@@ -2776,7 +2776,7 @@ model DismissedFinding {
   id            Int       @id @default(autoincrement())
   workspaceId   Int
   projectId     Int
-  source        String // 'geo' | 'cannibal' | 'pagespeed' | 'keywords' | 'objective' | 'content' | 'ads_advisor'
+  source        String // 'geo' | 'cannibal' | 'pagespeed' | 'keywords' | 'objective' | 'content' | 'ads_advisor' | 'blog_inventory' (firma `${pieceId}:${code}`, se ignora desde el Inventario del blog)
   signature     String
   title         String
   dismissedById Int?

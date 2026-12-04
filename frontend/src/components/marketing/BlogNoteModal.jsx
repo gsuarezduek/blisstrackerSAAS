@@ -153,6 +153,7 @@ export default function BlogNoteModal({ projectId, pieceId, canEdit, onClose, on
               onUpdate={update}
               onOpenNote={setCurrentId}
               onTranslationsChanged={onTranslationsChanged}
+              onNoteReplaced={onTranslationsChanged}
             />
           )}
           {saveError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{saveError}</p>}
@@ -163,7 +164,7 @@ export default function BlogNoteModal({ projectId, pieceId, canEdit, onClose, on
 }
 
 /** Los datos SEO de la nota y sus métricas. */
-function NoteFields({ projectId, note: piece, canEdit, onUpdate, onOpenNote, onTranslationsChanged }) {
+function NoteFields({ projectId, note: piece, canEdit, onUpdate, onOpenNote, onTranslationsChanged, onNoteReplaced }) {
   const [publishedUrl, setPublishedUrl] = useDebouncedCommit(
     piece.publishedUrl ?? '', v => onUpdate({ publishedUrl: v.trim() || null }),
   )
@@ -301,15 +302,13 @@ function NoteFields({ projectId, note: piece, canEdit, onUpdate, onOpenNote, onT
             <Metric label="Posición"    value={seo.position ? seo.position.toFixed(1) : '—'} delta={seo.delta.position} deltaSuffix="pos" />
           </div>
 
-          {seo.alerts.length > 0 && (
-            <div className="space-y-1.5">
-              {seo.alerts.map((a, i) => (
-                <p key={i} className={`text-xs px-2.5 py-1.5 rounded-lg border ${ALERT_STYLE[a.severity] || ALERT_STYLE.info}`}>
-                  {a.message}
-                </p>
-              ))}
-            </div>
-          )}
+          <NoteAlerts
+            projectId={projectId}
+            pieceId={piece.id}
+            seo={seo}
+            canEdit={canEdit}
+            onChanged={onNoteReplaced}
+          />
 
           {seo.topQueries.length > 0 && (
             <div>
@@ -328,6 +327,100 @@ function NoteFields({ projectId, note: piece, canEdit, onUpdate, onOpenNote, onT
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+// Las alertas que se pueden marcar "No aplica" (espejo de
+// DISMISSABLE_ALERT_CODES en el backend). El solapamiento de keywords no: su
+// veredicto se da en Canibalización.
+const DISMISSABLE = new Set(['losing_traffic', 'position_drop', 'low_ctr'])
+const ALERT_LABEL = { losing_traffic: 'Pierde tráfico', position_drop: 'Bajó la posición', low_ctr: 'CTR bajo' }
+
+/**
+ * Alertas de la nota con su "No aplica", y debajo las ya descartadas para poder
+ * restaurarlas. Un descarte vale para la nota y el tipo de alerta, no para los
+ * números de hoy: sigue vigente después de cada refresco.
+ */
+function NoteAlerts({ projectId, pieceId, seo, canEdit, onChanged }) {
+  const [busy, setBusy] = useState(null)
+  const [error, setError] = useState(null)
+  const [showDismissed, setShowDismissed] = useState(false)
+  const dismissed = seo.dismissedAlerts ?? []
+
+  async function run(code, fn) {
+    setBusy(code)
+    setError(null)
+    try {
+      const r = await fn()
+      onChanged?.(r.data)
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo guardar')
+    } finally {
+      setBusy(null)
+    }
+  }
+  const base = `/marketing/projects/${projectId}/blog/notes/${pieceId}/alerts`
+  const dismiss = code => run(code, () => api.post(`${base}/dismiss`, { code }))
+  const restore = code => run(code, () => api.delete(`${base}/${code}/dismiss`))
+
+  if (seo.alerts.length === 0 && dismissed.length === 0) return null
+
+  return (
+    <div className="space-y-1.5">
+      {seo.alerts.map((a, i) => (
+        <div key={`${a.code}-${i}`} className={`flex items-start gap-2 text-xs px-2.5 py-1.5 rounded-lg border ${ALERT_STYLE[a.severity] || ALERT_STYLE.info}`}>
+          <p className="flex-1 min-w-0">{a.message}</p>
+          {canEdit && DISMISSABLE.has(a.code) && (
+            <button
+              type="button"
+              onClick={() => dismiss(a.code)}
+              disabled={busy === a.code}
+              title="Ocultar esta alerta para esta nota. Se puede restaurar."
+              className="flex-shrink-0 px-1.5 py-0.5 rounded border border-current opacity-70 hover:opacity-100 disabled:opacity-50"
+            >
+              No aplica
+            </button>
+          )}
+        </div>
+      ))}
+
+      {dismissed.length > 0 && (
+        <div className="text-xs">
+          <button
+            type="button"
+            onClick={() => setShowDismissed(v => !v)}
+            className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"
+          >
+            {showDismissed ? 'Ocultar ignoradas' : `Ver ignoradas (${dismissed.length})`}
+          </button>
+          {showDismissed && (
+            <div className="mt-1.5 space-y-1">
+              {dismissed.map(d => (
+                <div key={d.code} className="flex items-start gap-2 px-2.5 py-1.5 rounded-lg border border-dashed border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400">
+                  <p className="flex-1 min-w-0">
+                    <span className="font-medium">{ALERT_LABEL[d.code] ?? d.code}</span>
+                    {' · '}
+                    {d.alert ? d.alert.message : 'Hoy no se dispara.'}
+                  </p>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => restore(d.code)}
+                      disabled={busy === d.code}
+                      className="flex-shrink-0 text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-50"
+                    >
+                      Restaurar
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
     </div>
   )
 }

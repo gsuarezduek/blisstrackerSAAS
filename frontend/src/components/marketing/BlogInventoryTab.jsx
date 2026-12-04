@@ -165,6 +165,15 @@ export default function BlogInventoryTab({ projectId, projects = [] }) {
                 · {data.counts.withAlerts} con alertas
               </span>
             )}
+            {data?.counts?.dismissedAlerts > 0 && (
+              <button
+                type="button"
+                onClick={() => patchFilter('alert', filters.alert === 'dismissed' ? '' : 'dismissed')}
+                className="ml-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 underline-offset-2 hover:underline"
+              >
+                · {filters.alert === 'dismissed' ? 'ver todas' : `${data.counts.dismissedAlerts} ignoradas`}
+              </button>
+            )}
           </p>
           <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
             {data?.period

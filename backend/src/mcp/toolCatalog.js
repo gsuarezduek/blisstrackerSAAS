@@ -639,13 +639,13 @@ const tools = [
   },
   {
     name: 'marketing_blog_inventory',
-    description: 'Inventario del blog: las notas con URL publicada (cada una es una pieza de Contenido), con sus clics, impresiones, CTR y posición media de los últimos 28 días, la variación contra los 28 anteriores, sus 5 consultas principales y las alertas de cada una (pierde tráfico, CTR bajo para su posición, keyword ya asignada a otra nota). Usalo ANTES de proponer una nota nueva: puede que ya exista una para esa keyword y convenga actualizarla.',
+    description: 'Inventario del blog: las notas con URL publicada (cada una es una pieza de Contenido), con sus clics, impresiones, CTR y posición media de los últimos 28 días, la variación contra los 28 anteriores, sus 5 consultas principales y las alertas de cada una (pierde tráfico = cayeron clics o impresiones; bajó la posición media, informativa; CTR bajo para su posición, con `data.navigational` cuando la mayoría de las consultas son navegacionales; keyword ya asignada a otra nota). Las alertas que el equipo marcó "No aplica" no vienen en `alerts` sino en `dismissedAlerts`. Usalo ANTES de proponer una nota nueva: puede que ya exista una para esa keyword y convenga actualizarla.',
     inputSchema: {
       ...projectIdParam,
       language: z.enum(['es', 'en', 'pt', 'none']).optional().describe('"none" = las que todavía no tienen idioma cargado'),
       status: z.enum(['idea', 'produccion', 'revision', 'aprobacion', 'cambios', 'aprobado', 'programado', 'publicado', 'archivado']).optional(),
       trend: z.enum(['sube', 'baja', 'estable', 'nuevo']).optional().describe('Tendencia de clics contra el período anterior'),
-      alert: z.enum(['1']).optional().describe('Solo las notas que tienen alguna alerta'),
+      alert: z.enum(['1', 'dismissed']).optional().describe('"1" = solo las notas con alguna alerta; "dismissed" = solo las que tienen alertas marcadas "No aplica"'),
       q: z.string().optional().describe('Búsqueda por título, URL o keyword'),
       sort: z.enum(['clicks', 'impressions', 'position', 'published', 'title']).optional().describe('Default clicks'),
       dir: z.enum(['asc', 'desc']).optional().describe('Default desc'),

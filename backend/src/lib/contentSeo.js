@@ -124,17 +124,39 @@ function expectedCtr(position) {
 // Umbrales. Todos tienen un piso de volumen: sin él, una nota que pasó de 2
 // clics a 1 figura como "perdió el 50% del tráfico" y la lista de alertas se
 // llena de ruido que nadie puede accionar.
-const MIN_PREV_CLICKS_TO_COMPARE = 10   // clics del período anterior para que una caída signifique algo
+//
+// `losing_traffic` mide la caída con UNA métrica, elegida por el volumen del
+// período anterior:
+//   - con ≥10 clics previos, los clics (es lo que se pierde de verdad);
+//   - si no, las impresiones, con ≥30 previas. Es el caso de una nota que casi
+//     no recibe clics (0 → 0): lo único que puede caer es la visibilidad.
+// El piso de clics se queda en 10 y no baja a 3: con 3, pasar de 4 clics a 2 es
+// "−50%, crítico", que es exactamente el ruido que el piso existe para evitar.
+// Debajo de 10 clics la nota igual se mide, por impresiones.
+const MIN_PREV_CLICKS_TO_COMPARE      = 10   // clics previos para comparar por clics
+const MIN_PREV_IMPRESSIONS_TO_COMPARE = 30   // impresiones previas para comparar por impresiones (o por posición)
 const CLICKS_DROP                = 0.30 // -30% de clics
 const CLICKS_DROP_CRITICAL       = 0.50
+const IMPRESSIONS_DROP           = 0.30 // -30% de impresiones (notas sin clics suficientes)
+const IMPRESSIONS_DROP_CRITICAL  = 0.50
+// La caída de posición SOLA no es pérdida de tráfico: la posición es un
+// promedio, y cuando una nota empieza a aparecer en más consultas (algunas en
+// puestos bajos) el promedio empeora mientras las impresiones se multiplican.
+// Por eso es una alerta aparte, `position_drop`, de severidad info.
 const POSITION_DROP              = 3    // posiciones perdidas
-const POSITION_DROP_CRITICAL     = 5
 const POSITION_DROP_MAX_PREV     = 20   // caer de la 45 a la 60 no es noticia: nunca estuvo en juego
-const MIN_IMPRESSIONS_FOR_POSITION = 50
+const MIN_IMPRESSIONS_FOR_POSITION = 50 // impresiones actuales: con menos, la posición de hoy también es ruido
+const IMPRESSIONS_GROWTH         = 0.50 // +50% de impresiones: la posición bajó porque la nota se amplió
 const MIN_IMPRESSIONS_FOR_CTR    = 100  // "muchas impresiones" del pedido
 const CTR_RATIO                  = 0.5  // menos de la mitad del CTR esperado para esa posición
 const CRITICAL_IMPRESSIONS       = 500
 const MIN_IMPRESSIONS_FOR_OVERLAP = 20  // una keyword que trae 3 impresiones no es una disputa
+// Consultas navegacionales (el nombre de un lugar o de la marca): Google las
+// resuelve con Maps o el panel de conocimiento y casi nadie entra a un blog.
+// Si son la mayoría de las impresiones de la nota, el CTR esperado se achica.
+const NAVIGATIONAL_SHARE         = 0.5  // ≥50% de las impresiones de las consultas principales
+const NAVIGATIONAL_CTR_FACTOR    = 0.2  // posición 2: ~3% en vez de 15%
+const NAVIGATIONAL_MAX_WORDS     = 4    // sin contar stopwords
 
 function pct(value) { return Math.round(value * 100) }
 
@@ -148,62 +170,236 @@ function deltaPct(current, previous) {
   return Math.round(((current - previous) / previous) * 100)
 }
 
+/** Posiciones perdidas (positivo = empeoró), o null si no hay con qué comparar. */
+function positionLost(current, previous) {
+  if (previous.position == null || !(previous.position > 0)) return null
+  if (previous.position > POSITION_DROP_MAX_PREV) return null
+  if ((previous.impressions ?? 0) < MIN_PREV_IMPRESSIONS_TO_COMPARE) return null
+  if ((current.impressions ?? 0) < MIN_IMPRESSIONS_FOR_POSITION) return null
+  return current.position - previous.position
+}
+
+/**
+ * `losing_traffic` — sólo cuando se pierde algo de verdad: clics o, en notas
+ * sin clics suficientes, impresiones. Nunca sale si las impresiones subieron y
+ * los clics no bajaron. La caída de posición se agrega al mensaje como
+ * contexto, pero no alcanza para dispararla (ver `positionDropAlert`).
+ */
 function losingTrafficAlert(current, previous) {
   if (!previous) return null
 
   const { clicks, impressions, position } = current
+  const prevClicks = previous.clicks ?? 0
+  const prevImpressions = previous.impressions ?? 0
   const reasons = []
-  let severity = 'warning'
+  let severity = null
 
-  if (previous.clicks != null && previous.clicks >= MIN_PREV_CLICKS_TO_COMPARE) {
-    const drop = (previous.clicks - clicks) / previous.clicks
+  if (prevClicks >= MIN_PREV_CLICKS_TO_COMPARE) {
+    const drop = (prevClicks - clicks) / prevClicks
     if (drop >= CLICKS_DROP) {
-      reasons.push(`${pct(drop)}% menos de clics (${previous.clicks} → ${clicks})`)
-      if (drop >= CLICKS_DROP_CRITICAL) severity = 'critical'
+      reasons.push(`${pct(drop)}% menos de clics (${prevClicks} → ${clicks})`)
+      severity = drop >= CLICKS_DROP_CRITICAL ? 'critical' : 'warning'
+    }
+  } else if (prevImpressions >= MIN_PREV_IMPRESSIONS_TO_COMPARE && clicks <= prevClicks) {
+    const drop = (prevImpressions - impressions) / prevImpressions
+    if (drop >= IMPRESSIONS_DROP) {
+      reasons.push(`${pct(drop)}% menos de impresiones (${prevImpressions} → ${impressions})`)
+      severity = drop >= IMPRESSIONS_DROP_CRITICAL ? 'critical' : 'warning'
     }
   }
+
+  if (!severity) return null
 
   // Search Console da la posición como promedio: sube cuando empeora.
-  if (
-    previous.position != null &&
-    previous.position > 0 &&
-    previous.position <= POSITION_DROP_MAX_PREV &&
-    impressions >= MIN_IMPRESSIONS_FOR_POSITION
-  ) {
-    const lost = position - previous.position
-    if (lost >= POSITION_DROP) {
-      reasons.push(`bajó ${lost.toFixed(1)} posiciones (${previous.position.toFixed(1)} → ${position.toFixed(1)})`)
-      if (lost >= POSITION_DROP_CRITICAL) severity = 'critical'
-    }
+  const lost = positionLost(current, previous)
+  if (lost != null && lost >= POSITION_DROP) {
+    reasons.push(`bajó ${lost.toFixed(1)} posiciones (${previous.position.toFixed(1)} → ${position.toFixed(1)})`)
   }
 
-  if (reasons.length === 0) return null
   return {
     code: 'losing_traffic',
     severity,
     message: `Pierde tráfico: ${reasons.join(' y ')}.`,
     data: {
       clicks, prevClicks: previous.clicks,
+      impressions, prevImpressions: previous.impressions,
       position, prevPosition: previous.position,
       clicksDelta: deltaPct(clicks, previous.clicks),
+      impressionsDelta: deltaPct(impressions, previous.impressions),
     },
   }
 }
 
-function lowCtrAlert(current) {
+/**
+ * `position_drop` (info) — la posición media empeoró ≥3 puestos estando en el
+ * top 20, con volumen en las dos ventanas, pero sin pérdida de clics ni de
+ * impresiones. Es un dato para mirar, no un problema: si las impresiones
+ * subieron, lo más probable es que la nota empezó a aparecer en más consultas.
+ */
+function positionDropAlert(current, previous) {
+  if (!previous) return null
+  const lost = positionLost(current, previous)
+  if (lost == null || lost < POSITION_DROP) return null
+
+  const impressionsDelta = deltaPct(current.impressions, previous.impressions)
+  const grew = (previous.impressions ?? 0) > 0 &&
+    (current.impressions - previous.impressions) / previous.impressions > IMPRESSIONS_GROWTH
+  const range = `${previous.position.toFixed(1)} → ${current.position.toFixed(1)}`
+
+  return {
+    code: 'position_drop',
+    severity: 'info',
+    message: grew
+      ? `Bajó la posición media (${range}), pero las impresiones subieron ${fmtSigned(impressionsDelta)}%: suele ser porque la nota empezó a aparecer en más consultas.`
+      : `Bajó la posición media (${range}). Si las impresiones subieron, suele ser porque la nota empezó a aparecer en más consultas.`,
+    data: {
+      position: current.position, prevPosition: previous.position,
+      impressions: current.impressions, prevImpressions: previous.impressions,
+      impressionsDelta, impressionsGrew: grew,
+    },
+  }
+}
+
+function fmtSigned(n) { return n > 0 ? `+${n}` : String(n) }
+
+// ── Consultas navegacionales ───────────────────────────────────────────────
+
+// Palabras que no cuentan para el largo ni para el match: "cerro de la gloria"
+// son dos palabras significativas.
+const NAVIGATIONAL_STOPWORDS = new Set([
+  'el', 'la', 'los', 'las', 'de', 'del', 'en', 'al', 'a', 'y', 'e',
+  'the', 'of', 'in', 'and',
+  'o', 'da', 'do', 'das', 'dos', 'na', 'no',
+])
+
+// Modificadores que revelan una intención informacional o transaccional: con
+// uno de estos, la consulta ya no es "sólo el nombre" y el usuario sí busca un
+// contenido. Ya normalizados (sin tildes). Ampliable sin tocar la lógica.
+const INTENT_MODIFIERS = new Set([
+  // español
+  'como', 'que', 'cual', 'cuales', 'donde', 'cuando', 'cuanto', 'cuanta', 'por', 'para',
+  'mejor', 'mejores', 'precio', 'precios', 'costo', 'tarifa', 'tarifas', 'barato', 'baratos',
+  'alquiler', 'alquilar', 'renta', 'rentar', 'reserva', 'reservar', 'comprar',
+  'horario', 'horarios', 'llegar', 'ir', 'tips', 'consejos', 'guia', 'recorrido', 'itinerario',
+  'hacer', 'ver', 'visitar', 'cerca', 'historia', 'requisitos', 'entrada', 'entradas',
+  // inglés
+  'how', 'what', 'where', 'when', 'which', 'why', 'best', 'top', 'price', 'prices', 'cost',
+  'cheap', 'rent', 'rental', 'hire', 'book', 'guide', 'tips', 'things', 'near', 'hours', 'tickets',
+  // portugués
+  'onde', 'quando', 'qual', 'melhor', 'melhores', 'preco', 'aluguel', 'alugar', 'dicas', 'guia', 'fazer', 'chegar',
+])
+
+function significantWords(text) {
+  return normalizeKeyword(text)
+    .split(/[^a-z0-9ñ]+/)
+    .filter(w => w && !NAVIGATIONAL_STOPWORDS.has(w))
+}
+
+/**
+ * ¿La consulta es navegacional? Es decir: el usuario escribió el nombre de algo
+ * (un lugar, la marca) y no una pregunta. Google resuelve esas búsquedas con
+ * Maps o el panel de conocimiento, y casi nadie hace clic en un blog — reescribir
+ * el título no cambia eso.
+ *
+ * Que la consulta coincida con la keyword de la nota NO alcanza (casi todas las
+ * notas aparecen por su propia keyword): lo que la vuelve navegacional es que
+ * sea SÓLO el nombre, sin modificador. "cerro de la gloria mendoza" sí (un lugar
+ * más una ciudad); "cómo llegar al cerro de la gloria" no.
+ *
+ * Condiciones: corta (≤4 palabras significativas), sin modificadores de
+ * intención, y (todas sus palabras están en el título o en la keyword principal
+ * de la nota, o contiene un término de marca confirmado del proyecto).
+ *
+ * Limitación conocida: un término genérico corto que también está en el título
+ * ("bodegas mendoza" en «Las mejores bodegas de Mendoza») pasa como
+ * navegacional. Sólo baja la severidad de `low_ctr`, no la oculta.
+ */
+function isNavigationalQuery(query, { title = '', ownKeywords = [], brandTerms = [] } = {}) {
+  const words = significantWords(query)
+  if (words.length === 0) return false
+
+  // La marca primero, y descontando sus palabras: "mdz rent a car" es el
+  // nombre de la empresa aunque "rent" sea un modificador. Lo que queda
+  // alrededor de la marca ("mendoza") sigue las mismas reglas que el resto.
+  const normalizedQuery = ` ${words.join(' ')} `
+  const brand = brandTerms
+    .map(term => significantWords(term))
+    .find(tw => tw.length > 0 && normalizedQuery.includes(` ${tw.join(' ')} `))
+  if (brand) {
+    const rest = words.filter(w => !brand.includes(w))
+    return rest.length < NAVIGATIONAL_MAX_WORDS && !rest.some(w => INTENT_MODIFIERS.has(w))
+  }
+
+  if (words.length > NAVIGATIONAL_MAX_WORDS) return false
+  if (words.some(w => INTENT_MODIFIERS.has(w))) return false
+
+  // La entidad de la nota: su título y su keyword PRINCIPAL. Las secundarias no
+  // entran — son variantes que alguien declaró, no el nombre de lo que trata.
+  const entity = new Set([
+    ...significantWords(title),
+    ...significantWords(ownKeywords[0] ?? ''),
+  ])
+  return words.every(w => entity.has(w))
+}
+
+/**
+ * Qué parte de las impresiones de las consultas principales es navegacional.
+ * Devuelve { share (0–1), queries: string[] } ordenadas por impresiones.
+ */
+function navigationalProfile(topQueries = [], ctx = {}) {
+  const total = topQueries.reduce((sum, q) => sum + (q.impressions ?? 0), 0)
+  if (total === 0) return { share: 0, queries: [] }
+  const nav = topQueries
+    .filter(q => isNavigationalQuery(q.query, ctx))
+    .sort((a, b) => (b.impressions ?? 0) - (a.impressions ?? 0))
+  const navImpressions = nav.reduce((sum, q) => sum + (q.impressions ?? 0), 0)
+  return { share: navImpressions / total, queries: nav.map(q => q.query) }
+}
+
+const SEVERITY_DOWN = { critical: 'warning', warning: 'info', info: 'info' }
+
+function lowCtrAlert(current, { topQueries = [], ownKeywords = [], title = '', brandTerms = [] } = {}) {
   const { clicks, impressions, ctr, position } = current
   if (impressions < MIN_IMPRESSIONS_FOR_CTR) return null
-  const expected = expectedCtr(position)
+  const baseExpected = expectedCtr(position)
   // Fuera de las dos primeras páginas el CTR bajo es la consecuencia de la
   // posición, no del título: reescribir el meta no lo arregla.
-  if (expected === 0) return null
+  if (baseExpected === 0) return null
+
+  const nav = navigationalProfile(topQueries, { title, ownKeywords, brandTerms })
+  const navigational = nav.share >= NAVIGATIONAL_SHARE
+  const expected = navigational ? baseExpected * NAVIGATIONAL_CTR_FACTOR : baseExpected
   if (ctr >= expected * CTR_RATIO) return null
+
+  const baseSeverity = impressions >= CRITICAL_IMPRESSIONS ? 'critical' : 'warning'
+  const ctrText = `CTR ${(ctr * 100).toFixed(1)}%`
+
+  if (navigational) {
+    const sample = nav.queries.slice(0, 3)
+    return {
+      code: 'low_ctr',
+      // Un escalón menos y nunca crítica: lo más probable es que el CTR bajo
+      // sea de la consulta, no del título.
+      severity: SEVERITY_DOWN[baseSeverity],
+      message: `${impressions} impresiones y ${clicks} clics (${ctrText}). La mayoría de las consultas parecen navegacionales (${sample.map(q => `«${q}»`).join(', ')}${nav.queries.length > sample.length ? ', …' : ''}): revisá si la consulta es navegacional (Google la resuelve con Maps o el panel de conocimiento) antes de reescribir título y meta.`,
+      data: {
+        impressions, clicks, ctr, expectedCtr: expected, position,
+        navigational: true,
+        navigationalShare: Math.round(nav.share * 100) / 100,
+        navigationalQueries: sample,
+      },
+    }
+  }
 
   return {
     code: 'low_ctr',
-    severity: impressions >= CRITICAL_IMPRESSIONS ? 'critical' : 'warning',
-    message: `${impressions} impresiones y sólo ${clicks} clics (CTR ${(ctr * 100).toFixed(1)}%, se espera ~${pct(expected)}% en la posición ${position.toFixed(1)}). Conviene reescribir título y meta descripción.`,
-    data: { impressions, clicks, ctr, expectedCtr: expected, position },
+    severity: baseSeverity,
+    message: `${impressions} impresiones y sólo ${clicks} clics (${ctrText}, se espera ~${pct(expected)}% en la posición ${position.toFixed(1)}). Revisá si la consulta es navegacional; si no lo es, conviene reescribir título y meta descripción.`,
+    data: {
+      impressions, clicks, ctr, expectedCtr: expected, position,
+      navigational: false,
+      navigationalShare: Math.round(nav.share * 100) / 100,
+    },
   }
 }
 
@@ -256,22 +452,32 @@ function keywordOverlapAlerts({ pieceId, language = null, ownKeywords = [], topQ
 
 const SEVERITY_ORDER = { critical: 0, warning: 1, info: 2 }
 
+// Las alertas que el equipo puede marcar "No aplica" desde la ficha. El
+// solapamiento de keywords no: su veredicto vive en Canibalización.
+const DISMISSABLE_ALERT_CODES = new Set(['losing_traffic', 'position_drop', 'low_ctr'])
+
 /**
  * Las alertas de una nota, ordenadas por gravedad.
  *
  * @param {object}   current   — { clicks, impressions, ctr, position }
  * @param {object?}  previous  — mismos campos del período anterior, o null
  * @param {Array}    topQueries— [{ query, impressions, … }]
- * @param {string[]} ownKeywords
+ * @param {string[]} ownKeywords — la principal primero
  * @param {string?}  language  — idioma de la nota, para resolver el dueño de una keyword
+ * @param {string}   title     — título de la nota (para detectar consultas navegacionales)
+ * @param {string[]} brandTerms— términos de marca confirmados (`Project.cannibalBrandTerms`)
  * @param {Map}      keywordOwner — ver buildKeywordOwners
  * @param {Set?}     resolvedQueries — queries ya resueltas en Canibalización
  */
-function computeAlerts({ pieceId, language = null, current, previous = null, topQueries = [], ownKeywords = [], keywordOwner, resolvedQueries } = {}) {
+function computeAlerts({ pieceId, language = null, title = '', brandTerms = [], current, previous = null, topQueries = [], ownKeywords = [], keywordOwner, resolvedQueries } = {}) {
   if (!current) return []
+  const losing = losingTrafficAlert(current, previous)
   const alerts = [
-    losingTrafficAlert(current, previous),
-    lowCtrAlert(current),
+    losing,
+    // Si ya hay pérdida real, la posición va como contexto en su mensaje: no
+    // se repite como alerta aparte.
+    losing ? null : positionDropAlert(current, previous),
+    lowCtrAlert(current, { topQueries, ownKeywords, title, brandTerms }),
     ...keywordOverlapAlerts({ pieceId, language, ownKeywords, topQueries, keywordOwner, resolvedQueries }),
   ].filter(Boolean)
 
@@ -427,6 +633,7 @@ module.exports = {
   trendOf,
   buildKeywordOwners,
   computeAlerts,
+  isNavigationalQuery,
   // importación
   titleFromUrl,
   parseSitemap,
@@ -435,5 +642,9 @@ module.exports = {
   // constantes expuestas para los tests y la documentación de los umbrales
   MIN_IMPRESSIONS_FOR_CTR,
   MIN_PREV_CLICKS_TO_COMPARE,
+  MIN_PREV_IMPRESSIONS_TO_COMPARE,
+  NAVIGATIONAL_SHARE,
+  NAVIGATIONAL_CTR_FACTOR,
+  DISMISSABLE_ALERT_CODES,
   MAX_SITEMAP_URLS,
 }

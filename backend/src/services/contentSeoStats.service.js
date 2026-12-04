@@ -102,6 +102,10 @@ function safeArr(json) {
   try { const v = JSON.parse(json); return Array.isArray(v) ? v : [] } catch { return [] }
 }
 
+function brandTermsOf(project) {
+  return safeArr(project?.cannibalBrandTerms || '[]').filter(t => typeof t === 'string' && t.trim())
+}
+
 /**
  * Queries que el equipo ya marcó como resueltas en Canibalización. Volver a
  * alertarlas desde el inventario sería pedir dos veces el mismo trabajo — el
@@ -127,7 +131,7 @@ async function resolveSite(projectId, workspaceId) {
     }),
     prisma.project.findFirst({
       where:  { id: projectId, workspaceId },
-      select: { websiteUrl: true },
+      select: { websiteUrl: true, cannibalBrandTerms: true },
     }),
   ])
 
@@ -138,7 +142,7 @@ async function resolveSite(projectId, workspaceId) {
   if (!siteUrl) {
     throw err('No hay URL de sitio configurada. Agregala en la ficha del proyecto → Ajustes.', 400, 'NO_SITE_URL')
   }
-  return { integration, siteUrl }
+  return { integration, siteUrl, project }
 }
 
 /**
@@ -183,7 +187,10 @@ async function syncProjectContentSeo({ projectId, workspaceId, force = false }) 
       return { synced: 0, matched: 0, periodStart: start, periodEnd: end }
     }
 
-    const { integration, siteUrl } = await resolveSite(projectId, workspaceId)
+    const { integration, siteUrl, project } = await resolveSite(projectId, workspaceId)
+    // Los términos de marca que el equipo confirmó en Canibalización: una
+    // búsqueda de la marca es navegacional y no se le exige CTR de blog.
+    const brandTerms = brandTermsOf(project)
     const accessToken = await getValidAccessToken(integration)
 
     const base = { type: 'web' }
@@ -226,6 +233,8 @@ async function syncProjectContentSeo({ projectId, workspaceId, force = false }) 
       const alerts = computeAlerts({
         pieceId: piece.id,
         language: piece.language,
+        title: piece.title,
+        brandTerms,
         current: metrics,
         previous: cur ? prev : null,
         topQueries,

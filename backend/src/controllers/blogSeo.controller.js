@@ -12,7 +12,8 @@
 const crypto = require('crypto')
 const prisma = require('../lib/prisma')
 const { isValidStatus, isValidLanguage, statusMeta } = require('../lib/contentCatalog')
-const { deltaPct, trendOf } = require('../lib/contentSeo')
+const { deltaPct, trendOf, DISMISSABLE_ALERT_CODES } = require('../lib/contentSeo')
+const { dismissFinding } = require('../services/marketingPending.service')
 const { buildTextSearchFilters } = require('../lib/textSearch')
 const { syncProjectContentSeo } = require('../services/contentSeoStats.service')
 const { importPublishedPieces } = require('../services/contentImport.service')
@@ -43,7 +44,9 @@ const MAX_URL = 2000
  * no había período anterior con qué comparar, ver ContentPieceSeoStat) y las
  * alertas que dejó el último refresh.
  */
-function formatSeoStat(st) {
+function formatSeoStat(st, dismissed = []) {
+  const all = safeArr(st.alerts)
+  const hidden = new Set(dismissed.map(d => d.code))
   return {
     matched:     st.matchedUrl != null,
     periodStart: st.periodStart,
@@ -65,7 +68,15 @@ function formatSeoStat(st) {
     },
     trend:      trendOf(st),
     topQueries: safeArr(st.topQueries),
-    alerts:     safeArr(st.alerts),
+    // Lo marcado "No aplica" no se devuelve como alerta (ni cuenta para
+    // withAlerts ni para ?alert=1), pero se lista aparte para poder
+    // restaurarlo. `alert` es la alerta tal como salió en el último refresco,
+    // o null si hoy ya no se dispara.
+    alerts:     all.filter(a => !hidden.has(a.code)),
+    dismissedAlerts: dismissed.map(d => ({
+      code: d.code, dismissedAt: d.dismissedAt,
+      alert: all.find(a => a.code === d.code) ?? null,
+    })),
     fetchedAt:  st.fetchedAt,
   }
 }
@@ -143,6 +154,44 @@ function buildSeoData(body = {}) {
   return { data }
 }
 
+// ── "No aplica": alertas descartadas a mano ─────────────────────────────────
+// Reutiliza `DismissedFinding` (el mismo "ignorar" de Prioridades) con su
+// propia fuente. La firma es `${pieceId}:${code}` y NO el texto de la alerta:
+// los números del mensaje cambian en cada refresco, y una firma armada con
+// ellos haría reaparecer la alerta al día siguiente.
+//
+// Un descarte vale para esa nota y ese código hasta que se restaure, aunque la
+// alerta vuelva con otra severidad (por ejemplo, la nota que tenía un CTR bajo
+// "navegacional" empieza a perder clics de verdad): es el precio de una firma
+// estable, y por eso las descartadas se listan aparte con su estado actual.
+const DISMISS_SOURCE = 'blog_inventory'
+
+const ALERT_LABEL = {
+  losing_traffic: 'Pierde tráfico',
+  position_drop:  'Bajó la posición',
+  low_ctr:        'CTR bajo',
+}
+
+function alertSignature(pieceId, code) { return `${pieceId}:${code}` }
+
+/** Map<pieceId, [{ id, code, dismissedAt }]> con los descartes del proyecto, en un query. */
+async function loadDismissedAlerts(projectId, workspaceId) {
+  const rows = await prisma.dismissedFinding.findMany({
+    where:  { projectId, workspaceId, source: DISMISS_SOURCE },
+    select: { id: true, signature: true, dismissedAt: true },
+  })
+  const map = new Map()
+  for (const r of rows) {
+    const [pid, code] = String(r.signature).split(':')
+    const pieceId = Number(pid)
+    if (!Number.isInteger(pieceId) || !DISMISSABLE_ALERT_CODES.has(code)) continue
+    const list = map.get(pieceId) ?? []
+    list.push({ id: r.id, code, dismissedAt: r.dismissedAt })
+    map.set(pieceId, list)
+  }
+  return map
+}
+
 const ROW_SELECT = {
   id: true, title: true, status: true, language: true,
   publishedUrl: true, publishedAt: true, scheduledDate: true,
@@ -151,7 +200,7 @@ const ROW_SELECT = {
   seoStat: true,
 }
 
-function formatRow(p, siblings) {
+function formatRow(p, siblings, dismissed = []) {
   return {
     id:           p.id,
     title:        p.title,
@@ -165,7 +214,7 @@ function formatRow(p, siblings) {
     seoKeywords:  safeArr(p.seoKeywords),
     owner:        p.owner ? { id: p.owner.id, name: p.owner.name, avatar: p.owner.avatar } : null,
     translations: siblings,
-    seo:          p.seoStat ? formatSeoStat(p.seoStat) : null,
+    seo:          p.seoStat ? formatSeoStat(p.seoStat, dismissed) : null,
     trend:        trendOf(p.seoStat),
   }
 }
@@ -177,8 +226,11 @@ async function loadNote(pid, projectId, workspaceId) {
     select: ROW_SELECT,
   })
   if (!piece) return null
-  const groups = await loadTranslationGroups(projectId, workspaceId, [piece.translationGroupId])
-  return formatRow(piece, siblingsFrom(groups, piece))
+  const [groups, dismissed] = await Promise.all([
+    loadTranslationGroups(projectId, workspaceId, [piece.translationGroupId]),
+    loadDismissedAlerts(projectId, workspaceId),
+  ])
+  return formatRow(piece, siblingsFrom(groups, piece), dismissed.get(piece.id))
 }
 
 /**
@@ -215,12 +267,17 @@ async function getInventory(req, res, next) {
       }),
     ])
 
-    const groups = await loadTranslationGroups(projectId, workspaceId, pieces.map(p => p.translationGroupId))
-    let rows = pieces.map(p => formatRow(p, siblingsFrom(groups, p)))
+    const [groups, dismissed] = await Promise.all([
+      loadTranslationGroups(projectId, workspaceId, pieces.map(p => p.translationGroupId)),
+      loadDismissedAlerts(projectId, workspaceId),
+    ])
+    let rows = pieces.map(p => formatRow(p, siblingsFrom(groups, p), dismissed.get(p.id)))
 
     const trend = req.query.trend
     if (TRENDS.has(trend)) rows = rows.filter(r => r.trend === trend)
     if (req.query.alert === '1') rows = rows.filter(r => (r.seo?.alerts?.length ?? 0) > 0)
+    // "Ver ignoradas": las notas con alguna alerta marcada "No aplica".
+    if (req.query.alert === 'dismissed') rows = rows.filter(r => (r.seo?.dismissedAlerts?.length ?? 0) > 0)
 
     rows = sortRows(rows, req.query.sort, req.query.dir)
 
@@ -245,6 +302,7 @@ async function getInventory(req, res, next) {
         total:      rows.length,
         withUrl:    rows.length,
         withAlerts: rows.filter(r => (r.seo?.alerts?.length ?? 0) > 0).length,
+        dismissedAlerts: rows.reduce((n, r) => n + (r.seo?.dismissedAlerts?.length ?? 0), 0),
         byLanguage: rows.reduce((acc, r) => {
           const key = r.language || 'none'
           acc[key] = (acc[key] ?? 0) + 1
@@ -499,6 +557,60 @@ async function searchPieces(req, res, next) {
   } catch (err) { next(err) }
 }
 
+/**
+ * POST /api/marketing/projects/:id/blog/notes/:pid/alerts/dismiss
+ * Body: { code } — marca una alerta de la nota como "No aplica".
+ */
+async function dismissAlert(req, res, next) {
+  try {
+    const ctx = await resolveCtx(req, res, { write: true })
+    if (!ctx) return
+    const { workspaceId, projectId } = ctx
+
+    const code = req.body?.code
+    if (!DISMISSABLE_ALERT_CODES.has(code)) return res.status(400).json({ error: 'Esa alerta no se puede descartar' })
+
+    const piece = await prisma.contentPiece.findFirst({
+      where:  { id: Number(req.params.pid), projectId, workspaceId, deletedAt: null },
+      select: { id: true, title: true },
+    })
+    if (!piece) return res.status(404).json({ error: 'Pieza no encontrada' })
+
+    await dismissFinding({
+      workspaceId, projectId,
+      source:    DISMISS_SOURCE,
+      signature: alertSignature(piece.id, code),
+      title:     `${ALERT_LABEL[code]} · ${piece.title}`,
+      userId:    req.user.userId,
+    })
+    res.json(await loadNote(piece.id, projectId, workspaceId))
+  } catch (err) { next(err) }
+}
+
+/**
+ * DELETE /api/marketing/projects/:id/blog/notes/:pid/alerts/:code/dismiss
+ * Restaura una alerta descartada: vuelve a mostrarse si el último refresco la
+ * sigue dando.
+ */
+async function restoreAlert(req, res, next) {
+  try {
+    const ctx = await resolveCtx(req, res, { write: true })
+    if (!ctx) return
+    const { workspaceId, projectId } = ctx
+
+    const code = req.params.code
+    if (!DISMISSABLE_ALERT_CODES.has(code)) return res.status(400).json({ error: 'Código de alerta inválido' })
+    const pieceId = Number(req.params.pid)
+
+    await prisma.dismissedFinding.deleteMany({
+      where: { projectId, workspaceId, source: DISMISS_SOURCE, signature: alertSignature(pieceId, code) },
+    })
+    const note = await loadNote(pieceId, projectId, workspaceId)
+    if (!note) return res.status(404).json({ error: 'Pieza no encontrada' })
+    res.json(note)
+  } catch (err) { next(err) }
+}
+
 module.exports = {
   getInventory,
   getNote,
@@ -508,6 +620,8 @@ module.exports = {
   importFromSite,
   linkTranslation,
   unlinkTranslation,
+  dismissAlert,
+  restoreAlert,
   // expuestos para los tests
   sortRows,
   buildSeoData,

@@ -12,6 +12,7 @@ jest.mock('../../src/lib/prisma', () => ({
   contentStatusEvent:  { create: jest.fn(), createMany: jest.fn() },
   projectIntegration:  { findUnique: jest.fn() },
   cannibalResolution:  { findMany: jest.fn() },
+  dismissedFinding:    { findMany: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() },
   projectClientPortal: { findUnique: jest.fn() },
   clientPortalContact: { findMany: jest.fn() },
   contentAsset:        { groupBy: jest.fn() },
@@ -70,6 +71,7 @@ function mockBase({ workspaceRole = 'admin' } = {}) {
   prisma.workspaceMember.findMany.mockResolvedValue([])
   prisma.projectClientPortal.findUnique.mockResolvedValue(null)
   prisma.cannibalResolution.findMany.mockResolvedValue([])
+  prisma.dismissedFinding.findMany.mockResolvedValue([])
   prisma.contentPieceSeoStat.deleteMany.mockResolvedValue({ count: 0 })
   prisma.contentPieceSeoStat.findFirst.mockResolvedValue(null)
   prisma.contentPieceSeoStat.upsert.mockResolvedValue({})
@@ -200,7 +202,126 @@ describe('GET /inventory', () => {
   })
 })
 
+describe('"No aplica" — descartar y restaurar una alerta', () => {
+  const LOW_CTR = { code: 'low_ctr', severity: 'warning', message: '998 impresiones y 0 clics…', data: { navigational: true } }
+  const OVERLAP = { code: 'keyword_overlap', severity: 'info', message: 'solapa', data: {} }
+
+  // Simula la tabla DismissedFinding: lo que se descarta queda guardado y lo
+  // que se restaura se borra, así el GET siguiente ve el estado real.
+  function withDismissedTable() {
+    let rows = []
+    prisma.dismissedFinding.findMany.mockImplementation(({ where }) =>
+      Promise.resolve(rows.filter(r => r.source === where.source)))
+    prisma.dismissedFinding.upsert.mockImplementation(({ create }) => {
+      rows.push({ id: rows.length + 1, dismissedAt: new Date(), ...create })
+      return Promise.resolve({})
+    })
+    prisma.dismissedFinding.deleteMany.mockImplementation(({ where }) => {
+      const before = rows.length
+      rows = rows.filter(r => r.signature !== where.signature)
+      return Promise.resolve({ count: before - rows.length })
+    })
+    return () => rows
+  }
+
+  function mockNotes(alerts1582) {
+    const pieces = [
+      row({ id: 1582, title: 'Mirador Cerro de la Gloria', seoStat: stat({ alerts: JSON.stringify(alerts1582) }) }),
+      row({ id: 1600, title: 'Otra', seoStat: stat({ alerts: JSON.stringify([LOW_CTR]) }) }),
+    ]
+    prisma.contentPiece.findMany.mockImplementation(() => Promise.resolve(pieces))
+    prisma.contentPiece.findFirst.mockImplementation(({ where }) =>
+      Promise.resolve(pieces.find(p => p.id === where.id) ?? null))
+    prisma.projectIntegration.findUnique.mockResolvedValue({ status: 'active' })
+  }
+
+  it('la alerta descartada desaparece de la nota, de withAlerts y de ?alert=1, y se restaura', async () => {
+    mockBase()
+    const table = withDismissedTable()
+    mockNotes([LOW_CTR])
+
+    const before = await req('get', `${BASE}/inventory`)
+    expect(before.body.counts.withAlerts).toBe(2)
+
+    const dismissed = await req('post', `${BASE}/notes/1582/alerts/dismiss`).send({ code: 'low_ctr' })
+    expect(dismissed.status).toBe(200)
+    expect(dismissed.body.seo.alerts).toEqual([])
+    expect(dismissed.body.seo.dismissedAlerts).toEqual([
+      expect.objectContaining({ code: 'low_ctr', alert: expect.objectContaining({ code: 'low_ctr' }) }),
+    ])
+    // La firma es nota + código, no el texto: los números cambian en cada refresco.
+    expect(table()[0]).toMatchObject({ source: 'blog_inventory', signature: '1582:low_ctr', projectId: PROJECT_ID })
+
+    const after = await req('get', `${BASE}/inventory`)
+    expect(after.body.counts.withAlerts).toBe(1)
+    expect(after.body.counts.dismissedAlerts).toBe(1)
+    const conAlertas = await req('get', `${BASE}/inventory?alert=1`)
+    expect(conAlertas.body.pieces.map(p => p.id)).toEqual([1600])
+    const ignoradas = await req('get', `${BASE}/inventory?alert=dismissed`)
+    expect(ignoradas.body.pieces.map(p => p.id)).toEqual([1582])
+
+    const restored = await req('delete', `${BASE}/notes/1582/alerts/low_ctr/dismiss`)
+    expect(restored.status).toBe(200)
+    expect(restored.body.seo.alerts.map(a => a.code)).toEqual(['low_ctr'])
+    expect((await req('get', `${BASE}/inventory`)).body.counts.withAlerts).toBe(2)
+  })
+
+  it('el descarte sobrevive a un refresco con números nuevos', async () => {
+    mockBase()
+    withDismissedTable()
+    mockNotes([LOW_CTR])
+    await req('post', `${BASE}/notes/1582/alerts/dismiss`).send({ code: 'low_ctr' })
+
+    // Refresco: la misma alerta con otro mensaje y otra severidad.
+    mockNotes([{ ...LOW_CTR, severity: 'critical', message: '1500 impresiones y 1 clic…' }])
+    const note = await req('get', `${BASE}/notes/1582`)
+    expect(note.body.seo.alerts).toEqual([])
+    expect(note.body.seo.dismissedAlerts[0].alert.message).toContain('1500')
+  })
+
+  it('el solapamiento de keywords no se descarta desde acá (es de Canibalización)', async () => {
+    mockBase()
+    withDismissedTable()
+    mockNotes([OVERLAP])
+    const res = await req('post', `${BASE}/notes/1582/alerts/dismiss`).send({ code: 'keyword_overlap' })
+    expect(res.status).toBe(400)
+    expect(prisma.dismissedFinding.upsert).not.toHaveBeenCalled()
+  })
+
+  it('descartar es escritura: un miembro fuera del equipo del proyecto no puede', async () => {
+    mockBase({ workspaceRole: 'member' })
+    prisma.projectMember.findUnique.mockResolvedValue(null)
+    withDismissedTable()
+    mockNotes([LOW_CTR])
+    const res = await req('post', `${BASE}/notes/1582/alerts/dismiss`, 'member').send({ code: 'low_ctr' })
+    expect(res.status).toBe(403)
+    expect(prisma.dismissedFinding.upsert).not.toHaveBeenCalled()
+  })
+})
+
 describe('POST /refresh', () => {
+  it('usa los términos de marca del proyecto para reconocer consultas navegacionales', async () => {
+    mockBase()
+    prisma.project.findFirst.mockResolvedValue({
+      id: PROJECT_ID, timezone: 'America/Argentina/Buenos_Aires', websiteUrl: 'https://mdz.com',
+      cannibalBrandTerms: '["mdz rent a car"]',
+    })
+    prisma.contentPiece.findMany.mockResolvedValue([
+      { id: 10, title: 'Quiénes somos', publishedUrl: 'https://mdz.com/blog/a', language: 'es', seoKeyword: null, seoKeywords: '[]' },
+    ])
+    prisma.projectIntegration.findUnique.mockResolvedValue({ id: 3, status: 'active', propertyId: 'https://mdz.com/' })
+    querySearchConsole
+      .mockResolvedValueOnce([{ keys: ['https://mdz.com/blog/a'], clicks: 0, impressions: 900, ctr: 0, position: 1.5 }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ keys: ['https://mdz.com/blog/a', 'mdz rent a car'], clicks: 0, impressions: 900, ctr: 0, position: 1.5 }])
+
+    await req('post', `${BASE}/refresh`)
+    const [saved] = prisma.contentPieceSeoStat.upsert.mock.calls.map(c => c[0])
+    const low = JSON.parse(saved.create.alerts).find(a => a.code === 'low_ctr')
+    expect(low.data.navigational).toBe(true)
+    expect(low.severity).toBe('warning') // nunca crítica
+  })
+
   it('pide dos ventanas de 28 días + las consultas por página, y guarda una fila por nota', async () => {
     mockBase()
     prisma.contentPiece.findMany.mockResolvedValue([

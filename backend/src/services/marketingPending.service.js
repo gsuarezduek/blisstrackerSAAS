@@ -305,10 +305,13 @@ function invalidateWorkspacePending(workspaceId) {
  * Ignora un hallazgo del panel "Prioridades" (por proyecto+fuente+título normalizado).
  * Idempotente: ignorarlo dos veces no falla ni duplica fila (no pisa un snooze ya
  * activo con uno nuevo). `snoozedUntil` null = indefinido ("Ignorar" a mano);
+ * `signature` explícita reemplaza al título normalizado como identidad.
  * con fecha = temporal (ver `snoozeFinding`).
  */
-async function dismissFinding({ workspaceId, projectId, source, title, userId, snoozedUntil = null }) {
-  const signature = normalizeTitle(title)
+async function dismissFinding({ workspaceId, projectId, source, title, userId, snoozedUntil = null, signature: explicitSignature = null }) {
+  // Una fuente cuyo título embebe números que cambian en cada recálculo (las
+  // alertas del Inventario del blog) pasa su propia firma estable.
+  const signature = explicitSignature ?? normalizeTitle(title)
   await prisma.dismissedFinding.upsert({
     where:  { projectId_source_signature: { projectId, source, signature } },
     update: {},
@@ -328,10 +331,14 @@ async function snoozeFinding({ workspaceId, projectId, source, title, userId }) 
   return dismissFinding({ workspaceId, projectId, source, title, userId, snoozedUntil })
 }
 
+// Fuentes que se ignoran desde su propia pantalla y no desde Prioridades: no
+// aparecen en su "ver ignorados" porque nunca aparecieron en el panel.
+const OWN_SCREEN_SOURCES = ['blog_inventory']
+
 async function listDismissedFindings({ workspaceId, projectId }) {
   const now = new Date()
   const rows = await prisma.dismissedFinding.findMany({
-    where:   { projectId, workspaceId },
+    where:   { projectId, workspaceId, source: { notIn: OWN_SCREEN_SOURCES } },
     orderBy: { dismissedAt: 'desc' },
     select:  { id: true, source: true, title: true, dismissedAt: true, snoozedUntil: true },
   })

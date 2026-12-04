@@ -94,4 +94,42 @@ describe('BlogNoteModal', () => {
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/marketing/projects/7/blog/notes/11'))
     expect(onClose).not.toHaveBeenCalled()
   })
+  describe('"No aplica"', () => {
+    const LOW = { code: 'low_ctr', severity: 'warning', message: 'La mayoría de las consultas parecen navegacionales', data: {} }
+    const OVERLAP = { code: 'keyword_overlap', severity: 'info', message: 'Aparece para otra keyword', data: {} }
+    const seo = (over = {}) => ({
+      matched: true, periodStart: '2026-10-29', periodEnd: '2026-11-25',
+      clicks: 0, impressions: 998, ctr: 0, position: 1.85,
+      delta: { clicks: 0, impressions: 100, position: 6.4 },
+      topQueries: [], alerts: [], dismissedAlerts: [], ...over,
+    })
+
+    test('descarta una alerta y después se puede restaurar', async () => {
+      api.get.mockResolvedValue({ data: note({ seo: seo({ alerts: [LOW, OVERLAP] }) }) })
+      api.post.mockResolvedValue({ data: note({ seo: seo({ alerts: [OVERLAP], dismissedAlerts: [{ code: 'low_ctr', alert: LOW }] }) }) })
+      api.delete.mockResolvedValue({ data: note({ seo: seo({ alerts: [LOW, OVERLAP] }) }) })
+
+      renderModal()
+      await screen.findByText(LOW.message)
+      // El solapamiento no se descarta desde acá: es de Canibalización.
+      expect(screen.getAllByText('No aplica')).toHaveLength(1)
+
+      fireEvent.click(screen.getByText('No aplica'))
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/marketing/projects/7/blog/notes/10/alerts/dismiss', { code: 'low_ctr' }))
+      expect(await screen.findByText('Ver ignoradas (1)')).toBeInTheDocument()
+      expect(screen.queryByText(LOW.message)).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByText('Ver ignoradas (1)'))
+      fireEvent.click(screen.getByText('Restaurar'))
+      await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/marketing/projects/7/blog/notes/10/alerts/low_ctr/dismiss'))
+      expect(await screen.findByText(LOW.message)).toBeInTheDocument()
+    })
+
+    test('sin permiso de edición no hay "No aplica"', async () => {
+      api.get.mockResolvedValue({ data: note({ seo: seo({ alerts: [LOW] }) }) })
+      renderModal({ canEdit: false })
+      await screen.findByText(LOW.message)
+      expect(screen.queryByText('No aplica')).not.toBeInTheDocument()
+    })
+  })
 })

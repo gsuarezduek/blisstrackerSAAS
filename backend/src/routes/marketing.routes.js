@@ -317,6 +317,8 @@ router.get('/projects/:id/blog/notes/:pid',                  blogSeo.getNote)
 router.patch('/projects/:id/blog/notes/:pid',                blogSeo.updateNote)
 router.post('/projects/:id/blog/notes/:pid/translations',    blogSeo.linkTranslation)
 router.delete('/projects/:id/blog/notes/:pid/translations',  blogSeo.unlinkTranslation)
+router.post('/projects/:id/blog/notes/:pid/alerts/dismiss',        blogSeo.dismissAlert)
+router.delete('/projects/:id/blog/notes/:pid/alerts/:code/dismiss', blogSeo.restoreAlert)
 
 // SEO — Enlaces (backlinks). El perfil entra por carga manual, por un agente vía
 // MCP o por un CSV de Ahrefs/Semrush/Search Console; el verificador propio es el
