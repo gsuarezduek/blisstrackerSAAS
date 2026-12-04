@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderTodayTasks, groupBacklogByProject, publishUrgency } from '../../pages/DashboardParts'
+import { orderTodayTasks, groupBacklogByProject, publishUrgency, groupFutureTasks, recurrenceRuleLabel } from '../../pages/DashboardParts'
 
 // Fábrica mínima: lo único que miran estas funciones es status, createdAt, project y la
 // fecha de publicación de la pieza vinculada.
@@ -97,5 +97,52 @@ describe('publishUrgency', () => {
     const r = publishUrgency([hoy, vencida, manana], now)
     expect(r).toMatchObject({ urgent: 2, soon: 1, level: 'red' })
     expect(ids(r.tasks)).toEqual([hoy.id, vencida.id, manana.id])
+  })
+})
+
+describe('groupFutureTasks (Programadas)', () => {
+  const ft = (id, scheduledFor, extra = {}) => ({ id, scheduledFor, project: { id: 1, name: 'P1' }, ...extra })
+  const weeklyMon = { frequency: 'weekly', weekdays: '[1]', endDate: null }
+  const meeting = (recurrenceId, recurrence = weeklyMon) => ({ calendarEventParticipant: { event: { recurrenceId, recurrence } } })
+
+  it('una reunión recurrente del Calendario aparece una vez, con su próxima fecha', () => {
+    const tasks = [ft(3, '2026-12-28', meeting(7)), ft(1, '2026-12-14', meeting(7)), ft(2, '2026-12-21', meeting(7))]
+    const { series, single } = groupFutureTasks(tasks)
+    expect(series).toHaveLength(1)
+    expect(series[0].next.id).toBe(1)
+    expect(ids(series[0].tasks)).toEqual([1, 2, 3])
+    expect(series[0].label).toBe('Todos los lunes')
+    expect(single).toEqual([])
+  })
+
+  it('separa tareas recurrentes, reuniones recurrentes y sueltas', () => {
+    const tasks = [
+      ft(1, '2026-12-10'),
+      ft(2, '2026-12-14', meeting(7)),
+      ft(3, '2026-12-15', { recurrenceId: 9, recurrence: { frequency: 'daily' } }),
+      ft(4, '2026-12-20', { calendarEventParticipant: { event: { recurrenceId: null, recurrence: null } } }),
+    ]
+    const { series, single } = groupFutureTasks(tasks)
+    expect(series.map(s => s.key)).toEqual(['event:7', 'task:9'])
+    expect(series[1].label).toBe('Todos los días')
+    expect(ids(single)).toEqual([1, 4])
+  })
+
+  it('sin la regla (tarea recién creada) cae en un rótulo genérico', () => {
+    const { series } = groupFutureTasks([ft(1, '2026-12-14', { recurrenceId: 5 })])
+    expect(series[0].label).toBe('Recurrente')
+  })
+})
+
+describe('recurrenceRuleLabel', () => {
+  it.each([
+    [{ frequency: 'weekly', weekdays: '[1,2,3,4,5]' }, 'De lunes a viernes'],
+    [{ frequency: 'weekly', weekdays: '[5,1,3]' }, 'Los lunes, miércoles y viernes'],
+    [{ frequency: 'weekly', weekdays: '[]' }, 'Todas las semanas'],
+    [{ frequency: 'monthly', dayOfMonth: 14 }, 'Todos los meses, el día 14'],
+    [{ frequency: 'annual', dayOfMonth: 3, month: 12 }, 'Todos los años, el 3 de dic'],
+    [{ frequency: 'weekly', weekdays: '[1]', endDate: '2027-03-31' }, 'Todos los lunes · hasta el 31 de mar'],
+  ])('%j → %s', (rule, label) => {
+    expect(recurrenceRuleLabel(rule)).toBe(label)
   })
 })

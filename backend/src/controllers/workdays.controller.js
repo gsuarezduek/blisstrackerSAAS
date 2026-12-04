@@ -23,6 +23,18 @@ const taskInclude = {
   createdByAgent: { select: { id: true, label: true } },
 }
 
+// Programadas: además, la regla de la serie a la que pertenecen, para que la pestaña
+// muestre cada serie UNA vez con su periodicidad en vez de una fila por ocurrencia.
+// Dos orígenes: tarea recurrente (TaskRecurrence, a lo sumo una por adelantado) y
+// reunión recurrente del Calendario (cada ocurrencia que se materializa al mirar un
+// mes crea su Task "reserva", así que se acumulan varias — ver calendarEventTasks.js).
+const RECURRENCE_RULE = { select: { id: true, frequency: true, weekdays: true, dayOfMonth: true, month: true, endDate: true } }
+const futureTaskInclude = {
+  ...taskInclude,
+  recurrence: RECURRENCE_RULE,
+  calendarEventParticipant: { select: { event: { select: { recurrenceId: true, recurrence: RECURRENCE_RULE } } } },
+}
+
 // Predicado "tarea visible/activa": no programada a futuro. Las tareas con scheduledFor
 // posterior a hoy se ocultan del foco/backlog/carry-over hasta que llega su fecha.
 const liveWhere = (today) => ({ OR: [{ scheduledFor: null }, { scheduledFor: { lte: today } }] })
@@ -93,7 +105,7 @@ async function getForeignToday(workspaceId, date, targetUserId, tz) {
         ...humanWhere,
         ...activeProjectWhere,
       },
-      include: taskInclude,
+      include: futureTaskInclude,
       orderBy: { scheduledFor: 'asc' },
     }),
     agentTasksQuery(targetUserId, workspaceId, date, tz),

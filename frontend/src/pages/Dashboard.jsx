@@ -24,7 +24,7 @@ import WorkedTime from '../components/ui/WorkedTime'
 import {
   SEGUIMIENTO_STATUS_PRIORITY, seguimientoSeenKey, loadSeguimientoSeen, seguimientoSignature, isSeguimientoNew,
   CompletedTaskRow, DailyInsightBlock, SeguimientoSection,
-  TODAY_SORT_OPTIONS, orderTodayTasks, groupBacklogByProject, publishUrgency,
+  TODAY_SORT_OPTIONS, orderTodayTasks, groupBacklogByProject, publishUrgency, groupFutureTasks,
 } from './DashboardParts'
 
 function todayLabel() {
@@ -395,6 +395,15 @@ export default function Dashboard() {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', refresh) }
   }, [hasAgents])
 
+  // Programadas: cada serie recurrente una sola vez (su próxima ocurrencia), y las
+  // sueltas después. `openSeries` = series desplegadas para ver todas sus fechas.
+  const futureGroups = useMemo(() => groupFutureTasks(future), [future])
+  const [openSeries, setOpenSeries] = useState(() => new Set())
+  const toggleSeries = key => setOpenSeries(prev => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
   const agentBlockedCount = useMemo(() => agentTasks.filter(t => t.status === 'BLOCKED').length, [agentTasks])
   const agentOpenCount = useMemo(() => agentTasks.filter(t => t.status !== 'COMPLETED').length, [agentTasks])
 
@@ -920,7 +929,7 @@ export default function Dashboard() {
                   alertLabel: todayUrgency.level ? 'Hay contenido que publica pronto' : undefined },
                 { key: 'backlog', label: 'Backlog', count: allBacklog.length, alert: backlogUrgency.level,
                   alertLabel: backlogUrgency.level ? 'Hay contenido que publica pronto' : undefined },
-                { key: 'programadas', label: 'Programadas', count: future.length },
+                { key: 'programadas', label: 'Programadas', count: futureGroups.series.length + futureGroups.single.length },
                 // Solo si tengo agentes conectados o alguno tiene tareas (ej. tokens ya revocados).
                 ...(myAgents.length > 0 || agentTasks.length > 0
                   ? [{ key: 'agentes', label: 'Agentes', count: agentOpenCount, alert: agentBlockedCount > 0 }]
@@ -1047,10 +1056,52 @@ export default function Dashboard() {
                 future.length === 0 ? (
                   <p className="text-sm text-gray-400 dark:text-gray-500 px-1 py-6 text-center">No tenés tareas programadas. Al crear una tarea podés elegir que aparezca en una fecha futura.</p>
                 ) : (
-                  <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200/80 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700/70">
-                    {future.map(t => (
-                      <TaskCard key={t.id} task={t} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
-                    ))}
+                  <div className="space-y-5">
+                    {futureGroups.series.length > 0 && (
+                      <section>
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 px-1 mb-2">Recurrentes</h3>
+                        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200/80 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700/70">
+                          {futureGroups.series.map(s => {
+                            const rest = s.tasks.slice(1)
+                            const open = openSeries.has(s.key)
+                            return (
+                              <div key={s.key}>
+                                <TaskCard task={s.next} seriesLabel={s.label} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
+                                {rest.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleSeries(s.key)}
+                                    aria-expanded={open}
+                                    className="ml-12 -mt-1.5 mb-2.5 text-xs font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
+                                  >
+                                    {open ? 'Ocultar las demás fechas' : `Ver ${rest.length === 1 ? 'la otra fecha programada' : `las otras ${rest.length} fechas programadas`}`}
+                                  </button>
+                                )}
+                                {open && rest.length > 0 && (
+                                  <div className="bg-gray-50/70 dark:bg-gray-900/30 divide-y divide-gray-100 dark:divide-gray-700/70 border-t border-gray-100 dark:border-gray-700/70">
+                                    {rest.map(t => (
+                                      <TaskCard key={t.id} task={t} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </section>
+                    )}
+                    {futureGroups.single.length > 0 && (
+                      <section>
+                        {futureGroups.series.length > 0 && (
+                          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 px-1 mb-2">Programadas</h3>
+                        )}
+                        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200/80 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700/70">
+                          {futureGroups.single.map(t => (
+                            <TaskCard key={t.id} task={t} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
+                          ))}
+                        </div>
+                      </section>
+                    )}
                   </div>
                 )
               )}

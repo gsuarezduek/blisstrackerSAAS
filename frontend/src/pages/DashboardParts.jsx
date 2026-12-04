@@ -75,6 +75,75 @@ export function publishUrgency(tasks, now = new Date()) {
   return { urgent, soon, tasks: urgentTasks, level: urgent ? 'red' : soon ? 'orange' : null }
 }
 
+// ── Programadas: series recurrentes una sola vez ────────────────────────────
+// Una serie llena la pestaña de filas casi iguales: una reunión recurrente del
+// Calendario crea una Task "reserva" por cada ocurrencia que se materializa (y se
+// materializan por mes al mirar el Calendario), así que "09:00 EOS" aparecía una vez
+// por lunes. Acá cada serie se muestra una vez — su próxima ocurrencia — con la
+// periodicidad, y las sueltas van después. Dos orígenes de serie: la reunión
+// (calendarEventParticipant.event.recurrenceId) y la tarea recurrente (Task.recurrenceId).
+// La regla viene en `recurrence` (solo en las futureTasks de GET /workdays/today); si
+// falta (p. ej. la tarea recién creada que devuelve POST /tasks) el rótulo es genérico.
+const WEEKDAY_PLURAL = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados']
+const MONTH_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+function parseWeekdays(raw) {
+  if (Array.isArray(raw)) return raw
+  try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
+}
+
+function joinEs(list) {
+  return list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} y ${list[list.length - 1]}`
+}
+
+export function recurrenceRuleLabel(rule) {
+  if (!rule) return 'Recurrente'
+  let label
+  if (rule.frequency === 'daily') label = 'Todos los días'
+  else if (rule.frequency === 'weekly') {
+    const days = [...new Set(parseWeekdays(rule.weekdays))].filter(d => d >= 0 && d <= 6).sort((a, b) => a - b)
+    if (days.length === 7) label = 'Todos los días'
+    else if (days.length === 5 && days.join() === '1,2,3,4,5') label = 'De lunes a viernes'
+    else if (days.length === 1) label = `Todos los ${WEEKDAY_PLURAL[days[0]]}`
+    else if (days.length > 1) label = `Los ${joinEs(days.map(d => WEEKDAY_PLURAL[d]))}`
+    else label = 'Todas las semanas'
+  } else if (rule.frequency === 'monthly') {
+    label = rule.dayOfMonth ? `Todos los meses, el día ${rule.dayOfMonth}` : 'Todos los meses'
+  } else if (rule.frequency === 'annual') {
+    label = rule.dayOfMonth && rule.month ? `Todos los años, el ${rule.dayOfMonth} de ${MONTH_SHORT[rule.month - 1]}` : 'Todos los años'
+  } else label = 'Recurrente'
+  if (rule.endDate) {
+    const [, m, d] = rule.endDate.split('-').map(Number)
+    label += ` · hasta el ${d} de ${MONTH_SHORT[m - 1]}`
+  }
+  return label
+}
+
+function seriesOf(t) {
+  const event = t.calendarEventParticipant?.event
+  if (event?.recurrenceId) return { key: `event:${event.recurrenceId}`, rule: event.recurrence ?? null }
+  if (t.recurrenceId) return { key: `task:${t.recurrenceId}`, rule: t.recurrence ?? null }
+  return null
+}
+
+// → { series: [{ key, label, next, tasks }], single: [task] }. Todo en orden de
+// aparición (scheduledFor asc); `next` es la próxima ocurrencia de la serie.
+export function groupFutureTasks(tasks) {
+  const sorted = [...tasks].sort((a, b) => (a.scheduledFor ?? '').localeCompare(b.scheduledFor ?? ''))
+  const map = new Map()
+  const single = []
+  for (const t of sorted) {
+    const s = seriesOf(t)
+    if (!s) { single.push(t); continue }
+    if (!map.has(s.key)) map.set(s.key, { key: s.key, rule: s.rule, tasks: [] })
+    const group = map.get(s.key)
+    if (!group.rule && s.rule) group.rule = s.rule
+    group.tasks.push(t)
+  }
+  const series = [...map.values()].map(g => ({ key: g.key, label: recurrenceRuleLabel(g.rule), next: g.tasks[0], tasks: g.tasks }))
+  return { series, single }
+}
+
 const SEGUIMIENTO_STATUS_LABEL = {
   PENDING: 'Pendiente', IN_PROGRESS: 'En curso', PAUSED: 'Pausada', BLOCKED: 'Bloqueada', COMPLETED: 'Completada',
   DELETED: 'Eliminada',
