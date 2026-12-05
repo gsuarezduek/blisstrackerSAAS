@@ -115,12 +115,17 @@ POST   /api/agents/:id/rotate            # solo el dueño: credencial nueva en l
 
 # Agentes IA — la CREDENCIAL y sus canales (self-service, cada uno gestiona SOLO los propios)
 GET    /api/mcp-tokens
-POST   /api/mcp-tokens                   # body { label? } — devuelve el token en claro UNA sola vez
+POST   /api/mcp-tokens                   # body { label?, folderId? } — devuelve el token en claro UNA sola vez; con folderId nace en esa carpeta (y en el equipo de su proyecto)
 PATCH  /api/mcp-tokens/:id/revoke        # soft-revoke: la fila queda (conserva el historial)
 DELETE /api/mcp-tokens/:id               # borra la fila. SOLO si ya está revocado (400 si está activo). No borra su trabajo: las FKs son SetNull → queda como "Agente eliminado". GET / devuelve `historyCount` para poder avisarlo antes
-PATCH  /api/mcp-tokens/:id               # body { workReminderMins? , webhookUrl? , wakeEnabled? } — campos independientes; webhookUrl '' saca el webhook y su secret
+PATCH  /api/mcp-tokens/:id               # body { workReminderMins? , webhookUrl? , wakeEnabled? , folderId? (null = Sin carpeta) } — campos independientes; webhookUrl '' saca el webhook y su secret
 GET    /api/mcp-tokens/wake-config       # { configured, model, defaultModel, apiUrl, defaultApiUrl, providers, canEdit } — la API key nunca se devuelve
 PUT    /api/mcp-tokens/wake-config       # admin/owner. body { apiKey?, model?, apiUrl? } — apiKey '' borra la guardada (se guarda cifrada); apiUrl '' vuelve al default (xAI) y se valida con assertPublicUrl (sale del servidor con la API key en el header)
+GET    /api/agent-folders                # mis carpetas de agentes (archivadas incluidas): project { id, name, active }, agentCount (vivos), viaFolderCount (los que saldrían del equipo)
+POST   /api/agent-folders                # { name?, projectId? } — vinculada toma el nombre del proyecto; 403 FOLDER_LINK_FORBIDDEN si no sos del equipo (ni admin); 409 nombre/proyecto repetido
+PATCH  /api/agent-folders/:id            # { name?, projectId?: number|null, sortOrder?, archived? } — vincular/desvincular/archivar aplican entrada/salida del equipo
+DELETE /api/agent-folders/:id            # sus agentes pasan a "Sin carpeta"; devuelve { ok, removedFromTeam }
+POST   /api/agent-folders/:id/agents     # { agentIds } — mover en bloque (solo agentes propios; ajenos → 404)
 
 GET    /api/projects                     # todos los proyectos activos del workspace (incluye starred del usuario)
 PUT    /api/projects/:id                 # admin: editar nombre, websiteUrl, connections, serviceIds, memberIds, agentIds (lista completa del equipo, aplicada como diff vía projectTeam.service.js)

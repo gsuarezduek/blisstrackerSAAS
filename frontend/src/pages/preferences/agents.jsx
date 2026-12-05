@@ -1,65 +1,16 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import api from '../../api/client'
+import { useAuth } from '../../context/AuthContext'
 import { invalidateMyAgents } from '../../hooks/useMyAgents'
-import { AgentChannels, WakeConfigCard } from '../../components/preferences/agentChannels'
+import { WakeConfigCard } from '../../components/preferences/agentChannels'
+import { AgentRow, TokenAlert, fmtDate } from '../../components/preferences/agentRow'
+import { FolderNameInput, FolderHeader, MoveToDialog } from '../../components/preferences/agentFolders'
+import {
+  groupAgents, linkableProjects, folderDisplayName, teamExitWarning, loadCollapsed, saveCollapsed,
+} from '../../lib/agentFolders'
 
 const MCP_URL = `${import.meta.env.VITE_API_URL}/api/mcp`
-
-// Cada cuánto, como mucho, se le recuerda al agente que registre en qué está
-// trabajando si no tiene ninguna tarea en curso (backend: mcp/workReminder.js).
-const REMINDER_OPTIONS = [
-  { value: 15,  label: 'cada 15 min' },
-  { value: 30,  label: 'cada 30 min' },
-  { value: 60,  label: 'cada 1 h' },
-  { value: 120, label: 'cada 2 h' },
-  { value: 240, label: 'cada 4 h' },
-  { value: 0,   label: 'nunca' },
-]
-
-function fmtDate(d) {
-  return new Date(d).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
-function timeAgo(dateStr) {
-  if (!dateStr) return 'nunca'
-  const diff = Math.floor((Date.now() - new Date(dateStr)) / 1000)
-  if (diff < 60) return 'hace un momento'
-  if (diff < 3600) return `hace ${Math.floor(diff / 60)} min`
-  if (diff < 86400) return `hace ${Math.floor(diff / 3600)}h`
-  if (diff < 86400 * 7) return `hace ${Math.floor(diff / 86400)} día${Math.floor(diff / 86400) > 1 ? 's' : ''}`
-  return fmtDate(dateStr)
-}
-
-// Avisa cuando un token no está entrando. Son dos situaciones distintas y la
-// diferencia es lo que hay que hacer:
-//   - revocado con intentos: el conector sigue apuntando a un token dado de baja.
-//   - activo que nunca entró: lo más común es que se haya pegado mal al copiarlo.
-// Un token que recibe rechazos por un valor que no coincide con ninguno NO aparece acá:
-// ese rechazo llega sin identidad y no cuelga de ninguna fila (ver mcp/auth.js).
-function TokenAlert({ token }) {
-  const failure = token.authFailures?.[0]
-
-  if (token.revokedAt && failure) {
-    return (
-      <p className="mt-1.5 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-md px-2 py-1.5">
-        Un conector sigue intentando entrar con este token revocado:{' '}
-        <strong>{failure.attempts} {failure.attempts === 1 ? 'intento' : 'intentos'}</strong>, el último {timeAgo(failure.lastAt)}
-        {failure.ip ? ` desde ${failure.ip}` : ''}. Generá uno nuevo y pegalo en su configuración.
-      </p>
-    )
-  }
-
-  if (!token.revokedAt && !token.lastUsedAt) {
-    return (
-      <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 rounded-md px-2 py-1.5">
-        Todavía no se conectó ninguna vez. Si ya lo configuraste, revisá que esté pegado completo
-        en el conector — un token incompleto se rechaza igual que uno inexistente.
-      </p>
-    )
-  }
-
-  return null
-}
+const DRAG_TYPE = 'application/x-bliss-agent'
 
 function CopyButton({ text }) {
   const [copied, setCopied] = useState(false)
@@ -78,50 +29,189 @@ function CopyButton({ text }) {
   )
 }
 
+// Preferencias → Agentes IA. Los agentes propios se ordenan en carpetas personales de
+// un nivel; una carpeta vinculada a un proyecto suma sus agentes al equipo de ese
+// proyecto (ver "Carpetas de agentes" en docs/claude/agentes-ia.md). Cada agente es una
+// fila compacta que se despliega con su configuración.
 export default function AgentsTab() {
+  const { user: authUser } = useAuth()
   const [tokens,     setTokens]     = useState([])
+  const [folders,    setFolders]    = useState([])
+  const [projects,   setProjects]   = useState(null) // se piden al abrir el campo de carpeta
   const [loading,    setLoading]    = useState(true)
-  const [label,      setLabel]      = useState('')
-  const [creating,   setCreating]   = useState(false)
-  const [revealed,   setRevealed]   = useState(null) // { token, label }
   const [error,      setError]      = useState('')
-  const [revokingId, setRevokingId] = useState(null)
-  const [rotatingId, setRotatingId] = useState(null)
-  const [deletingId, setDeletingId] = useState(null)
-  const [showRevoked, setShowRevoked] = useState(false)
-  const [savingId,   setSavingId]   = useState(null)
+  const [query,      setQuery]      = useState('')
+  const [revealed,   setRevealed]   = useState(null) // { token, label }
+
+  const [createOpen,     setCreateOpen]     = useState(false)
+  const [createLabel,    setCreateLabel]    = useState('')
+  const [createFolderId, setCreateFolderId] = useState('')
+  const [creating,       setCreating]       = useState(false)
+
+  const [newFolderOpen,   setNewFolderOpen]   = useState(false)
+  const [linkingFolderId, setLinkingFolderId] = useState(null)
+  const [renamingId,      setRenamingId]      = useState(null)
+  const [folderBusy,      setFolderBusy]      = useState(false)
+
+  const [collapsed,    setCollapsed]    = useState(loadCollapsed)
+  const [lastOpenedId, setLastOpenedId] = useState(null)
+  const [expandedId,   setExpandedId]   = useState(null)
+  const [moving,       setMoving]       = useState(null) // token
+  const [busyId,       setBusyId]       = useState(null)
+  const [savingId,     setSavingId]     = useState(null)
+  const [deletingId,   setDeletingId]   = useState(null)
+  const [dragOverKey,  setDragOverKey]  = useState(null)
+  const [showRevoked,  setShowRevoked]  = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
 
   function load() {
-    setLoading(true)
-    api.get('/mcp-tokens').then(({ data }) => setTokens(data)).finally(() => setLoading(false))
+    return Promise.all([api.get('/mcp-tokens'), api.get('/agent-folders')])
+      .then(([t, f]) => { setTokens(t.data); setFolders(f.data) })
+      .catch(() => setError('No se pudieron cargar tus agentes.'))
+      .finally(() => setLoading(false))
   }
-  useEffect(load, [])
+  useEffect(() => { load() }, [])
+
+  function ensureProjects() {
+    if (projects) return
+    api.get('/projects').then(({ data }) => setProjects(data)).catch(() => setProjects([]))
+  }
+
+  const suggestFor = excludeFolderId => q => linkableProjects({
+    projects: projects ?? [], folders, userId: authUser?.id, isAdmin: !!authUser?.isAdmin, query: q, excludeFolderId,
+  })
+
+  const { sections, archived, revoked: revocados } = useMemo(
+    () => groupAgents({ tokens, folders, query }), [tokens, folders, query],
+  )
+  const activeFolders = folders.filter(f => !f.archivedAt)
+  const searching = !!query.trim()
+
+  function fail(err, fallback) {
+    setError(err.response?.data?.error || fallback)
+  }
+
+  // ─── Secciones ───────────────────────────────────────────────────────────────
+  function toggleSection(key, folderId) {
+    setCollapsed(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) { next.delete(key); if (folderId) setLastOpenedId(folderId) } else next.add(key)
+      saveCollapsed(next)
+      return next
+    })
+  }
+
+  // ─── Carpetas ────────────────────────────────────────────────────────────────
+  async function folderCall(fn, fallback) {
+    setFolderBusy(true)
+    setError('')
+    try { await fn(); await load(); return true }
+    catch (err) { fail(err, fallback); return false }
+    finally { setFolderBusy(false) }
+  }
+
+  async function createFolder(body) {
+    const ok = await folderCall(() => api.post('/agent-folders', body), 'No se pudo crear la carpeta.')
+    if (ok) setNewFolderOpen(false)
+  }
+
+  async function linkFolder(folder, project) {
+    const ok = await folderCall(() => api.patch(`/agent-folders/${folder.id}`, { projectId: project.id }), 'No se pudo vincular la carpeta.')
+    if (ok) setLinkingFolderId(null)
+  }
+
+  function unlinkFolder(folder) {
+    const aviso = teamExitWarning(folder)
+    if (aviso && !confirm(`¿Desvincular «${folderDisplayName(folder)}» del proyecto?\n\n${aviso}`)) return
+    folderCall(() => api.patch(`/agent-folders/${folder.id}`, { projectId: null }), 'No se pudo desvincular.')
+  }
+
+  async function renameFolder(folder, name) {
+    setRenamingId(null)
+    if (name === folder.name) return
+    await folderCall(() => api.patch(`/agent-folders/${folder.id}`, { name }), 'No se pudo renombrar.')
+  }
+
+  function archiveFolder(folder, archive) {
+    const aviso = archive ? teamExitWarning(folder) : ''
+    if (aviso && !confirm(`¿Archivar «${folderDisplayName(folder)}»?\n\n${aviso}`)) return
+    folderCall(() => api.patch(`/agent-folders/${folder.id}`, { archived: archive }), 'No se pudo archivar.')
+  }
+
+  function deleteFolder(folder) {
+    const n = folder.agentCount ?? 0
+    const agentes = n === 0 ? 'No tiene agentes.' : `${n === 1 ? 'Su agente pasa' : `Sus ${n} agentes pasan`} a "Sin carpeta".`
+    const aviso = teamExitWarning(folder)
+    if (!confirm(`¿Eliminar la carpeta «${folderDisplayName(folder)}»?\n\n${agentes}${aviso ? `\n${aviso}` : ''}`)) return
+    folderCall(() => api.delete(`/agent-folders/${folder.id}`), 'No se pudo eliminar la carpeta.')
+  }
+
+  function folderMenu(folder) {
+    const items = []
+    // Vinculada, se ve el nombre del proyecto: renombrarla no cambiaría nada visible.
+    if (!folder.project && !folder.archivedAt) items.push({ label: 'Renombrar', onClick: () => setRenamingId(folder.id) })
+    if (!folder.archivedAt) {
+      items.push(folder.projectId
+        ? { label: 'Desvincular proyecto', onClick: () => unlinkFolder(folder) }
+        : { label: 'Vincular a un proyecto', onClick: () => { ensureProjects(); setLinkingFolderId(folder.id) } })
+    }
+    items.push(folder.archivedAt
+      ? { label: 'Desarchivar', onClick: () => archiveFolder(folder, false) }
+      : { label: 'Archivar', onClick: () => archiveFolder(folder, true) })
+    items.push({ label: 'Eliminar', onClick: () => deleteFolder(folder), danger: true })
+    return items
+  }
+
+  // ─── Agentes ─────────────────────────────────────────────────────────────────
+  function openCreate() {
+    const fallback = activeFolders.some(f => f.id === lastOpenedId) ? String(lastOpenedId) : ''
+    setCreateFolderId(fallback)
+    setCreateOpen(true)
+  }
 
   async function handleCreate() {
     setCreating(true)
     setError('')
     try {
-      const { data } = await api.post('/mcp-tokens', { label: label.trim() })
+      const body = { label: createLabel.trim() }
+      if (createFolderId) body.folderId = Number(createFolderId)
+      const { data } = await api.post('/mcp-tokens', body)
       invalidateMyAgents()
       setRevealed({ token: data.token, label: data.label })
-      setLabel('')
+      setCreateLabel('')
+      setCreateOpen(false)
       load()
     } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo generar el token.')
+      fail(err, 'No se pudo generar el token.')
     } finally {
       setCreating(false)
     }
   }
 
-  async function handleRevoke(id) {
-    if (!confirm('¿Revocar este token? El agente conectado con él dejará de funcionar de inmediato.')) return
-    setRevokingId(id)
+  async function moveToken(token, folderId) {
+    if ((token.folderId ?? null) === (folderId ?? null)) return
+    setBusyId(token.id)
+    setError('')
     try {
-      await api.patch(`/mcp-tokens/${id}/revoke`)
+      await api.patch(`/mcp-tokens/${token.id}`, { folderId })
+      setMoving(null)
+      await load()
+    } catch (err) {
+      fail(err, 'No se pudo mover el agente.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleRevoke(t) {
+    if (!confirm('¿Revocar este token? El agente conectado con él dejará de funcionar de inmediato.')) return
+    setBusyId(t.id)
+    try {
+      await api.patch(`/mcp-tokens/${t.id}/revoke`)
       invalidateMyAgents()
       load()
     } finally {
-      setRevokingId(null)
+      setBusyId(null)
     }
   }
 
@@ -131,16 +221,16 @@ export default function AgentsTab() {
   async function handleRotate(t) {
     const nombre = t.label || 'este agente'
     if (!confirm(`¿Generar un token nuevo para «${nombre}»?\n\nEl token actual deja de funcionar de inmediato y vas a tener que pegar el nuevo en tu cliente MCP. El agente conserva su nombre, sus proyectos y su historial.`)) return
-    setRotatingId(t.id)
+    setBusyId(t.id)
     setError('')
     try {
       const { data } = await api.post(`/agents/${t.id}/rotate`)
       setRevealed({ token: data.token, label: data.label })
       load()
     } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo rotar el token.')
+      fail(err, 'No se pudo rotar el token.')
     } finally {
-      setRotatingId(null)
+      setBusyId(null)
     }
   }
 
@@ -161,7 +251,7 @@ export default function AgentsTab() {
       invalidateMyAgents()
       load()
     } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo borrar.')
+      fail(err, 'No se pudo borrar.')
     } finally {
       setDeletingId(null)
     }
@@ -173,14 +263,90 @@ export default function AgentsTab() {
       const { data } = await api.patch(`/mcp-tokens/${id}`, { workReminderMins })
       setTokens(prev => prev.map(t => (t.id === id ? { ...t, workReminderMins: data.workReminderMins } : t)))
     } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo guardar el recordatorio.')
+      fail(err, 'No se pudo guardar el recordatorio.')
     } finally {
       setSavingId(null)
     }
   }
 
-  const activos   = tokens.filter(t => !t.revokedAt)
-  const revocados = tokens.filter(t => t.revokedAt)
+  // Arrastrar y soltar (solo computadora): cada sección activa es un destino. En el
+  // celular el camino es "Mover a…" del menú de la fila.
+  function dropProps(section) {
+    if (section.folder?.archivedAt) return {}
+    return {
+      onDragOver: e => {
+        if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+        e.preventDefault()
+        setDragOverKey(section.key)
+      },
+      onDragLeave: () => setDragOverKey(k => (k === section.key ? null : k)),
+      onDrop: e => {
+        setDragOverKey(null)
+        const id = Number(e.dataTransfer.getData(DRAG_TYPE))
+        const token = tokens.find(t => t.id === id)
+        if (token) moveToken(token, section.folder?.id ?? null)
+      },
+    }
+  }
+
+  function renderSection(section) {
+    const { folder, agents, key } = section
+    const isCollapsed = !searching && collapsed.has(key)
+    return (
+      <div key={key} {...dropProps(section)}
+        className={`rounded-xl px-2 transition-colors ${dragOverKey === key ? 'bg-primary-50 dark:bg-primary-900/20 ring-1 ring-primary-300' : ''}`}>
+        <FolderHeader
+          key={`${key}-${renamingId === folder?.id}`}
+          folder={folder}
+          count={agents.length}
+          collapsed={isCollapsed}
+          onToggle={() => toggleSection(key, folder?.id)}
+          menuItems={folder ? folderMenu(folder) : []}
+          renaming={!!folder && renamingId === folder.id}
+          onRename={name => renameFolder(folder, name)}
+          onCancelRename={() => setRenamingId(null)}
+        />
+        {folder && linkingFolderId === folder.id && (
+          <div className="mb-2">
+            <FolderNameInput
+              linkOnly
+              projects={suggestFor(folder.id)}
+              busy={folderBusy}
+              onPickProject={p => linkFolder(folder, p)}
+              onCancel={() => setLinkingFolderId(null)}
+            />
+          </div>
+        )}
+        {!isCollapsed && (
+          <div className="space-y-1.5 pb-2 pl-1">
+            {agents.length === 0 ? (
+              <p className="text-xs text-gray-400 dark:text-gray-500 py-1 pl-6">
+                {folder ? 'Vacía. Mové agentes acá desde su menú "⋯" o arrastrándolos.' : 'Todos tus agentes están en alguna carpeta.'}
+              </p>
+            ) : agents.map(t => (
+              <AgentRow
+                key={t.id}
+                token={t}
+                expanded={expandedId === t.id}
+                onToggle={() => setExpandedId(id => (id === t.id ? null : t.id))}
+                onMove={() => setMoving(t)}
+                onRotate={() => handleRotate(t)}
+                onRevoke={() => handleRevoke(t)}
+                onReminderChange={mins => handleReminderChange(t.id, mins)}
+                onSaved={updated => setTokens(prev => prev.map(x => (x.id === updated.id ? { ...x, ...updated } : x)))}
+                busy={busyId === t.id}
+                savingReminder={savingId === t.id}
+                draggable
+                onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = 'move' }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const hasLive = tokens.some(t => !t.revokedAt)
 
   return (
     <>
@@ -210,94 +376,102 @@ export default function AgentsTab() {
         </p>
       </div>
 
-      {/* Tokens */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border dark:border-gray-700 p-6">
-        <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-1">Tus tokens</h2>
-        <p className="text-xs text-gray-400 dark:text-gray-500 mb-5">
-          Cada token identifica a un asistente conectado con tu usuario. Podés generar varios (uno por asistente) y revocarlos cuando quieras.
+      {/* Agentes */}
+      <div className="bg-white dark:bg-gray-800 rounded-2xl border dark:border-gray-700 p-4 sm:p-6">
+        <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-1">Tus agentes</h2>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          Cada token identifica a un asistente conectado con tu usuario. Ordenalos en carpetas: si vinculás una carpeta a
+          un proyecto, los agentes que pongas ahí se suman a su equipo.
         </p>
 
-        <div className="flex items-center gap-2 mb-5">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <input
-            type="text"
-            value={label}
-            onChange={e => setLabel(e.target.value)}
-            placeholder="Nombre del agente (ej: Grok)"
-            className="flex-1 px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Buscar por nombre o descripción"
+            className="flex-1 min-w-[10rem] px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
           />
-          <button onClick={handleCreate} disabled={creating}
-            className="flex-shrink-0 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-sm font-medium rounded-xl px-4 py-2 transition-colors">
-            {creating ? 'Generando...' : '+ Generar token'}
+          <button type="button" onClick={() => { ensureProjects(); setNewFolderOpen(o => !o); setCreateOpen(false) }}
+            className="flex-shrink-0 text-sm font-medium rounded-xl px-3 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
+            + Nueva carpeta
+          </button>
+          <button type="button" onClick={() => { createOpen ? setCreateOpen(false) : openCreate(); setNewFolderOpen(false) }}
+            className="flex-shrink-0 bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium rounded-xl px-3 py-2 transition-colors">
+            + Generar token
           </button>
         </div>
-        {error && <p className="text-sm text-red-500 mb-4">{error}</p>}
+
+        {newFolderOpen && (
+          <div className="mb-3">
+            <FolderNameInput
+              projects={suggestFor(null)}
+              busy={folderBusy}
+              onPickProject={p => createFolder({ projectId: p.id })}
+              onCreateNamed={name => createFolder({ name })}
+              onCancel={() => setNewFolderOpen(false)}
+            />
+          </div>
+        )}
+
+        {createOpen && (
+          <div className="flex flex-wrap items-center gap-2 mb-3 rounded-xl border border-gray-200 dark:border-gray-600 p-2">
+            <input
+              autoFocus
+              type="text"
+              value={createLabel}
+              onChange={e => setCreateLabel(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !creating) handleCreate() }}
+              placeholder="Nombre del agente (ej: SEO – Cliente X)"
+              className="flex-1 min-w-[10rem] px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+            />
+            <select
+              value={createFolderId}
+              onChange={e => setCreateFolderId(e.target.value)}
+              aria-label="Carpeta"
+              className="px-2 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white max-w-[12rem]"
+            >
+              <option value="">Sin carpeta</option>
+              {activeFolders.map(f => <option key={f.id} value={f.id}>{folderDisplayName(f)}</option>)}
+            </select>
+            <button onClick={handleCreate} disabled={creating}
+              className="flex-shrink-0 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors">
+              {creating ? 'Generando...' : 'Generar'}
+            </button>
+          </div>
+        )}
+
+        {error && <p className="text-sm text-red-500 mb-3" role="alert">{error}</p>}
 
         {loading ? (
           <p className="text-sm text-gray-400 dark:text-gray-500">Cargando...</p>
-        ) : tokens.length === 0 ? (
+        ) : tokens.length === 0 && folders.length === 0 ? (
           <p className="text-sm text-gray-400 dark:text-gray-500">Todavía no generaste ningún token.</p>
         ) : (
-          <div className="space-y-2">
-            {/* Los revocados se esconden detrás de un toggle: son historial, no agentes
-                del equipo, y con el tiempo son la mayoría de la lista. */}
-            {activos.map(t => (
-              <div key={t.id} className="py-2.5 px-3 rounded-lg bg-gray-50 dark:bg-gray-700/50">
-               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{t.label || '(sin nombre)'}</p>
-                  <p className="text-xs text-gray-400 dark:text-gray-500">
-                    Creado {fmtDate(t.createdAt)} · Último uso: {timeAgo(t.lastUsedAt)}
-                  </p>
-                  {!t.revokedAt && (
-                    <label className="flex flex-wrap items-center gap-1.5 mt-1 text-xs text-gray-500 dark:text-gray-400"
-                      title="Si el agente usa BlissTracker sin tener ninguna tarea en curso, se le recuerda que registre en qué está trabajando">
-                      Recordarle registrar lo que hace
-                      <select
-                        value={t.workReminderMins ?? 30}
-                        onChange={e => handleReminderChange(t.id, Number(e.target.value))}
-                        disabled={savingId === t.id}
-                        className="text-xs px-1.5 py-0.5 rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 disabled:opacity-50"
-                      >
-                        {REMINDER_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  <TokenAlert token={t} />
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  {t.revokedAt ? (
-                    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">Revocado</span>
-                  ) : (
-                    <>
-                      <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400">Activo</span>
-                      <button onClick={() => handleRotate(t)} disabled={rotatingId === t.id}
-                        title="Le da una credencial nueva sin perder su nombre, sus proyectos ni su historial"
-                        className="text-xs px-2.5 py-1 rounded-lg font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50">
-                        {rotatingId === t.id ? '...' : 'Rotar token'}
-                      </button>
-                      <button onClick={() => handleRevoke(t.id)} disabled={revokingId === t.id}
-                        className="text-xs px-2.5 py-1 rounded-lg font-medium bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors disabled:opacity-50">
-                        {revokingId === t.id ? '...' : 'Revocar'}
-                      </button>
-                    </>
-                  )}
-                </div>
-               </div>
-                {!t.revokedAt && (
-                  <AgentChannels
-                    token={t}
-                    onSaved={updated => setTokens(prev => prev.map(x => (x.id === updated.id ? updated : x)))}
-                  />
-                )}
-              </div>
-            ))}
-
-            {activos.length === 0 && (
-              <p className="text-sm text-gray-400 dark:text-gray-500">
+          <div className="space-y-1">
+            {!hasLive && !searching && (
+              <p className="text-sm text-gray-400 dark:text-gray-500 mb-2">
                 No tenés agentes activos. Generá un token arriba para conectar uno.
               </p>
             )}
+            {searching && sections.length === 0 && archived.length === 0 && revocados.length === 0 && (
+              <p className="text-sm text-gray-400 dark:text-gray-500">Ningún agente coincide con «{query.trim()}».</p>
+            )}
 
+            {sections.map(renderSection)}
+
+            {(archived.length > 0 || folders.some(f => f.archivedAt)) && (
+              <div className="pt-1">
+                <button type="button" onClick={() => setShowArchived(v => !v)}
+                  className="text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
+                  {showArchived ? 'Ocultar' : 'Ver'} carpetas archivadas · {folders.filter(f => f.archivedAt).length}
+                </button>
+                {showArchived && <div className="mt-1 opacity-80">{archived.map(renderSection)}</div>}
+              </div>
+            )}
+
+            {/* Los revocados van fuera de las carpetas, detrás de un toggle: son
+                historial, no agentes del equipo, y con el tiempo son la mayoría. */}
             {revocados.length > 0 && (
               <div className="pt-1">
                 <button
@@ -342,6 +516,16 @@ export default function AgentsTab() {
       </div>
 
       <WakeConfigCard />
+
+      {moving && (
+        <MoveToDialog
+          token={moving}
+          folders={folders}
+          busy={busyId === moving.id}
+          onPick={folderId => moveToken(moving, folderId)}
+          onClose={() => setMoving(null)}
+        />
+      )}
 
       {/* Modal: token revelado una sola vez */}
       {revealed && (

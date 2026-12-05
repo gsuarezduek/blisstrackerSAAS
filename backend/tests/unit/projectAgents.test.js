@@ -14,6 +14,7 @@ jest.mock('../../src/lib/prisma', () => ({
   projectService:{ deleteMany: jest.fn() },
   workspaceMember: { findMany: jest.fn() },
   mcpToken:      { findMany: jest.fn() },
+  agentFolder:     { updateMany: jest.fn() },
   notification:  { createMany: jest.fn() },
   $transaction:  jest.fn(ops => Promise.all(ops)),
 }))

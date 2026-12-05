@@ -272,7 +272,13 @@ async function update(req, res, next) {
       data,
       include: includeDetails,
     })
-    const extraWrites = [monthlyHoursLogWrite, chatChannelWrite].filter(Boolean)
+    // Las carpetas de agentes vinculadas muestran el nombre del proyecto en vivo, pero
+    // guardan una copia para cuando el proyecto ya no exista (AgentFolder.project es
+    // SetNull): se mantiene al día acá, así la carpeta queda con el último nombre.
+    const folderRenameWrite = typeof name === 'string' && name.trim()
+      ? prisma.agentFolder.updateMany({ where: { projectId }, data: { name: name.trim().slice(0, 80) } })
+      : null
+    const extraWrites = [monthlyHoursLogWrite, chatChannelWrite, folderRenameWrite].filter(Boolean)
     const project = (teamOps.length + extraWrites.length) > 0
       ? (await prisma.$transaction([...teamOps, projectUpdate, ...extraWrites]))[teamOps.length]
       : await projectUpdate

@@ -1446,7 +1446,15 @@ Un agente no es solo un token: tiene **nombre, color, rol de equipo y una ficha 
 - Se editan su nombre, su color, su rol y la descripción de qué hace desde **Panel → Equipo**, en el bloque "Agentes de IA" (o desde Preferencias → Agentes IA si es tuyo).
 - Se suman al **equipo de un proyecto** igual que una persona, desde el botón "Editar" del equipo en la ficha del proyecto. Lo puede hacer un admin o cualquiera que ya sea del equipo de ese proyecto. Es una etiqueta para ordenar: el agente igual puede trabajar en cualquier proyecto si se lo pedís.
 - En la pestaña **Tareas** de cada proyecto, lo que hace cada agente sale en su propia tarjeta en vez de mezclado con las tareas de su dueño, y podés filtrar por responsable.
-- Si necesitás cambiarle el token (porque se filtró, por ejemplo), usá **Rotar token**: le das una credencial nueva sin perder su nombre, sus proyectos ni su historial.`,
+- Si necesitás cambiarle el token (porque se filtró, por ejemplo), usá **Rotar token**: le das una credencial nueva sin perder su nombre, sus proyectos ni su historial.
+
+## Ordenar tus agentes en carpetas
+
+En **Preferencias → Agentes IA** podés agrupar tus agentes en carpetas (son tuyas: nadie más las ve). Con **+ Nueva carpeta** escribís un nombre o elegís un proyecto: si la vinculás a un proyecto, cada agente que pongas ahí **se suma solo al equipo de ese proyecto**, y al sacarlo de la carpeta deja ese equipo (salvo que alguien lo haya sumado a mano desde el proyecto).
+
+- Cada agente se ve en una fila corta; tocala para ver su configuración (recordatorio y avisos).
+- Para cambiarlo de carpeta usá **Mover a…** en su menú "⋯" (en la computadora también podés arrastrarlo).
+- Para vincular una carpeta a un proyecto tenés que estar en el equipo de ese proyecto (o ser admin).`,
         tips: [
           'Si el agente no parece conocer las reglas, pedile: "leé bliss_guide y whoami antes de seguir".',
           'Un token por agente o dispositivo: así podés revocar uno sin cortar los demás, y cada uno aparece con su propio nombre y color en todo BlissTracker.',
@@ -1539,7 +1547,7 @@ Las que tienen efecto hacia afuera o consumen IA: mandarle algo al cliente (un W
 
 ## Revocar
 
-En **Preferencias → Agentes IA** ves tus tokens con su último uso y un botón **Revocar**. Revocar corta el acceso al instante.
+En **Preferencias → Agentes IA** ves tus agentes con su último uso; **Revocar** está en el menú "⋯" de cada uno. Revocar corta el acceso al instante.
 
 Cuando un admin **desactiva a una persona**, todos sus tokens se revocan solos. Si la reactivan, tiene que generar uno nuevo.
 

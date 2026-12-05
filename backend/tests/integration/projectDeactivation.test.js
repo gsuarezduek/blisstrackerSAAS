@@ -3,6 +3,7 @@ jest.mock('../../src/lib/prisma', () => ({
   workspaceMember: { findUnique: jest.fn() },
   project:         { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
   projectMember:   { findUnique: jest.fn(), findMany: jest.fn() },
+  agentFolder:     { updateMany: jest.fn() },
   chatChannel:     { updateMany: jest.fn() },
   $transaction:    jest.fn(arg => Array.isArray(arg) ? Promise.all(arg) : arg),
 }))

@@ -74,6 +74,7 @@ backend/
       youtubeRetention.test.js            # datos de YouTube: desconectar programa el borrado a 6 días sin estirar plazos, reconectar con la misma cuenta cancela y con otra borra, el borrado quita solo la sección YouTube de los informes e invalida el portal; cron diario con reloj simulado (caída verificada contra Google, un error de red no programa, huérfanos, avisos a los 14 días y 'Quedan N días', antes de borrar vuelve a probar); refresco de títulos/miniaturas y videos borrados
       inactiveWorkspaces.test.js          # borrado por inactividad: "inactivo desde" (último ingreso / creación / marca quitada a mano), exentos (billing, Stripe viva, a mano), barrido (apagado cancela marcas, freno por retención de logins, avisos 7 y 1 día una sola vez, levanta marcas) y la verificación final antes de borrar
       googleCalendarRetention.test.js     # Google Calendar: desconectar borra la copia de eventos y desvincula las reuniones empujadas en la misma transacción, sin conexión igual limpia, caídas hace más de 30 días se sueltan
+      agentFolders.test.js                # carpetas de agentes: entrar suma con viaFolder sin pisar una fila manual, salir borra solo las viaFolder, entre carpetas del mismo proyecto no toca nada, revocados no entran, vincular/desvincular/cambiar/archivar/desarchivar/borrar, regla de vinculación y unicidad
     integration/
       superadminListWorkspaces.test.js    # GET /superadmin/workspaces: último ingreso por workspace (null si nunca), tokens del mes en curso y estado de borrado/inactividad
       superadminInactivity.test.js        # excluir del borrado por inactividad (levanta la marca), cancelar una eliminación programada, y que record-login no registre las sesiones de Impersonar
@@ -86,6 +87,7 @@ backend/
       announcements.controller.test.js
       backlog.test.js
       projectLinks.test.js
+      agentFolders.test.js                # /agent-folders y el folderId de /mcp-tokens: solo mis carpetas con viaFolderCount, vincular a un proyecto donde no estoy → 403, nombre repetido → 409, carpeta o agente ajeno → 404, el token nace en la carpeta y mover suma al equipo del proyecto vinculado
       projectTeam.test.js                 # PUT /projects/:id/team: un miembro del equipo suma personas y agentes (aviso a quien entra, nunca a uno mismo), no miembro → 403, admin sigue pudiendo, agente ajeno/revocado y persona inactiva se descartan, proyecto privado de afuera → 403, un miembro no saca a otra persona (403) pero sí sale él y saca agentes
       projectModules.test.js              # Marketing/Contenido por proyecto: el gate de las dos secciones (404, no 403, ni para un admin), que el gate de privacidad corre primero, el endpoint que los prende/apaga (una clave ausente no pisa la otra) y las piezas que dejan de aparecer en el buscador global
       projectTasksShape.test.js           # la pestaña Tareas del proyecto re-mapea la fila con un `shape()`: fija que lleve `userId`/`createdById` (el detalle los usa para mostrar Completar y editar) y el `_count.files` filtrado del badge 📎
@@ -133,6 +135,7 @@ frontend/
       linkify.test.jsx
       webTabDates.test.js                 # getDateParams, formatDateLabel, currentMonthStr, prevMonthStr
     lib/
+      agentFolders.test.js              # Preferencias → Agentes IA: groupAgents (Sin carpeta al final, archivadas y revocados aparte, carpeta desaparecida no esconde al agente, búsqueda), linkableProjects (activos, visibles, donde estoy, sin otra carpeta mía vinculada) y el aviso de salida del equipo
       googleDisconnect.test.js          # confirm de desconectar algo de Google: "última conexión" (se revoca en Google) vs. la lista de dónde sigue conectada, la fecha de borrado de YouTube, y solo la pregunta si la cuenta es desconocida
     components/
       teamTabDeactivate.test.jsx        # diálogo de desactivar: directo si no hay tareas ni nada en EOS, se abre con solo EOS y exige destino (o "sin responsable"), y elegir destino de tareas precarga el de EOS
@@ -144,6 +147,7 @@ frontend/
       finanzasInvestment.test.jsx       # cuenta sin saldo inicial; el tipo "Cuenta de inversión" sugiere Inversión + fondos; cualquier cuenta pasa a Inversión; Saldos muestra "Inversión en USD" aparte y las cuentas en dos bloques
       finanzasCharts.test.jsx           # gráficos de Finanzas: `niceScale`/`fmtCompactMoney`, tooltip y tabla de facturado vs. cobrado, tramos de antigüedad que filtran Clientes, evolución del disponible plegada que se pide al abrir, selector de entidad de Resumen (`none`)
       taskCommentsModalComplete.test.jsx # "Completar" en el detalle de la tarea: la pendiente pide duración opcional, en curso/pausada en un click, no aparece en ajenas/bloqueadas/completadas
+      preferencesAgentFolders.test.jsx  # Preferencias → Agentes IA: secciones por carpeta (Sin carpeta al final), plegado recordado, fila que se despliega, Mover a… sin desplegar la fila, nueva carpeta con sugerencia de proyectos o por nombre, aviso al borrar una vinculada, token que nace en la carpeta, búsqueda
       projectTeamModal.test.jsx         # TeamModal del proyecto: un no admin no ve la X de otra persona pero sí puede salir él y sacar agentes, un admin ve todas, y el error del backend se muestra
       projectAccesos.test.jsx           # la fila de un acceso: quién lo cargó y quién lo editó, y que un acceso viejo sin autor no se lo invente
       monthlyTrendChart.test.jsx        # gráfico de 12 meses de Web → Analytics: un mes sin dato es "s/d" y no una barra en cero, el tooltip con visitas/eventos/variación, el aviso del mes en curso, y el espejo del catálogo GA4 (formato de tasa/duración y valores crudos como "202611")

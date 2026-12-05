@@ -57,6 +57,15 @@ en adelante; `ADDED_TO_PROJECT` se notifica ahí, ~L308).
 
 ## Fase 2: carpetas de agentes
 
+> **Estado (5/12/2026): implementada.** Migración `agent_folders`, `services/agentFolders.service.js`,
+> `/api/agent-folders`, `folderId` en `/api/mcp-tokens` y la pantalla nueva. Decisiones por defecto aplicadas tal
+> cual (carpetas personales; la asociación vive mientras el agente esté en la carpeta; sin sincronización inversa).
+> Además: una carpeta archivada no aporta proyecto (archivar = salir, desarchivar = entrar, con la misma validación
+> que vincular) y solo se puede vincular a un proyecto **activo**. El caso "sumarlo a mano cuando ya estaba por la
+> carpeta → `viaFolder: false`" no tiene camino en la UI (un agente que ya está en el equipo no se ofrece para
+> agregar), así que no se implementó. Arrastrar y soltar salió barato (HTML5, solo computadora). Falta probarla a
+> 375px en un navegador real. Detalle en "Carpetas de agentes", `docs/claude/agentes-ia.md`.
+
 ### Datos (migración)
 
 ```

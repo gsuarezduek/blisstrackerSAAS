@@ -4,6 +4,7 @@ const { generateToken } = require('../lib/mcpTokens')
 const { assertPublicUrl } = require('../lib/safeUrl')
 const { encrypt } = require('../lib/encryption')
 const { DEFAULT_MODEL, DEFAULT_API_URL, WAKE_PROVIDERS } = require('../services/agentWake.service')
+const { moveAgents, getOwnFolder } = require('../services/agentFolders.service')
 
 // Autoadministración de tokens de McpToken desde el propio perfil del usuario
 // (Preferencias → Agentes IA) — a diferencia de backend/scripts/mcp-*-token.js
@@ -16,6 +17,12 @@ const TOKEN_SELECT = {
   id: true, label: true, createdAt: true, lastUsedAt: true, revokedAt: true, workReminderMins: true,
   webhookUrl: true, webhookSecret: true, webhookLastAt: true, webhookLastStatus: true,
   wakeEnabled: true, wakeLastAt: true, wakeLastStatus: true,
+  // Identidad, para la fila compacta (avatar, rol, descripción).
+  color: true, teamRole: true, description: true,
+  // Carpeta personal (ver "Carpetas de agentes" en docs/claude/agentes-ia.md). Va acá,
+  // en lo del dueño, y NO en el roster /api/agents: las carpetas son de cada uno.
+  folderId: true,
+  folder: { select: { id: true, name: true, projectId: true, archivedAt: true } },
   // Intentos rechazados que SÍ se pueden atribuir a este token (ver
   // services/mcpAuthFailure.service.js): un conector que quedó apuntando a un token
   // revocado. Los rechazos por un valor que no coincide con ningún hash son anónimos
@@ -55,16 +62,34 @@ async function listMine(req, res, next) {
 async function createMine(req, res, next) {
   try {
     const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 120) : ''
-    const { token, tokenHash } = generateToken()
+    const workspaceId = req.workspace.id
+    const userId = req.user.userId
 
-    const row = await prisma.mcpToken.create({
-      data: { workspaceId: req.workspace.id, userId: req.user.userId, tokenHash, label: label || null },
+    // `folderId` opcional: el token nace en esa carpeta (y, si está vinculada, en el
+    // equipo de su proyecto). Se valida ANTES de crear para no dejar un token suelto
+    // por una carpeta inexistente.
+    const folderId = req.body?.folderId ?? null
+    if (folderId !== null) {
+      const folder = await getOwnFolder({ workspaceId, userId, folderId })
+      if (folder.archivedAt) return res.status(400).json({ error: 'La carpeta está archivada' })
+    }
+
+    const { token, tokenHash } = generateToken()
+    let row = await prisma.mcpToken.create({
+      data: { workspaceId, userId, tokenHash, label: label || null },
       select: TOKEN_SELECT,
     })
+    if (folderId !== null) {
+      await moveAgents({ workspaceId, userId, agentIds: [row.id], folderId })
+      row = await prisma.mcpToken.findUnique({ where: { id: row.id }, select: TOKEN_SELECT })
+    }
 
     // El valor en claro se devuelve UNA sola vez — no queda persistido (solo su hash).
     res.status(201).json({ ...row, token })
-  } catch (err) { next(err) }
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message })
+    next(err)
+  }
 }
 
 async function revokeMine(req, res, next) {
@@ -108,6 +133,8 @@ async function destroyMine(req, res, next) {
 //   { workReminderMins } — cada cuánto se le recuerda registrar en qué trabaja (0 = nunca)
 //   { webhookUrl }       — a dónde avisarle cuando hay una novedad ('' o null = sin webhook)
 //   { wakeEnabled }      — si el backend lo invoca por la API del proveedor
+//   { folderId }         — moverlo a una carpeta propia (null = "Sin carpeta"); aplica
+//                          la entrada/salida del equipo del proyecto vinculado
 async function updateMine(req, res, next) {
   try {
     const id = Number(req.params.id)
@@ -149,11 +176,22 @@ async function updateMine(req, res, next) {
 
     if (req.body?.wakeEnabled !== undefined) data.wakeEnabled = !!req.body.wakeEnabled
 
-    if (!Object.keys(data).length) return res.status(400).json({ error: 'Nada que actualizar' })
+    const moving = req.body?.folderId !== undefined
+    if (!Object.keys(data).length && !moving) return res.status(400).json({ error: 'Nada que actualizar' })
 
-    const updated = await prisma.mcpToken.update({ where: { id }, data, select: TOKEN_SELECT })
+    if (moving) {
+      await moveAgents({
+        workspaceId: req.workspace.id, userId: req.user.userId, agentIds: [id], folderId: req.body.folderId,
+      })
+    }
+    const updated = Object.keys(data).length
+      ? await prisma.mcpToken.update({ where: { id }, data, select: TOKEN_SELECT })
+      : await prisma.mcpToken.findUnique({ where: { id }, select: TOKEN_SELECT })
     res.json(updated)
-  } catch (err) { next(err) }
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message })
+    next(err)
+  }
 }
 
 // ─── Despertador: config del workspace ───────────────────────────────────────

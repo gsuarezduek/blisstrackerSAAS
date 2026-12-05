@@ -253,6 +253,7 @@ model Workspace {
   whatsappBotEscalations     WhatsappBotEscalation[]
   deviceTokens               DeviceToken[]
   mcpTokens                  McpToken[]
+  agentFolders               AgentFolder[]
   marketingRefreshJobs       MarketingRefreshJob[]
   calendarEvents             CalendarEvent[]
   calendarEventParticipants  CalendarEventParticipant[]
@@ -546,6 +547,7 @@ model User {
   dismissedFindings                 DismissedFinding[]
   deviceTokens                      DeviceToken[]
   mcpTokens                         McpToken[]
+  agentFolders                      AgentFolder[]
   marketingRefreshJobsRequested     MarketingRefreshJob[]
   calendarEventsOrganized           CalendarEvent[]             @relation("CalendarEventOrganizer")
   calendarEventParticipations       CalendarEventParticipant[]  @relation("CalendarEventParticipant")
@@ -754,6 +756,7 @@ model Project {
   services                 ProjectService[]
   members                  ProjectMember[]
   agents                   ProjectAgent[]
+  agentFolders             AgentFolder[]
   stars                    ProjectStar[]
   notifications            Notification[]
   links                    ProjectLink[]
@@ -962,6 +965,10 @@ model ProjectAgent {
   agentId   Int
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   agent     McpToken @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  // true = la puso una carpeta de agentes vinculada al proyecto (AgentFolder.projectId);
+  // false = la cargó alguien a mano desde el equipo del proyecto. Sacar al agente de la
+  // carpeta borra solo las filas viaFolder, nunca una cargada a mano.
+  viaFolder Boolean  @default(false)
 
   @@id([projectId, agentId])
   @@index([agentId])
@@ -5454,7 +5461,41 @@ model McpToken {
   authFailures             McpAuthFailure[]
   projects                 ProjectAgent[]
 
+  // Carpeta de Preferencias → Agentes IA (una o ninguna). Es del dueño del token: el
+  // orden es personal y no viaja en el roster /api/agents.
+  folderId Int?
+  folder   AgentFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+
   @@index([workspaceId])
+  @@index([folderId])
+}
+
+// Carpeta personal para ordenar los agentes propios en Preferencias → Agentes IA. Un
+// solo nivel. Si está vinculada a un proyecto (`projectId`), los agentes que entran se
+// suman al equipo de ese proyecto con ProjectAgent.viaFolder = true, y salen de él al
+// salir de la carpeta (services/agentFolders.service.js). `name` se guarda siempre:
+// vinculada, la UI muestra el nombre del proyecto en vivo, y si el proyecto se borra la
+// carpeta queda libre con el último nombre (se actualiza al renombrar el proyecto).
+// La unicidad de nombre (sin distinguir mayúsculas) y de proyecto por dueño la valida el
+// controller entre las carpetas no archivadas.
+model AgentFolder {
+  id          Int       @id @default(autoincrement())
+  workspaceId Int
+  userId      Int
+  name        String
+  projectId   Int?
+  sortOrder   Int       @default(0)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  agents    McpToken[]
+
+  @@index([workspaceId, userId])
+  @@index([projectId])
 }
 
 // Intentos de autenticación de MCP que fueron rechazados (ver mcp/auth.js).
