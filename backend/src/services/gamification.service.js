@@ -234,8 +234,11 @@ async function leaderboardAutoMetric(game) {
   const tz = await workspaceTz(game.workspaceId)
   const cfg = game.config || {}
   const projectIds = Array.isArray(cfg.projectIds) ? cfg.projectIds.map(Number) : null
+  // Sin proyectos privados: el ranking lo ve todo el workspace (y el mail de fin de
+  // juego también), y mostraría métricas de Marketing (seguidores, gasto en anuncios)
+  // de un proyecto que solo ve su equipo.
   const projects = await prisma.project.findMany({
-    where: { workspaceId: game.workspaceId, active: true, ...(projectIds?.length ? { id: { in: projectIds } } : {}) },
+    where: { workspaceId: game.workspaceId, active: true, isPrivate: false, ...(projectIds?.length ? { id: { in: projectIds } } : {}) },
     select: { id: true, name: true, domainRating: true },
   })
   const months = monthsBetween(game.startDate, game.endDate, tz)

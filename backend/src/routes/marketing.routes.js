@@ -70,8 +70,9 @@ router.use(moduleAccessGuard('marketing'))
 // Gate de proyectos privados — por prefijo de path (no router.param): acá ':id'
 // se reusa para otra cosa en rutas que no son de proyecto (ej. '/geo/audits/:id'
 // es el id del GeoAudit). Ver middleware/projectPrivacy.js y concepto "Proyectos
-// privados" en CLAUDE.md. '/summary/*' y los *-auth-url/callback de arriba no
-// matchean este prefijo, siguen abiertos como siempre (son cross-proyecto o sin auth).
+// privados" en CLAUDE.md. '/summary/*', '/geo/*' y los *-auth-url/callback no
+// matchean este prefijo: los resúmenes y GEO filtran con visibleProjectWhere, y cada
+// *-auth-url busca el proyecto (que viaja en ?projectId=) con ese mismo filtro.
 //
 // El mismo middleware resuelve el gate de módulo por proyecto: un proyecto con
 // Marketing apagado no existe para esta sección (404), tampoco para las tools de

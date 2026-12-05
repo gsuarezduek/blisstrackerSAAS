@@ -1,6 +1,7 @@
 const axios  = require('axios')
 const { signState, verifyState } = require('../lib/oauthState')
 const prisma = require('../lib/prisma')
+const { visibleProjectWhere } = require('../lib/projectAccess')
 const { encrypt } = require('../lib/encryption')
 const { listAdminOrganizations } = require('../services/linkedin.service')
 const { oauthReturnBase } = require('../lib/publicUrls')
@@ -37,7 +38,7 @@ async function getLinkedinAuthUrl(req, res, next) {
     }
 
     const project = await prisma.project.findFirst({
-      where:  { id: Number(projectId), workspaceId: req.workspace.id },
+      where:  { id: Number(projectId), workspaceId: req.workspace.id, ...visibleProjectWhere(req) },
       select: { id: true },
     })
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })

@@ -142,7 +142,14 @@ Leer antes `docs/claude/chat.md` y `docs/claude/proyectos.md`. El criterio de ac
 - [x] `controllers/tasks/following.controller.js:8` `findTaskInWorkspace`: sumar el chequeo de privacidad. *Hecho: `findVisibleTask`. Además "Seguidas" filtra con `filterVisibleTasks`.*
 - [x] `controllers/tasks/lifecycle.controller.js` ~895 `editTask`: verificar y corregir. *Hecho: mover a un privado y reasignar adentro de uno siguen la barrera de `create`, antes de crear el WorkDay del nuevo responsable. Las @menciones nuevas resuelven solo contra el equipo y los admins (`mentionableUsers`).*
 - [x] Endpoints de Marketing entre proyectos: según la decisión del dueño. *Hecho con la opción recomendada (respetar la privacidad); el dueño pidió seguir con la fase sin objetarla. Helper `visibleProjectWhere(req)` en `lib/projectAccess.js`, aplicado a `/summary/*` (el de informes devolvía el `token` público de cada informe), pendientes, feedback y Mailing. También a todas las rutas GEO, que no cuelgan de `/projects/:id` y no miraban la privacidad. El estado de un refresco masivo lo ve quien lo pidió o un admin.*
-- [ ] Buscar otros `findFirst({ where: { id, workspaceId } })` sobre `Task`, `Project`, `ChatChannel` y `ContentPiece` que no apliquen la privacidad. Corregirlos o dejarlos anotados.
+- [x] Buscar otros `findFirst({ where: { id, workspaceId } })` sobre `Task`, `Project`, `ChatChannel` y `ContentPiece` que no apliquen la privacidad. Corregirlos o dejarlos anotados. *Hecho (inventario de unos 260 accesos, cruzados con los gates de cada ruta).*
+  - *Corregido:*
+    - *el ranking de juegos de métrica mostraba métricas de Marketing de privados (seguidores, gasto en anuncios) a todo el workspace; ahora los excluye;*
+    - *las seis `*/auth-url` de OAuth dejaban conectar o pisar la integración de un privado ajeno; ahora filtran con `visibleProjectWhere`.*
+  - *Anotado, sin tocar:*
+    - *nombres de proyectos privados en el perfil de una persona y en la ficha de un agente (`projects.list` trata el nombre como no secreto);*
+    - *Finanzas deja vincular un cliente a un privado.*
+- [ ] **Pendiente (decisión de producto):** Reuniones (participantes y to-dos), "Enviar al dashboard" de Contenido y las acciones de Ventas crean tareas en un proyecto privado para alguien de afuera del equipo, sin la regla de `create`. ¿Se les aplica la misma barrera? Recomendado: sí, con el mismo mensaje de error.
 
 ### 2.5 XSS en ventanas de impresión y CSP
 - **Evidencia:** `frontend/src/components/eos/personas/accountabilityHelpers.js:25-27,84-85` mete `${person}` en HTML y lo pasa a `document.write`; el backend solo hace `trim()` del nombre. Mismo patrón probable en `printVTO.js`, `printGeoAudit.js` y `printProcess.js`. El token vive en `localStorage` y `frontend/vercel.json` no define CSP.

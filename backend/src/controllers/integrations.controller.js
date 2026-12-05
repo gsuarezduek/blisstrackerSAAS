@@ -10,7 +10,7 @@ const { saveCurrentMonthSnapshotSafe } = require('../services/analyticsSnapshot.
 const { clearCache: clearGscCache } = require('../services/googleSearchConsole.service')
 const { SOURCES, resolveConnections } = require('../lib/connectionCatalog')
 const { MARKETING_PROJECT_WHERE, isProjectModuleEnabled } = require('../lib/projectModules')
-const { isAdmin } = require('../lib/projectAccess')
+const { isAdmin, visibleProjectWhere } = require('../lib/projectAccess')
 const { oauthReturnBase } = require('../lib/publicUrls')
 
 // GA4 y Search Console comparten el mismo scope set — una sola auth sirve para ambos
@@ -95,7 +95,7 @@ async function getAuthUrl(req, res, next) {
     }
 
     const project = await prisma.project.findFirst({
-      where: { id: Number(projectId), workspaceId: req.workspace.id },
+      where: { id: Number(projectId), workspaceId: req.workspace.id, ...visibleProjectWhere(req) },
       select: { id: true },
     })
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })
