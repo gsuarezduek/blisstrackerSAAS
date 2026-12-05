@@ -53,6 +53,25 @@ export function fmtBytes(bytes) {
   return `${val.toFixed(val >= 100 || i === 0 ? 0 : 1)} ${units[i]}`
 }
 
+// Encabezado de columna ordenable (mismo patrón que ProductivityTab.jsx). Lo usan
+// Workspaces y Agentes IA; `align="right"` para las columnas numéricas.
+export function SortTh({ label, col, sortBy, sortDir, onSort, align = 'left', title }) {
+  const active = sortBy === col
+  return (
+    <th className={`px-4 py-2.5 font-medium whitespace-nowrap ${align === 'right' ? 'text-right' : 'text-left'}`} title={title}>
+      <button
+        onClick={() => onSort(col)}
+        className={`inline-flex items-center gap-1 transition-colors ${
+          active ? 'text-gray-700 dark:text-gray-200' : 'hover:text-gray-600 dark:hover:text-gray-300'
+        }`}
+      >
+        {label}
+        <span className={active ? 'opacity-100' : 'opacity-0'}>{sortDir === 'asc' ? '▲' : '▼'}</span>
+      </button>
+    </th>
+  )
+}
+
 export function StatusBadge({ status }) {
   const s = STATUS_LABELS[status] || { label: status, color: 'bg-gray-100 text-gray-600' }
   return (

@@ -12,7 +12,7 @@ async function listWorkspaces(req, res, next) {
     const { computeAllWorkspacesStorageUsage } = require('../../services/workspaceStorage.service')
     const monthStart = startOfCurrentMonth()
 
-    const [workspaces, tokenUsageRaw, storageUsageRaw] = await Promise.all([
+    const [workspaces, tokenUsageRaw, storageUsageRaw, lastLoginRaw] = await Promise.all([
       prisma.workspace.findMany({
         orderBy: { createdAt: 'desc' },
         include: {
@@ -31,6 +31,13 @@ async function listWorkspaces(req, res, next) {
         _sum:    { inputTokens: true, outputTokens: true },
       }),
       computeAllWorkspacesStorageUsage(),
+      // Último ingreso de cualquier miembro al workspace (login con email o Google).
+      // La impersonación desde SuperAdmin no escribe en UserLogin, así que no cuenta.
+      prisma.userLogin.groupBy({
+        by:    ['workspaceId'],
+        where: { workspaceId: { not: null } },
+        _max:  { loginAt: true },
+      }),
     ])
 
     // Mapear consumo mensual por workspaceId
@@ -45,6 +52,11 @@ async function listWorkspaces(req, res, next) {
       storageByWs[r.workspaceId] = r.total
     }
 
+    const lastLoginByWs = {}
+    for (const r of lastLoginRaw) {
+      lastLoginByWs[r.workspaceId] = r._max.loginAt
+    }
+
     res.json(workspaces.map(w => ({
       id:                w.id,
       name:              w.name,
@@ -53,6 +65,7 @@ async function listWorkspaces(req, res, next) {
       timezone:          w.timezone,
       trialEndsAt:       w.trialEndsAt,
       createdAt:         w.createdAt,
+      lastLoginAt:       lastLoginByWs[w.id] ?? null,
       memberCount:       w._count.members,
       projectCount:      w._count.projects,
       subscription:      w.subscription,

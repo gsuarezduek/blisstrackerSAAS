@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import api from '../../api/client'
 import LoadingSpinner from '../../components/LoadingSpinner'
-import { timeAgo } from './shared'
+import { timeAgo, SortTh } from './shared'
 import { matchesAnyField } from '../../utils/textSearch'
 
 // Visibilidad global (todos los workspaces) de los tokens de MCP/Agentes IA — solo
@@ -28,24 +28,6 @@ function sortValue(t, col) {
     case 'status':     return t.revokedAt ? 1 : 0 // activos primero en asc
     default:           return 0
   }
-}
-
-// Encabezado de columna ordenable — mismo patrón que ProductivityTab.jsx.
-function SortTh({ label, col, sortBy, sortDir, onSort }) {
-  const active = sortBy === col
-  return (
-    <th className="px-4 py-2.5 font-medium">
-      <button
-        onClick={() => onSort(col)}
-        className={`inline-flex items-center gap-1 transition-colors ${
-          active ? 'text-gray-700 dark:text-gray-200' : 'hover:text-gray-600 dark:hover:text-gray-300'
-        }`}
-      >
-        {label}
-        <span className={active ? 'opacity-100' : 'opacity-0'}>{sortDir === 'asc' ? '▲' : '▼'}</span>
-      </button>
-    </th>
-  )
 }
 
 export function SectionMcpTokens() {
