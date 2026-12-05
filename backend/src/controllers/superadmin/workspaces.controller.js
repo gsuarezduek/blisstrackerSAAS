@@ -390,22 +390,24 @@ async function impersonate(req, res, next) {
     const workspace = await prisma.workspace.findUnique({ where: { id: Number(workspaceId) } })
     if (!workspace) return res.status(404).json({ error: 'Workspace no encontrado' })
 
-    // Buscar owner, luego admin, luego cualquier miembro activo
+    // Buscar owner, luego admin, luego cualquier miembro activo. Del usuario solo
+    // hace falta lo que va en el token (no el legajo: DNI, banco, salud…).
+    const userSelect = { select: { id: true, name: true, email: true } }
     const member = await prisma.workspaceMember.findFirst({
       where: { workspaceId: workspace.id, active: true },
       orderBy: [
         { role: 'asc' }, // owner < admin < member alfabéticamente no aplica, usamos includes
       ],
-      include: { user: true },
+      include: { user: userSelect },
     })
 
     // Priorizar owner > admin > member
     const ownerMember = await prisma.workspaceMember.findFirst({
       where: { workspaceId: workspace.id, active: true, role: 'owner' },
-      include: { user: true },
+      include: { user: userSelect },
     }) || await prisma.workspaceMember.findFirst({
       where: { workspaceId: workspace.id, active: true, role: 'admin' },
-      include: { user: true },
+      include: { user: userSelect },
     }) || member
 
     if (!ownerMember) return res.status(404).json({ error: 'No hay miembros activos en este workspace' })
