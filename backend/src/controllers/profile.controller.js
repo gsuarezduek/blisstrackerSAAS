@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
 const jwt = require('jsonwebtoken')
 const prisma = require('../lib/prisma')
+const { WITH_SECRETS, checkPassword } = require('../lib/userSecrets')
 const { workspaceUrl } = require('../lib/publicUrls')
 const { resolveLegajoFields, coerceCustomValue, BUILTIN_KEYS } = require('../lib/legajoCatalog')
 const { sendEmailChangeVerification } = require('../services/email.service')
@@ -303,8 +304,8 @@ async function changePassword(req, res, next) {
     const pwErr = validatePassword(newPassword)
     if (pwErr) return res.status(400).json({ error: pwErr })
 
-    const user = await prisma.user.findUnique({ where: { id: req.user.userId } })
-    const valid = await bcrypt.compare(currentPassword, user.password)
+    const user = await prisma.user.findUnique({ where: { id: req.user.userId }, omit: WITH_SECRETS })
+    const valid = await checkPassword(user, currentPassword)
     if (!valid) {
       return res.status(400).json({ error: 'La contraseña actual es incorrecta' })
     }
@@ -351,8 +352,8 @@ async function requestEmailChange(req, res, next) {
       return res.status(400).json({ error: 'El email no es válido' })
     }
 
-    const user = await prisma.user.findUnique({ where: { id: req.user.userId } })
-    const valid = await bcrypt.compare(password, user.password)
+    const user = await prisma.user.findUnique({ where: { id: req.user.userId }, omit: WITH_SECRETS })
+    const valid = await checkPassword(user, password)
     if (!valid) {
       return res.status(400).json({ error: 'La contraseña es incorrecta' })
     }
@@ -403,8 +404,8 @@ async function assertCurrentPassword(userId, password) {
     err.status = 400
     throw err
   }
-  const user = await prisma.user.findUnique({ where: { id: userId } })
-  const valid = user && await bcrypt.compare(password, user.password)
+  const user = await prisma.user.findUnique({ where: { id: userId }, omit: WITH_SECRETS })
+  const valid = await checkPassword(user, password)
   if (!valid) {
     const err = new Error('La contraseña es incorrecta')
     err.status = 400

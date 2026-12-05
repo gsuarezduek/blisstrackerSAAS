@@ -40,6 +40,7 @@ const inv = {
 }
 const existingUser = {
   id: 5, name: 'Ana', email: 'ana@test.com', password: 'hashed', isSuperAdmin: false,
+  totpSecret: null, totpConfirmedAt: null, // sin 2FA = null, no ausente (lib/userSecrets.js)
 }
 
 function authHeader(userId, role) {

@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const prisma = require('../../lib/prisma')
+const { WITH_SECRETS, checkPassword } = require('../../lib/userSecrets')
 const stripe  = require('../../lib/stripe')
 const { sendPlatformNotification, platformCard } = require('../../services/email.service')
 const { getSetting } = require('../../lib/platformSettings')
@@ -110,9 +111,12 @@ async function createWorkspace(req, res, next) {
       // Registro público: si el email ya tiene cuenta, verificar que la contraseña sea correcta
       // (autenticación, no alta — no se le aplica la política de largo mínimo de una contraseña nueva).
       // Case-insensitive: el email de una cuenta existente puede tener otro casing (ver normalizeEmail).
-      existingOwner = await prisma.user.findFirst({ where: { email: { equals: ownerEmail, mode: 'insensitive' } } })
+      existingOwner = await prisma.user.findFirst({
+        where: { email: { equals: ownerEmail, mode: 'insensitive' } },
+        omit:  WITH_SECRETS,
+      })
       if (existingOwner) {
-        const valid = await bcrypt.compare(ownerPassword, existingOwner.password)
+        const valid = await checkPassword(existingOwner, ownerPassword)
         if (!valid) {
           return res.status(401).json({ error: 'Ya existe una cuenta con ese email. La contraseña ingresada es incorrecta.' })
         }

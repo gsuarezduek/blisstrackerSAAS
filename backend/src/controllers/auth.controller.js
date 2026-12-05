@@ -7,6 +7,7 @@ const { OAuth2Client } = require('google-auth-library')
 const { isSalesUser } = require('../middleware/workspace')
 const { getAllModuleAccess } = require('../lib/moduleAccess')
 const prisma = require('../lib/prisma')
+const { WITH_SECRETS, checkPassword } = require('../lib/userSecrets')
 const { workspaceUrl } = require('../lib/publicUrls')
 const { validatePassword } = require('../lib/passwordPolicy')
 const { createAndSendVerificationEmail, RESEND_COOLDOWN_MS } = require('../lib/emailVerification')
@@ -147,10 +148,13 @@ async function login(req, res, next) {
       return res.status(400).json({ error: 'Email y contraseña requeridos' })
     }
 
-    const user = await prisma.user.findFirst({ where: { email: { equals: normalizeEmail(email), mode: 'insensitive' } } })
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: normalizeEmail(email), mode: 'insensitive' } },
+      omit:  WITH_SECRETS,
+    })
     if (!user) return res.status(401).json({ error: 'Credenciales inválidas' })
 
-    const valid = await bcrypt.compare(password, user.password)
+    const valid = await checkPassword(user, password)
     if (!valid) return res.status(401).json({ error: 'Credenciales inválidas' })
 
     if (hasMfa(user)) return respondMfaRequired(res, user, slug)
@@ -176,7 +180,7 @@ async function verifyMfa(req, res, next) {
 
     const challenge = verifyChallenge(mfaToken)
 
-    const user = await prisma.user.findUnique({ where: { id: challenge.userId } })
+    const user = await prisma.user.findUnique({ where: { id: challenge.userId }, omit: WITH_SECRETS })
     // Si el 2FA se desactivó entre el paso 1 y el 2, el desafío ya no aplica:
     // volver a empezar es más claro que emitir la sesión sin segundo factor.
     if (!user || !hasMfa(user)) {
@@ -334,7 +338,7 @@ async function resetPassword(req, res, next) {
       return res.status(400).json({ error: 'El enlace es inválido o ha expirado' })
     }
 
-    const user = await prisma.user.findUnique({ where: { id: resetToken.userId } })
+    const user = await prisma.user.findUnique({ where: { id: resetToken.userId }, omit: WITH_SECRETS })
     if (!user) return res.status(400).json({ error: 'El enlace es inválido o ha expirado' })
 
     let usedRecoveryCode = false
@@ -555,9 +559,14 @@ async function googleLogin(req, res, next) {
     // Preferimos el vínculo explícito por googleId (sobrevive a cambios de email y
     // funciona aunque el email de Google difiera del primario). Si no hay vínculo,
     // caemos al match por email (cuentas que entran con Google sin haberlo conectado).
-    let user = await prisma.user.findUnique({ where: { googleId: payload.sub } })
+    let user = await prisma.user.findUnique({ where: { googleId: payload.sub }, omit: WITH_SECRETS })
     const linkedByGoogleId = Boolean(user)
-    if (!user) user = await prisma.user.findFirst({ where: { email: { equals: normalizeEmail(payload.email), mode: 'insensitive' } } })
+    if (!user) {
+      user = await prisma.user.findFirst({
+        where: { email: { equals: normalizeEmail(payload.email), mode: 'insensitive' } },
+        omit:  WITH_SECRETS,
+      })
+    }
     if (!user) return res.status(404).json({ error: 'No existe una cuenta con ese email de Google' })
 
     // Con googleId ya vinculado, Google es la puerta que la persona eligió y no

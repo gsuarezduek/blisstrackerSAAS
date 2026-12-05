@@ -1,5 +1,5 @@
-const bcrypt = require('bcryptjs')
 const prisma = require('../lib/prisma')
+const { WITH_SECRETS, checkPassword } = require('../lib/userSecrets')
 const {
   generateSecret, buildOtpauthUri, buildQrDataUrl, verifyTotp,
   hasMfa, readSecret, encryptSecret,
@@ -18,12 +18,12 @@ const { sendMfaEnabledNotice, sendMfaDisabledNotice } = require('../services/ema
 
 async function requirePassword(req, res) {
   const { password } = req.body
-  const user = await prisma.user.findUnique({ where: { id: req.user.userId } })
+  const user = await prisma.user.findUnique({ where: { id: req.user.userId }, omit: WITH_SECRETS })
   if (!user) {
     res.status(404).json({ error: 'Usuario no encontrado' })
     return null
   }
-  if (!password || !(await bcrypt.compare(password, user.password))) {
+  if (!(await checkPassword(user, password))) {
     res.status(400).json({ error: 'La contraseña no es correcta' })
     return null
   }
@@ -74,7 +74,7 @@ async function setup(req, res, next) {
 async function confirm(req, res, next) {
   try {
     const { code } = req.body
-    const user = await prisma.user.findUnique({ where: { id: req.user.userId } })
+    const user = await prisma.user.findUnique({ where: { id: req.user.userId }, omit: WITH_SECRETS })
     if (!user) return res.status(404).json({ error: 'Usuario no encontrado' })
 
     if (hasMfa(user)) {

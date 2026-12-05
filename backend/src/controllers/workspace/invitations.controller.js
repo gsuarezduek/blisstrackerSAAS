@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
 const jwt = require('jsonwebtoken')
 const prisma = require('../../lib/prisma')
+const { WITH_SECRETS, checkPassword } = require('../../lib/userSecrets')
 const { sendInvitationEmail, sendMfaRecoveryCodeUsedNotice } = require('../../services/email.service')
 const { syncSeatsToStripe } = require('../billing.controller')
 const { reconcileWorkspaceTier } = require('../../services/billingTier.service')
@@ -137,7 +138,10 @@ async function joinWorkspace(req, res, next) {
 
     const workspaceId = inv.workspaceId
 
-    let user = await prisma.user.findFirst({ where: { email: { equals: inv.email, mode: 'insensitive' } } })
+    let user = await prisma.user.findFirst({
+      where: { email: { equals: inv.email, mode: 'insensitive' } },
+      omit:  WITH_SECRETS,
+    })
 
     if (!user) {
       // Usuario nuevo — requiere nombre y contraseña
@@ -153,7 +157,7 @@ async function joinWorkspace(req, res, next) {
     } else {
       // Cuenta que ya existe: la invitación no reemplaza a la contraseña ni al 2FA.
       if (!password) return res.status(400).json({ error: 'Contraseña requerida' })
-      const valid = await bcrypt.compare(password, user.password)
+      const valid = await checkPassword(user, password)
       if (!valid) return res.status(401).json({ error: 'Credenciales inválidas' })
 
       if (hasMfa(user)) {

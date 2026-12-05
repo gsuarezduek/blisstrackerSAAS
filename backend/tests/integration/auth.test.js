@@ -24,6 +24,9 @@ const mockUser = {
   name:         'Ana García',
   email:        'ana@test.com',
   password:     '$2a$10$hashedpassword',
+  // Como vuelve de la consulta con omit: WITH_SECRETS (sin 2FA = null, no ausente).
+  totpSecret:      null,
+  totpConfirmedAt: null,
   isSuperAdmin: false,
   active:       true,
   avatar:       'bee.png',

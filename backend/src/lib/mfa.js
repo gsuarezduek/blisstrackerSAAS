@@ -3,6 +3,7 @@ const { authenticator } = require('otplib')
 const QRCode = require('qrcode')
 const { encrypt, decrypt } = require('./encryption')
 const prisma = require('./prisma')
+const { assertLoaded } = require('./userSecrets')
 
 // Segundo factor por TOTP (RFC 6238) — la app de autenticación del teléfono
 // (Google Authenticator, 1Password, Authy…). Opt-in personal, global al usuario
@@ -56,11 +57,16 @@ function verifyTotp(secret, code) {
 // Un secret sin confirmar (enrolamiento abandonado a mitad de camino) NO cuenta
 // como 2FA activo: si contara, alguien que cerró el modal del QR antes de
 // escanearlo quedaría afuera de su propia cuenta.
+//
+// Falla cerrado si `totpSecret` no vino en la consulta (lib/prisma.js lo omite
+// por defecto): leerlo como "sin 2FA" saltearía el segundo factor en silencio.
 function hasMfa(user) {
+  assertLoaded(user, 'totpSecret')
   return Boolean(user?.totpSecret && user?.totpConfirmedAt)
 }
 
 function readSecret(user) {
+  assertLoaded(user, 'totpSecret')
   return decrypt(user.totpSecret)
 }
 
