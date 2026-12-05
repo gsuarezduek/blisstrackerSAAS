@@ -2,7 +2,7 @@ const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const prisma = require('../../lib/prisma')
 const stripe  = require('../../lib/stripe')
-const { sendPlatformNotification, platformCard } = require('../../services/email.service')
+const { sendPlatformNotification, platformCard, escHtml } = require('../../services/email.service')
 const { getSetting } = require('../../lib/platformSettings')
 const { seedDefaults } = require('../../services/workspaceSeed.service')
 const { validatePassword } = require('../../lib/passwordPolicy')
@@ -224,9 +224,9 @@ async function createWorkspace(req, res, next) {
       workspaceId: result.workspace.id,
       subject: `🚀 Nuevo workspace: ${result.workspace.name}`,
       bodyHtml: platformCard('🚀 Nuevo workspace registrado', [
-        ['Workspace', result.workspace.name],
+        ['Workspace', escHtml(result.workspace.name)],
         ['Slug',      `${result.workspace.slug}.${process.env.APP_DOMAIN || 'blisstracker.app'}`],
-        ['Owner',     `${result.owner.name} (${result.owner.email})${authedUserId ? ' — workspace adicional' : ''}`],
+        ['Owner',     `${escHtml(result.owner.name)} (${escHtml(result.owner.email)})${authedUserId ? ' — workspace adicional' : ''}`],
         ['Estado',    'Trial'],
       ], '#16a34a'),
     })

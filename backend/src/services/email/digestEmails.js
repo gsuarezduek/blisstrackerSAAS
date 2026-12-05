@@ -26,8 +26,8 @@ async function sendProductivityDigestEmail(emails, workspaceName, digest, appUrl
   const rows = digest.flagged.map(f => `
     <tr>
       <td style="padding:10px 0;border-top:1px solid #f1f5f9;">
-        <span style="color:#1e293b;font-size:14px;font-weight:600;">${f.name}</span>
-        ${f.role ? `<span style="color:#94a3b8;font-size:12px;"> · ${f.role}</span>` : ''}
+        <span style="color:#1e293b;font-size:14px;font-weight:600;">${escHtml(f.name)}</span>
+        ${f.role ? `<span style="color:#94a3b8;font-size:12px;"> · ${escHtml(f.role)}</span>` : ''}
         <br><span style="color:#64748b;font-size:13px;">${reasonFor(f)}</span>
       </td>
       <td style="padding:10px 0;border-top:1px solid #f1f5f9;text-align:right;white-space:nowrap;vertical-align:top;">
@@ -45,7 +45,7 @@ async function sendProductivityDigestEmail(emails, workspaceName, digest, appUrl
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">📊 Pulso del equipo</h2>
           ${testNote}
-          <p style="color:#475569;margin:0 0 20px;font-size:14px;">✅ Esta semana <strong>nadie necesita atención</strong> en <strong>${workspaceName}</strong>. Todo el equipo dentro de lo esperado.</p>
+          <p style="color:#475569;margin:0 0 20px;font-size:14px;">✅ Esta semana <strong>nadie necesita atención</strong> en <strong>${escHtml(workspaceName)}</strong>. Todo el equipo dentro de lo esperado.</p>
           <div style="text-align:center;margin-top:8px;">
             <a href="${appUrl}" style="display:inline-block;background:#F7931A;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 22px;border-radius:8px;">Ver Productividad</a>
           </div>
@@ -55,7 +55,7 @@ async function sendProductivityDigestEmail(emails, workspaceName, digest, appUrl
           <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">📊 Pulso del equipo</h2>
           ${testNote}
           <p style="color:#475569;margin:0 0 20px;font-size:14px;">
-            <strong>${n}</strong> ${n === 1 ? 'persona necesita' : 'personas necesitan'} tu atención esta semana en <strong>${workspaceName}</strong>.
+            <strong>${n}</strong> ${n === 1 ? 'persona necesita' : 'personas necesitan'} tu atención esta semana en <strong>${escHtml(workspaceName)}</strong>.
           </p>
           <table style="width:100%;border-collapse:collapse;">${rows}</table>
           <div style="text-align:center;margin-top:24px;">
@@ -154,11 +154,11 @@ async function sendSeoAlertEmail(emails, workspaceName, monthLabel, projectAlert
   const SEV_COLOR = { high: '#dc2626', medium: '#d97706', low: '#64748b' }
   const blocks = projectAlerts.map(p => `
     <div style="margin:0 0 16px;">
-      <p style="color:#1e293b;font-size:14px;font-weight:700;margin:0 0 6px;">${p.projectName}</p>
+      <p style="color:#1e293b;font-size:14px;font-weight:700;margin:0 0 6px;">${escHtml(p.projectName)}</p>
       ${p.alerts.map(a => `
         <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-top:1px solid #f1f5f9;">
           <span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${SEV_COLOR[a.severity] || '#64748b'};margin-top:5px;flex-shrink:0;"></span>
-          <span style="color:#475569;font-size:13px;">${a.message}</span>
+          <span style="color:#475569;font-size:13px;">${escHtml(a.message)}</span>
         </div>`).join('')}
     </div>`).join('')
 
@@ -168,7 +168,7 @@ async function sendSeoAlertEmail(emails, workspaceName, monthLabel, projectAlert
       html: emailShell(`
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">🚨 Alertas SEO — ${monthLabel}</h2>
-          <p style="color:#475569;margin:0 0 20px;font-size:14px;">Detectamos ${total} señal${total === 1 ? '' : 'es'} de retroceso en el SEO de <strong>${workspaceName}</strong> respecto al mes anterior.</p>
+          <p style="color:#475569;margin:0 0 20px;font-size:14px;">Detectamos ${total} señal${total === 1 ? '' : 'es'} de retroceso en el SEO de <strong>${escHtml(workspaceName)}</strong> respecto al mes anterior.</p>
           ${blocks}
           <div style="text-align:center;margin-top:24px;">
             <a href="${appUrl}" style="display:inline-block;background:#F7931A;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 22px;border-radius:8px;">Ver Marketing → SEO</a>

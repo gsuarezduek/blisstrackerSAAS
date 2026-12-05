@@ -10,7 +10,7 @@
  */
 const prisma = require('../lib/prisma')
 const { getSetting } = require('../lib/platformSettings')
-const { sendPlatformNotification, platformCard } = require('./email.service')
+const { sendPlatformNotification, platformCard, escHtml } = require('./email.service')
 
 /**
  * Reconcilia el status de un workspace contra la regla de free tier.
@@ -57,7 +57,7 @@ async function reconcileWorkspaceTier(workspaceId) {
         workspaceId,
         subject: `⏰ Trial vencido sin conversión: ${ws.name}`,
         bodyHtml: platformCard('⏰ Trial vencido → past_due', [
-          ['Workspace',        ws.name],
+          ['Workspace',        escHtml(ws.name)],
           ['Usuarios activos', String(seats)],
           ['Límite gratis',    String(limit)],
         ], '#d97706'),

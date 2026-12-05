@@ -11,7 +11,7 @@ async function sendPasswordReset(email, name, resetUrl, workspaceId) {
       html: emailShell(`
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">Recuperar contraseña</h2>
-          <p style="color:#475569;margin:0 0 24px;">Hola <strong>${name}</strong>, recibimos una solicitud para restablecer tu contraseña.</p>
+          <p style="color:#475569;margin:0 0 24px;">Hola <strong>${escHtml(name)}</strong>, recibimos una solicitud para restablecer tu contraseña.</p>
           <a href="${resetUrl}"
              style="display:inline-block;background:#E67A1F;color:white;text-decoration:none;
                     padding:12px 24px;border-radius:8px;font-weight:600;margin-bottom:24px;">
@@ -42,7 +42,7 @@ async function sendEmailChangeVerification(newEmail, name, verifyUrl, workspaceI
       html: emailShell(`
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">Confirmá tu nuevo email</h2>
-          <p style="color:#475569;margin:0 0 24px;">Hola <strong>${name}</strong>, pediste cambiar el email de tu cuenta a esta dirección. Confirmá para aplicar el cambio.</p>
+          <p style="color:#475569;margin:0 0 24px;">Hola <strong>${escHtml(name)}</strong>, pediste cambiar el email de tu cuenta a esta dirección. Confirmá para aplicar el cambio.</p>
           <a href="${verifyUrl}"
              style="display:inline-block;background:#E67A1F;color:white;text-decoration:none;
                     padding:12px 24px;border-radius:8px;font-weight:600;margin-bottom:24px;">
@@ -72,7 +72,7 @@ async function sendEmailChangedNotice(oldEmail, name, newEmail, workspaceId) {
       html: emailShell(`
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">Se cambió el email de tu cuenta</h2>
-          <p style="color:#475569;margin:0 0 16px;">Hola <strong>${name}</strong>, el email de acceso de tu cuenta se cambió a <strong>${newEmail}</strong>.</p>
+          <p style="color:#475569;margin:0 0 16px;">Hola <strong>${escHtml(name)}</strong>, el email de acceso de tu cuenta se cambió a <strong>${escHtml(newEmail)}</strong>.</p>
           <p style="color:#94a3b8;font-size:14px;margin:0;">Si no fuiste vos, contactá al soporte de inmediato: alguien podría tener acceso a tu cuenta.</p>
         </div>
       `),
@@ -98,7 +98,7 @@ async function sendVerificationEmail(email, name, verifyUrl, workspaceId) {
       subject,
       html: emailShell(`
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
-          <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">¡Bienvenido, ${name}!</h2>
+          <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">¡Bienvenido, ${escHtml(name)}!</h2>
           <p style="color:#475569;margin:0 0 20px;">Tu cuenta en BlissTracker ya está lista y podés usarla ahora mismo. Solo falta que confirmes tu email para asegurarte de recibir avisos importantes (facturación, notificaciones, recuperación de contraseña).</p>
           <a href="${verifyUrl}"
              style="display:inline-block;background:#E67A1F;color:white;text-decoration:none;
@@ -149,7 +149,7 @@ async function sendMfaNotice(email, name, { subject, title, body, workspaceId })
       html: emailShell(`
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">${title}</h2>
-          <p style="color:#475569;margin:0 0 16px;">Hola <strong>${name}</strong>, ${body}</p>
+          <p style="color:#475569;margin:0 0 16px;">Hola <strong>${escHtml(name)}</strong>, ${body}</p>
           <p style="color:#94a3b8;font-size:14px;margin:0;">Si no fuiste vos, cambiá tu contraseña y contactá al soporte de inmediato.</p>
         </div>
       `),

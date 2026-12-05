@@ -11,9 +11,9 @@ async function sendInvitationEmail(email, inviterName, workspaceName, joinUrl, w
       subject,
       html: emailShell(`
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
-          <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">Fuiste invitado a ${workspaceName}</h2>
+          <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">Fuiste invitado a ${escHtml(workspaceName)}</h2>
           <p style="color:#475569;margin:0 0 20px;">
-            <strong>${inviterName}</strong> te invitó a unirte al workspace <strong>${workspaceName}</strong> en BlissTracker.
+            <strong>${escHtml(inviterName)}</strong> te invitó a unirte al workspace <strong>${escHtml(workspaceName)}</strong> en BlissTracker.
           </p>
           <a href="${joinUrl}"
              style="display:inline-block;background:#E67A1F;color:white;text-decoration:none;
@@ -50,7 +50,7 @@ async function sendWorkspaceDeletionWarning(emails, workspaceName, requestedByNa
           <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
             <h2 style="color:#991b1b;margin:0 0 8px;font-size:18px;">⚠️ Solicitud de eliminación de workspace</h2>
             <p style="color:#b91c1c;margin:0;font-size:14px;">
-              <strong>${requestedByName}</strong> solicitó eliminar el workspace <strong>${workspaceName}</strong>.
+              <strong>${escHtml(requestedByName)}</strong> solicitó eliminar el workspace <strong>${escHtml(workspaceName)}</strong>.
             </p>
           </div>
           <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;margin-bottom:16px;">
@@ -169,7 +169,7 @@ async function sendPaymentSuccessEmail(emails, workspaceName, seats, periodEnd, 
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">¡Pago recibido!</h2>
           <p style="color:#475569;margin:0 0 20px;">
-            La suscripción de <strong>${workspaceName}</strong> está activa. Gracias por confiar en BlissTracker.
+            La suscripción de <strong>${escHtml(workspaceName)}</strong> está activa. Gracias por confiar en BlissTracker.
           </p>
           <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:16px 20px;margin:0 0 20px;">
             <p style="margin:0 0 6px;color:#166534;font-weight:600;">Plan Pro</p>
@@ -205,7 +205,7 @@ async function sendPaymentFailedEmail(emails, workspaceName, workspaceId) {
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
           <h2 style="color:#991b1b;margin:0 0 12px;font-size:20px;">Fallo en el pago</h2>
           <p style="color:#475569;margin:0 0 20px;">
-            No pudimos procesar el pago de la suscripción de <strong>${workspaceName}</strong>.
+            No pudimos procesar el pago de la suscripción de <strong>${escHtml(workspaceName)}</strong>.
             Regularizá tu método de pago para evitar la suspensión del workspace.
           </p>
           <p style="color:#94a3b8;font-size:13px;margin:0;">

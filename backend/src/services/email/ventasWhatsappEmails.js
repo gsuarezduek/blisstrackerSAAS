@@ -1,4 +1,4 @@
-const { resend, getEmailFrom, emailShell, logEmail } = require('./_shared')
+const { resend, getEmailFrom, emailShell, logEmail, escHtml } = require('./_shared')
 
 // Recordatorio diario de Ventas: próximas acciones para hoy + vencidas del responsable.
 async function sendSalesReminderEmail(email, { name, workspaceName, today = [], overdue = [], appUrl, tz = 'America/Argentina/Buenos_Aires' }, workspaceId) {
@@ -12,11 +12,11 @@ async function sendSalesReminderEmail(email, { name, workspaceName, today = [], 
   const item = (l, overdueRow) => `
     <tr>
       <td style="padding:9px 0;border-top:1px solid #f1f5f9;">
-        <a href="${appUrl}?lead=${l.id}" style="color:#1e293b;font-size:14px;font-weight:600;text-decoration:none;">${l.company}</a>
-        <br><span style="color:#64748b;font-size:13px;">${l.actionTitle || 'Próxima acción'}</span>
+        <a href="${appUrl}?lead=${l.id}" style="color:#1e293b;font-size:14px;font-weight:600;text-decoration:none;">${escHtml(l.company)}</a>
+        <br><span style="color:#64748b;font-size:13px;">${escHtml(l.actionTitle || 'Próxima acción')}</span>
       </td>
       <td style="padding:9px 0;border-top:1px solid #f1f5f9;text-align:right;white-space:nowrap;vertical-align:top;">
-        <span style="color:${overdueRow ? '#dc2626' : '#64748b'};font-size:12px;">${l.due}</span>
+        <span style="color:${overdueRow ? '#dc2626' : '#64748b'};font-size:12px;">${escHtml(l.due)}</span>
       </td>
     </tr>`
 
@@ -27,7 +27,7 @@ async function sendSalesReminderEmail(email, { name, workspaceName, today = [], 
   const inner = `
     <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
       <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">🔔 Tus seguimientos de hoy</h2>
-      <p style="color:#475569;margin:0 0 8px;font-size:14px;">Hola ${name || ''}, esto es lo que tenés pendiente en <strong>${workspaceName}</strong>.</p>
+      <p style="color:#475569;margin:0 0 8px;font-size:14px;">Hola ${escHtml(name || '')}, esto es lo que tenés pendiente en <strong>${escHtml(workspaceName)}</strong>.</p>
       ${section('⚠️ Vencidas', overdue.map(l => item(l, true)), '#dc2626')}
       ${section('📅 Para hoy', today.map(l => item(l, false)), '#0f766e')}
       <div style="text-align:center;margin-top:24px;">
@@ -56,19 +56,19 @@ async function sendGameFinishedEmail(emails, workspaceName, game, winner, appUrl
     ? `
         <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:18px 20px;margin:0 0 18px;text-align:center;">
           <p style="margin:0 0 4px;color:#92400e;font-size:13px;font-weight:600;">🏆 GANADOR</p>
-          <p style="margin:0;color:#1e293b;font-size:20px;font-weight:700;">${winner.label}</p>
+          <p style="margin:0;color:#1e293b;font-size:20px;font-weight:700;">${escHtml(winner.label)}</p>
           <p style="margin:4px 0 0;color:#b45309;font-size:13px;">${winner.score} ${game.scoring === 'vote' ? 'votos' : 'puntos'}</p>
         </div>`
     : `<p style="color:#475569;margin:0 0 18px;font-size:14px;">El desafío finalizó sin un ganador con puntaje.</p>`
 
   const prizeBlock = game.prize
-    ? `<p style="color:#475569;margin:0 0 18px;font-size:14px;">🎁 Premio: <strong>${game.prize}</strong></p>`
+    ? `<p style="color:#475569;margin:0 0 18px;font-size:14px;">🎁 Premio: <strong>${escHtml(game.prize)}</strong></p>`
     : ''
 
   const inner = `
     <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
-      <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">🏆 ${game.title}</h2>
-      <p style="color:#94a3b8;font-size:13px;margin:0 0 18px;">${workspaceName}</p>
+      <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">🏆 ${escHtml(game.title)}</h2>
+      <p style="color:#94a3b8;font-size:13px;margin:0 0 18px;">${escHtml(workspaceName)}</p>
       ${winnerBlock}
       ${prizeBlock}
       <div style="text-align:center;margin-top:8px;">

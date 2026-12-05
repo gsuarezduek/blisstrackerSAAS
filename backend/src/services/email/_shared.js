@@ -10,11 +10,14 @@ const APP_DOMAIN  = process.env.APP_DOMAIN  || 'blisstracker.app'
 const LOGO_URL    = `https://bliss.${APP_DOMAIN}/blisstracker_logo.svg`
 const LOCKUP_URL  = `https://bliss.${APP_DOMAIN}/logo-lockup.svg`
 
-// Escapa HTML de texto libre de usuario antes de insertarlo en un email — evita
-// HTML injection en emails que llegan a bandejas de mayor privilegio (admins,
-// equipo interno) vía campos como feedback.message, observation, reviewNote.
+// Escapa HTML de texto libre de usuario antes de insertarlo en un email. Todo dato
+// que escribió una persona (nombres, nombre del workspace, títulos, motivos) pasa
+// por acá: sin esto, un workspace llamado `<a href=...>Verificá tu cuenta</a>` mete
+// un link de phishing en una invitación que llega a cualquier dirección. También
+// escapa comillas, por si el dato termina dentro de un atributo. El asunto (`subject`)
+// es texto plano y NO se escapa.
 function escHtml(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
 // Header y footer compartidos por todos los emails transaccionales.
@@ -159,6 +162,9 @@ async function sendPlatformNotification(event, { subject, bodyHtml, workspaceId 
  * @param {Array<[string,string]>} rows  pares [etiqueta, valor]
  * @param {string} accent  color del borde superior
  */
+// `rows` es [[etiqueta, valor]] y el valor entra TAL CUAL (algunos llamadores pasan
+// HTML a propósito, como un mensaje con <br>). Todo dato de usuario se pasa ya
+// escapado con escHtml.
 function platformCard(title, rows, accent = '#E67A1F') {
   const cells = rows
     .filter(([, v]) => v != null && v !== '')

@@ -1,5 +1,5 @@
 const prisma = require('../../lib/prisma')
-const { sendWorkspaceDeletionWarning, sendPlatformNotification, platformCard } = require('../../services/email.service')
+const { sendWorkspaceDeletionWarning, sendPlatformNotification, platformCard, escHtml } = require('../../services/email.service')
 const { seedWorkspace, removeDemoProject } = require('../../services/workspaceSeed.service')
 const { DEFAULT_TZ } = require('../../utils/dates')
 const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
@@ -92,9 +92,9 @@ async function scheduleDeletion(req, res, next) {
       workspaceId: workspace.id,
       subject: `⚠️ Solicitud de borrado: ${workspace.name}`,
       bodyHtml: platformCard('⚠️ Solicitud de eliminación de workspace', [
-        ['Workspace',  workspace.name],
+        ['Workspace',  escHtml(workspace.name)],
         ['Slug',       `${workspace.slug}.${domain}`],
-        ['Solicitó',   requesterName],
+        ['Solicitó',   escHtml(requesterName)],
         ['Se elimina', new Date(scheduledAt).toLocaleString('es-AR', { timeZone: DEFAULT_TZ, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })],
       ], '#dc2626'),
     })

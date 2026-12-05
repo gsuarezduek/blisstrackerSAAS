@@ -1,5 +1,5 @@
 const axios = require('axios')
-const { sendPlatformNotification, platformCard } = require('../email.service')
+const { sendPlatformNotification, platformCard, escHtml } = require('../email.service')
 const { getActiveApifyTokens, recordApifyTokenResult } = require('../../lib/apifyTokens')
 const { logApifyUsage } = require('../../lib/logApifyUsage')
 
@@ -122,9 +122,9 @@ function alertScrapeFailure({ code, detail, username, workspaceId = null, action
     ${platformCard('Detalle del error', [
       ['Proveedor', 'Apify'],
       ['Tipo', code],
-      ['Cuenta', username ? `@${username}` : '—'],
-      ['Contexto', actionLabel],
-      ['Mensaje', detail],
+      ['Cuenta', username ? `@${escHtml(username)}` : '—'],
+      ['Contexto', escHtml(actionLabel)],
+      ['Mensaje', escHtml(detail)],
     ], '#dc2626')}
     <p style="color:#94a3b8;font-size:13px;margin:12px 0 0;">Ya se probaron todos los tokens de Apify configurados (<code>APIFY_API_TOKEN</code> + respaldo) sin éxito — revisá el saldo de esas cuentas. Para no saturar, este aviso se manda como máximo una vez cada 6 horas por tipo de error.</p>
   `

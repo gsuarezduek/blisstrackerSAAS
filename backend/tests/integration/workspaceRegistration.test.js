@@ -33,6 +33,7 @@ jest.mock('../../src/lib/emailVerification', () => ({ createAndSendVerificationE
 jest.mock('../../src/services/email.service', () => ({
   sendPlatformNotification: jest.fn().mockResolvedValue(undefined),
   platformCard: jest.fn(() => ''),
+  escHtml: jest.requireActual('../../src/services/email/_shared').escHtml,
 }))
 
 const request = require('supertest')

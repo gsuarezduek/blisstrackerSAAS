@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma')
 const stripe  = require('../lib/stripe')
-const { sendPaymentSuccessEmail, sendPaymentFailedEmail, sendPlatformNotification, platformCard } = require('../services/email.service')
+const { sendPaymentSuccessEmail, sendPaymentFailedEmail, sendPlatformNotification, platformCard, escHtml } = require('../services/email.service')
 
 // Formatea un monto de Stripe (centavos) a string legible.
 function fmtAmount(cents, currency) {
@@ -100,7 +100,7 @@ async function handleWebhook(req, res) {
           workspaceId,
           subject: `💰 Suscripción activada: ${workspace?.name ?? `#${workspaceId}`}`,
           bodyHtml: platformCard('💰 Nueva suscripción Pro', [
-            ['Workspace',        workspace?.name ?? `#${workspaceId}`],
+            ['Workspace',        escHtml(workspace?.name ?? `#${workspaceId}`)],
             ['Seats',            String(seats)],
             ['Próximo cobro',    periodEnd ? new Date(periodEnd).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' }) : null],
             ['Evento',           'Activación (checkout)'],
@@ -171,7 +171,7 @@ async function handleWebhook(req, res) {
           workspaceId,
           subject: `🚪 Suscripción cancelada: ${cancelledWs?.name ?? `#${workspaceId}`}`,
           bodyHtml: platformCard('🚪 Cancelación de suscripción (churn)', [
-            ['Workspace', cancelledWs?.name ?? `#${workspaceId}`],
+            ['Workspace', escHtml(cancelledWs?.name ?? `#${workspaceId}`)],
             ['Seats',     String(sub.items.data[0]?.quantity ?? '—')],
           ], '#dc2626'),
         })
@@ -196,7 +196,7 @@ async function handleWebhook(req, res) {
             workspaceId,
             subject: `💰 Renovación cobrada: ${renewedWs?.name ?? `#${workspaceId}`}`,
             bodyHtml: platformCard('💰 Renovación de suscripción', [
-              ['Workspace', renewedWs?.name ?? `#${workspaceId}`],
+              ['Workspace', escHtml(renewedWs?.name ?? `#${workspaceId}`)],
               ['Monto',     fmtAmount(invoice.amount_paid, invoice.currency)],
               ['Evento',    'Renovación (ciclo)'],
             ], '#16a34a'),
@@ -228,7 +228,7 @@ async function handleWebhook(req, res) {
           workspaceId,
           subject: `❌ Pago fallido: ${workspace?.name ?? `#${workspaceId}`}`,
           bodyHtml: platformCard('❌ Fallo de pago', [
-            ['Workspace', workspace?.name ?? `#${workspaceId}`],
+            ['Workspace', escHtml(workspace?.name ?? `#${workspaceId}`)],
             ['Monto',     fmtAmount(invoice.amount_due, invoice.currency)],
             ['Estado',    'past_due'],
           ], '#dc2626'),
