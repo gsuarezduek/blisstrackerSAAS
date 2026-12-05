@@ -59,8 +59,9 @@ const server = app.listen(PORT, async () => {
 // Graceful shutdown: Railway manda SIGTERM en cada deploy. Cerramos el server para
 // dejar de aceptar conexiones nuevas, drenamos las en vuelo y desconectamos Prisma.
 // Sin esto, cada deploy cortaba requests en seco (502s) y dejaba conexiones colgadas.
+// `exitCode` 1 para un cierre por error (uncaughtException): así Railway reinicia.
 let shuttingDown = false
-async function shutdown(signal) {
+async function shutdown(signal, exitCode = 0) {
   if (shuttingDown) return
   shuttingDown = true
   console.log(`[shutdown] ${signal} recibido — cerrando server...`)
@@ -74,11 +75,12 @@ async function shutdown(signal) {
     try { await prisma.$disconnect() } catch (err) { console.error('[shutdown] Error al desconectar Prisma:', err.message) }
     clearTimeout(forced)
     console.log('[shutdown] Cierre limpio completado.')
-    process.exit(0)
+    process.exit(exitCode)
   })
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGINT',  () => shutdown('SIGINT'))
+require('./lib/processHandlers').installProcessHandlers({ shutdown })
 
 const cron = require('node-cron')
 const { runCron } = require('./lib/cronLock')
