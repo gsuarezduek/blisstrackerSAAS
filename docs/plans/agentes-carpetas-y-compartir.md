@@ -126,6 +126,12 @@ ProjectAgent.viaFolder  Boolean @default(false)   (true = la creó una carpeta; 
 
 ## Fase 3: agentes compartidos con el equipo
 
+> **Estado (5/12/2026): implementada.** Migración `agent_sharing`, `shareable`/`shareUrl` en `PATCH /api/agents/:id`
+> (dueño o admin; la UI solo en Preferencias), `shapeAgent` enmascara la URL con el switch apagado. El equipo del
+> proyecto lee lo compartido del roster (`useAgentRoster`) y no de `includeDetails`, para no exponer la URL en las
+> respuestas de proyectos. Preguntas abiertas: **1 sigue sin verificar** (el texto del botón quedó en condicional);
+> 2 resuelta como la propuesta (no se registra quién lo agregó); 3 fuera de alcance.
+
 **Cómo lo usa el dueño hoy:** arma un agente en Grok, lo comparte, y alguien de su equipo lo abre y lo agrega en su propia
 interfaz de Grok. Falta que en BlissTracker se vea qué agentes se pueden compartir y que la otra persona lo agregue desde ahí.
 

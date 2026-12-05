@@ -6,8 +6,11 @@ import { WakeConfigCard } from '../../components/preferences/agentChannels'
 import { AgentRow, TokenAlert, fmtDate } from '../../components/preferences/agentRow'
 import { FolderNameInput, FolderHeader, MoveToDialog } from '../../components/preferences/agentFolders'
 import {
-  groupAgents, linkableProjects, folderDisplayName, teamExitWarning, loadCollapsed, saveCollapsed,
+  groupAgents, linkableProjects, folderDisplayName, teamExitWarning, loadCollapsed, saveCollapsed, teamShareableAgents,
 } from '../../lib/agentFolders'
+import useAgentRoster from '../../hooks/useAgentRoster'
+import AgentAvatar from '../../components/ui/AgentAvatar'
+import AgentShareActions from '../../components/AgentShareActions'
 
 const MCP_URL = `${import.meta.env.VITE_API_URL}/api/mcp`
 const DRAG_TYPE = 'application/x-bliss-agent'
@@ -70,7 +73,14 @@ export default function AgentsTab() {
       .catch(() => setError('No se pudieron cargar tus agentes.'))
       .finally(() => setLoading(false))
   }
-  useEffect(() => { load() }, [])
+  // Los proyectos se piden de entrada: los usan las sugerencias de carpeta y la lista de
+  // agentes del equipo que se pueden agregar.
+  useEffect(() => { load(); ensureProjects() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const { agents: roster } = useAgentRoster()
+  const teamShared = useMemo(
+    () => teamShareableAgents({ roster, projects: projects ?? [], userId: authUser?.id }),
+    [roster, projects, authUser?.id],
+  )
 
   function ensureProjects() {
     if (projects) return
@@ -511,6 +521,35 @@ export default function AgentsTab() {
                 )}
               </div>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* Agentes que otras personas de mis proyectos marcaron como compartibles. */}
+      <div className="bg-white dark:bg-gray-800 rounded-2xl border dark:border-gray-700 p-4 sm:p-6">
+        <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-1">Agentes del equipo que podés agregar</h2>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-3">
+          Agentes que armaron tus compañeros de proyecto y marcaron como compartibles. "Agregar a mi cuenta" abre su
+          link para que lo sumes a tu propio Grok.
+        </p>
+        {teamShared.length === 0 ? (
+          <p className="text-sm text-gray-400 dark:text-gray-500">
+            Cuando alguien de tus proyectos comparta un agente, va a aparecer acá.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {teamShared.map(a => (
+              <div key={a.id} className="flex flex-wrap items-center gap-2.5 rounded-lg bg-gray-50 dark:bg-gray-700/50 px-3 py-2">
+                <AgentAvatar agent={a} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{a.label || `Agente #${a.id}`}</p>
+                  <p className="text-xs text-gray-400 dark:text-gray-500 truncate">
+                    de {a.owner?.name ?? '—'} · {a.commonProjects.map(p => p.name).join(', ')}
+                  </p>
+                </div>
+                <AgentShareActions agent={a} />
+              </div>
+            ))}
           </div>
         )}
       </div>

@@ -21,7 +21,7 @@ jest.mock('../../src/lib/prisma', () => ({
 
 const prisma = require('../../src/lib/prisma')
 const {
-  listAgents, getAgentProfile, updateAgent, rotateAgentToken,
+  listAgents, getAgentProfile, updateAgent, rotateAgentToken, normalizeShareUrl,
   AGENT_PUBLIC_SELECT, AGENT_COLORS, agentScopeWhere, shapeAgent,
 } = require('../../src/controllers/agents.controller')
 
@@ -80,7 +80,7 @@ describe('qué sale de un agente hacia el workspace', () => {
     // Enumerar la forma completa, no solo "no tiene webhookUrl": un spread futuro que
     // reintroduzca la fuga tiene que romper este test.
     expect(Object.keys(shaped).sort()).toEqual(
-      ['color', 'createdAt', 'description', 'id', 'isMine', 'label', 'lastUsedAt', 'owner', 'projects', 'teamRole'].sort()
+      ['color', 'createdAt', 'description', 'id', 'isMine', 'label', 'lastUsedAt', 'owner', 'projects', 'shareUrl', 'shareable', 'teamRole'].sort()
     )
     expect(shaped.projects).toEqual([{ id: 3, name: 'Bliss' }])
     expect(shaped.owner).toEqual({ id: OWNER_ID, name: 'Gastón', avatar: '2bee.png' })
@@ -244,6 +244,64 @@ describe('la ficha', () => {
     expect(agentScopeWhere({ id: 5, userId: OWNER_ID })).toEqual({
       isAgentTask: true,
       OR: [{ agentId: 5 }, { agentId: null, userId: OWNER_ID }],
+    })
+  })
+})
+
+describe('agente compartido con el equipo', () => {
+  it('con shareable apagado la URL guardada no sale; encendido, sí', () => {
+    const off = shapeAgent(agentRow({ shareable: false, shareUrl: 'https://grok.com/share/abc' }), OTHER_ID)
+    expect(off).toMatchObject({ shareable: false, shareUrl: null })
+    const on = shapeAgent(agentRow({ shareable: true, shareUrl: 'https://grok.com/share/abc' }), OTHER_ID)
+    expect(on).toMatchObject({ shareable: true, shareUrl: 'https://grok.com/share/abc' })
+  })
+
+  it('el roster pide los dos campos (shapeAgent decide qué sale)', () => {
+    expect(AGENT_PUBLIC_SELECT).toMatchObject({ shareable: true, shareUrl: true })
+  })
+
+  it('normalizeShareUrl: solo https, cualquier dominio; vacío es null', () => {
+    expect(normalizeShareUrl('  https://grok.com/share/abc  ')).toBe('https://grok.com/share/abc')
+    expect(normalizeShareUrl('https://otro-cliente.ai/a?b=1')).toBe('https://otro-cliente.ai/a?b=1')
+    expect(normalizeShareUrl('')).toBeNull()
+    for (const bad of ['http://grok.com/share/abc', 'javascript:alert(1)', 'data:text/html,x', 'grok.com/share', `https://x.com/${'a'.repeat(600)}`]) {
+      expect(() => normalizeShareUrl(bad)).toThrow(/https/)
+    }
+  })
+
+  describe('PATCH /api/agents/:id', () => {
+    beforeEach(() => {
+      prisma.mcpToken.findUnique.mockResolvedValue(agentRow())
+      prisma.mcpToken.update.mockResolvedValue(agentRow({ shareable: true, shareUrl: 'https://grok.com/share/abc' }))
+    })
+
+    it('el dueño enciende y carga la URL', async () => {
+      const res = mkRes()
+      await updateAgent(mkReq({ body: { shareable: true, shareUrl: 'https://grok.com/share/abc' } }), res, next)
+      expect(res.statusCode).toBe(200)
+      expect(prisma.mcpToken.update.mock.calls[0][0].data).toEqual({ shareable: true, shareUrl: 'https://grok.com/share/abc' })
+      expect(res.body).toMatchObject({ shareable: true, shareUrl: 'https://grok.com/share/abc' })
+    })
+
+    it('apagar no borra la URL', async () => {
+      await updateAgent(mkReq({ body: { shareable: false } }), mkRes(), next)
+      expect(prisma.mcpToken.update.mock.calls[0][0].data).toEqual({ shareable: false })
+    })
+
+    it('una URL que no es https → 400 sin escribir', async () => {
+      const res = mkRes()
+      await updateAgent(mkReq({ body: { shareable: true, shareUrl: 'http://grok.com/share/abc' } }), res, next)
+      expect(res.statusCode).toBe(400)
+      expect(prisma.mcpToken.update).not.toHaveBeenCalled()
+    })
+
+    it('un admin puede y un member ajeno no', async () => {
+      const ok = mkRes()
+      await updateAgent(mkReq({ user: { userId: OTHER_ID }, workspaceMember: { role: 'admin' }, body: { shareable: true } }), ok, next)
+      expect(ok.statusCode).toBe(200)
+      const no = mkRes()
+      await updateAgent(mkReq({ user: { userId: OTHER_ID }, body: { shareable: true } }), no, next)
+      expect(no.statusCode).toBe(403)
     })
   })
 })

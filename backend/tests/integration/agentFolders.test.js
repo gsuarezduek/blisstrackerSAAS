@@ -140,7 +140,7 @@ describe('PATCH / DELETE /api/agent-folders/:id', () => {
 })
 
 describe('/api/mcp-tokens y las carpetas', () => {
-  it('GET trae folderId, folder e identidad', async () => {
+  it('GET trae folderId, folder, identidad y lo de compartir (al dueño, aunque esté apagado)', async () => {
     prisma.mcpToken.findMany.mockResolvedValue([])
     await call('get', '/api/mcp-tokens')
     const select = prisma.mcpToken.findMany.mock.calls[0][0].select
@@ -148,6 +148,7 @@ describe('/api/mcp-tokens y las carpetas', () => {
       folderId: true,
       folder: { select: { id: true, name: true, projectId: true, archivedAt: true } },
       color: true, teamRole: true, description: true,
+      shareable: true, shareUrl: true,
     })
   })
 

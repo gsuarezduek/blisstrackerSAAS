@@ -19,6 +19,8 @@ const TOKEN_SELECT = {
   wakeEnabled: true, wakeLastAt: true, wakeLastStatus: true,
   // Identidad, para la fila compacta (avatar, rol, descripción).
   color: true, teamRole: true, description: true,
+  // Compartir con el equipo: el dueño ve la URL guardada aunque esté apagado.
+  shareable: true, shareUrl: true,
   // Carpeta personal (ver "Carpetas de agentes" en docs/claude/agentes-ia.md). Va acá,
   // en lo del dueño, y NO en el roster /api/agents: las carpetas son de cada uno.
   folderId: true,

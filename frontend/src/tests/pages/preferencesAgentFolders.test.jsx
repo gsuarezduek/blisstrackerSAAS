@@ -29,11 +29,19 @@ const projects = [
   { id: 4, name: 'Cliente Y', active: true, members: [{ user: { id: 7 } }] },
 ]
 
+// Roster: un agente compartido por otra persona en Cliente X (donde estoy) y otro en un
+// proyecto donde no estoy.
+const roster = [
+  { id: 30, label: 'Auditor', shareable: true, shareUrl: 'https://grok.com/share/a', isMine: false, owner: { id: 8, name: 'Ana' }, projects: [{ id: 3, name: 'Cliente X' }] },
+  { id: 31, label: 'Ajeno', shareable: true, shareUrl: 'https://grok.com/share/b', isMine: false, owner: { id: 9, name: 'Beto' }, projects: [{ id: 99, name: 'Otro' }] },
+]
+
 function mockGets() {
   api.get.mockImplementation(url => Promise.resolve({
     data: url === '/mcp-tokens' ? tokens
       : url === '/agent-folders' ? folders
       : url === '/projects' ? projects
+      : url === '/agents' ? roster
       : url === '/mcp-tokens/wake-config' ? { configured: false, canEdit: false, providers: [] }
       : [],
   }))
@@ -146,5 +154,13 @@ describe('Preferencias → Agentes IA con carpetas', () => {
     expect(screen.getByText('Redactor')).toBeInTheDocument()
     expect(screen.queryByText('Suelto')).toBeNull()
     expect(screen.queryByText('Reportes')).toBeNull()
+  })
+
+  it('lista los agentes compartidos de mis compañeros de proyecto, con el botón para agregarlos', async () => {
+    renderPage()
+    expect(await screen.findByText('Auditor')).toBeInTheDocument()
+    expect(screen.getByText(/de Ana · Cliente X/)).toBeInTheDocument()
+    expect(screen.queryByText('Ajeno')).toBeNull()
+    expect(screen.getByRole('link', { name: /Agregar a mi cuenta/ })).toHaveAttribute('href', 'https://grok.com/share/a')
   })
 })

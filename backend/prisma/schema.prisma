@@ -5461,6 +5461,13 @@ model McpToken {
   authFailures             McpAuthFailure[]
   projects                 ProjectAgent[]
 
+  // Agente compartible con el equipo: su dueño lo armó en Grok (u otro cliente) y pegó
+  // el link para compartirlo, así un compañero lo agrega a su propia cuenta desde
+  // BlissTracker. `shareUrl` se conserva al apagar `shareable`, pero solo sale del
+  // backend (roster, ficha) si está encendido — ver shapeAgent en agents.controller.js.
+  shareable Boolean @default(false)
+  shareUrl  String?
+
   // Carpeta de Preferencias → Agentes IA (una o ninguna). Es del dueño del token: el
   // orden es personal y no viaja en el roster /api/agents.
   folderId Int?

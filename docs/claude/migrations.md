@@ -56,6 +56,9 @@ Salud de la credencial de un agente → `McpToken.rotatedAt` (TIMESTAMP nullable
 
 ### `agent_folders`
 Carpetas de agentes → tabla `AgentFolder` (FKs a `Workspace` y `User` con `ON DELETE CASCADE`, a `Project` con `ON DELETE SET NULL`; índices por `(workspaceId, userId)` y `projectId`), `McpToken.folderId` (INTEGER nullable, FK `ON DELETE SET NULL`, indexado) y `ProjectAgent.viaFolder` (BOOLEAN NOT NULL DEFAULT false). Sin backfill: todo agente queda "Sin carpeta" y toda fila de equipo existente cuenta como cargada a mano. Ver "Carpetas de agentes" en `agentes-ia.md`.
+
+### `agent_sharing`
+Agentes compartidos → `McpToken.shareable` (BOOLEAN NOT NULL DEFAULT false) y `.shareUrl` (TEXT nullable). Sin backfill: todo agente arranca sin compartir. Ver "Agentes compartidos" en `agentes-ia.md`.
 ### `finanzas_cuenta_entidad`
 Finanzas → `FinanceAccount.issuerId` (INTEGER nullable, FK a `FinanceIssuer` con `ON DELETE SET NULL`, indexado): la entidad de facturación dueña de la cuenta, opcional y una sola. Una columna nullable, sin backfill: toda cuenta existente queda "Sin entidad" hasta que se la asocie en Configuración. Alimenta "Resumen → por entidad" (ver `docs/claude/finanzas.md` → "Resumen").
 

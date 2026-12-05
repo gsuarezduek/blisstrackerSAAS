@@ -87,3 +87,20 @@ export function loadCollapsed() {
 export function saveCollapsed(set) {
   try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...set])) } catch { /* sin storage */ }
 }
+
+/**
+ * "Agentes del equipo que podés agregar": los compartibles de OTRAS personas que están
+ * en algún proyecto donde yo soy del equipo. `roster` es /agents (shapeAgent ya deja
+ * `shareUrl` en null si su dueño no lo comparte). Un proyecto privado del que no soy
+ * parte llega `locked` y sin miembros, así que no cuenta: se respeta el enmascarado.
+ * Cada agente trae `commonProjects`, los proyectos que compartimos.
+ */
+export function teamShareableAgents({ roster, projects, userId }) {
+  const mine = new Map(projects
+    .filter(p => !p.locked && (p.members ?? []).some(pm => (pm.user?.id ?? pm.userId) === userId))
+    .map(p => [p.id, p]))
+  return roster
+    .filter(a => a.shareUrl && !a.isMine)
+    .map(a => ({ ...a, commonProjects: (a.projects ?? []).filter(p => mine.has(p.id)) }))
+    .filter(a => a.commonProjects.length > 0)
+}

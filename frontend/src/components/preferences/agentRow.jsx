@@ -1,4 +1,7 @@
-import { Webhook, AlarmClock, AlertTriangle, ChevronRight } from 'lucide-react'
+import { useState } from 'react'
+import { Webhook, AlarmClock, AlertTriangle, ChevronRight, Share2 } from 'lucide-react'
+import api from '../../api/client'
+import { invalidateAgentRoster } from '../../hooks/useAgentRoster'
 import { Link } from 'react-router-dom'
 import { Icon } from '../ui/Icon'
 import AgentAvatar from '../ui/AgentAvatar'
@@ -75,6 +78,7 @@ function StatusIcons({ token }) {
     <span className="flex items-center gap-1.5 text-gray-400 dark:text-gray-500">
       {token.webhookUrl && <span title="Tiene webhook de novedades"><Icon as={Webhook} size={14} /></span>}
       {WAKE_UI_ENABLED && token.wakeEnabled && <span title="Despertador encendido"><Icon as={AlarmClock} size={14} /></span>}
+      {token.shareable && token.shareUrl && <span title="Compartido con el equipo"><Icon as={Share2} size={14} /></span>}
       {alert && (
         <span className="text-amber-500" title={alert === 'never-connected' ? 'Todavía no se conectó nunca' : 'Un conector insiste con un token revocado'}>
           <Icon as={AlertTriangle} size={14} />
@@ -149,8 +153,94 @@ export function AgentRow({
           </label>
           <TokenAlert token={token} />
           <AgentChannels token={token} onSaved={onSaved} />
+          <AgentShareSettings token={token} onSaved={onSaved} />
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * "Compartir con el equipo" (ver "Agentes compartidos" en docs/claude/agentes-ia.md).
+ * Arranca apagado. Encendido, se carga el link para compartir del agente (el de Grok u
+ * otro cliente) y sus compañeros de proyecto lo ven con "Agregar a mi cuenta". Apagarlo
+ * no borra el link: queda guardado para volver a encenderlo.
+ * Guarda por PATCH /agents/:id (dueño o admin, como el resto de la identidad).
+ */
+export function AgentShareSettings({ token, onSaved }) {
+  const [url, setUrl] = useState(token.shareUrl || '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [savedMsg, setSavedMsg] = useState('')
+
+  async function save(body) {
+    setSaving(true)
+    setError('')
+    setSavedMsg('')
+    try {
+      const { data } = await api.patch(`/agents/${token.id}`, body)
+      invalidateAgentRoster()
+      // La respuesta es la forma pública (sin URL si está apagado): la URL guardada se
+      // conserva del lado del dueño.
+      onSaved({
+        id: token.id,
+        shareable: data.shareable,
+        shareUrl: body.shareUrl !== undefined ? (body.shareUrl.trim() || null) : token.shareUrl,
+      })
+      if (body.shareUrl !== undefined) setSavedMsg('Guardado')
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo guardar.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const dirty = url.trim() !== (token.shareUrl || '')
+
+  return (
+    <div className="mt-2 border-t border-gray-200 dark:border-gray-600 pt-2">
+      <label className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={!!token.shareable}
+          disabled={saving}
+          onChange={e => save({ shareable: e.target.checked })}
+          className="mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+        />
+        <span>
+          <span className="font-medium">¿Es un agente que podés compartir con el equipo?</span>
+          <span className="block text-gray-400 dark:text-gray-500">
+            Tus compañeros de proyecto lo van a ver con un botón para agregarlo a su propia cuenta.
+          </span>
+        </span>
+      </label>
+      {token.shareable && (
+        <div className="mt-2 pl-6">
+          <label htmlFor={`share-url-${token.id}`} className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
+            Pegá el link para compartir de tu agente en Grok
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id={`share-url-${token.id}`}
+              type="url"
+              value={url}
+              onChange={e => { setUrl(e.target.value); setSavedMsg('') }}
+              placeholder="https://grok.com/…"
+              className="flex-1 min-w-[12rem] px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+            />
+            <button type="button" disabled={saving || !dirty} onClick={() => save({ shareUrl: url })}
+              className="text-xs px-3 py-1.5 rounded-lg font-medium bg-primary-600 hover:bg-primary-700 text-white disabled:opacity-50">
+              {saving ? 'Guardando…' : 'Guardar'}
+            </button>
+          </div>
+          {!token.shareUrl && !dirty && (
+            <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Sin el link, el equipo todavía no lo ve como compartido.</p>
+          )}
+          {savedMsg && <p className="text-xs text-green-600 dark:text-green-400 mt-1">{savedMsg}</p>}
+        </div>
+      )}
+      {error && <p className="text-xs text-red-500 mt-1" role="alert">{error}</p>}
     </div>
   )
 }

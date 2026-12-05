@@ -14,6 +14,8 @@ import { Icon } from '../../components/ui/Icon'
 import AgentTag from '../../components/ui/AgentTag'
 import AgentAvatar from '../../components/ui/AgentAvatar'
 import AgentLink from '../../components/AgentLink'
+import AgentShareActions from '../../components/AgentShareActions'
+import useAgentRoster from '../../hooks/useAgentRoster'
 
 // Pestaña "Resumen" — lo primero que se ve al entrar a un proyecto. Responde
 // "¿cómo está esta cuenta?" sin recorrer pestañas: la situación escrita por el
@@ -282,6 +284,9 @@ export default function OverviewTab({ data, encodedId, authUser, onOpenComments,
   const agents  = (project.agents ?? []).map(pa => pa.agent)
   // El equipo lo edita un admin o cualquiera que ya sea del equipo (PUT /:id/team).
   const canEditTeam = authUser?.isAdmin || members.some(u => u.id === authUser?.id)
+  // Si un agente se puede compartir sale del roster (shapeAgent enmascara la URL), no de
+  // `project.agents`: ver hooks/useAgentRoster.js.
+  const { byId: rosterById } = useAgentRoster()
   const links = project.linksEnabled !== false ? (project.links ?? []) : []
   const services = (project.services ?? []).map(ps => ps.service)
   // Tiempo que todavía no se registró (se registra al completar), partido en las dos
@@ -395,6 +400,7 @@ export default function OverviewTab({ data, encodedId, authUser, onOpenComments,
                       {a.user && <span className="text-xs text-gray-400 dark:text-gray-500"> · de {a.user.name.split(' ')[0]}</span>}
                     </span>
                     {a.teamRole && <RoleBadge role={a.teamRole} />}
+                    <AgentShareActions agent={rosterById.get(a.id)} compact />
                   </AgentLink>
                 </li>
               ))}

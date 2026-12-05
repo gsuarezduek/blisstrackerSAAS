@@ -6,6 +6,7 @@ import TaskCommentsModal from '../components/TaskCommentsModal'
 import UserLink from '../components/UserLink'
 import RoleBadge from '../components/RoleBadge'
 import AgentAvatar from '../components/ui/AgentAvatar'
+import AgentShareActions from '../components/AgentShareActions'
 import api from '../api/client'
 import { renderRichText } from '../utils/richText'
 import { fmtMins } from '../utils/format'
@@ -150,6 +151,7 @@ export default function AgentProfile() {
               <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{agent.label || `Agente #${agent.id}`}</h1>
               {agent.teamRole && <RoleBadge role={agent.teamRole} />}
               <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300">Agente de IA</span>
+              <AgentShareActions agent={agent} />
             </div>
             {agent.description && (
               <p className="text-sm text-gray-600 dark:text-gray-300 mt-1.5">{agent.description}</p>

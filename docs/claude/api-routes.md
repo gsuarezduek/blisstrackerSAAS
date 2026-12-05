@@ -110,7 +110,7 @@ POST   /api/tasks/:id/checklist/:itemId/to-task      # "Convertir en tarea": cre
 GET    /api/agents                       # roster del workspace (no revocados). ?mine=true → solo los propios
 GET    /api/agents/:id                   # ficha: identidad, dueño, proyectos, summary día/semana/mes, tareas abiertas, canales como booleanos (solo dueño/admin)
 GET    /api/agents/:id/completed         # ?period=day|week|month&date=YYYY-MM-DD
-PATCH  /api/agents/:id                   # dueño o admin/owner. body { label?, color?, teamRole?, description? } — campos independientes; color '' vuelve al derivado del nombre
+PATCH  /api/agents/:id                   # dueño o admin/owner. body { label?, color?, teamRole?, description?, shareable?, shareUrl? (solo https; '' borra) } — campos independientes; color '' vuelve al derivado del nombre
 POST   /api/agents/:id/rotate            # solo el dueño: credencial nueva en la MISMA fila (conserva nombre, proyectos e historial). Devuelve el token en claro UNA sola vez
 
 # Agentes IA — la CREDENCIAL y sus canales (self-service, cada uno gestiona SOLO los propios)

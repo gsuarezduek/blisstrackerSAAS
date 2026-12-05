@@ -1454,7 +1454,13 @@ En **Preferencias → Agentes IA** podés agrupar tus agentes en carpetas (son t
 
 - Cada agente se ve en una fila corta; tocala para ver su configuración (recordatorio y avisos).
 - Para cambiarlo de carpeta usá **Mover a…** en su menú "⋯" (en la computadora también podés arrastrarlo).
-- Para vincular una carpeta a un proyecto tenés que estar en el equipo de ese proyecto (o ser admin).`,
+- Para vincular una carpeta a un proyecto tenés que estar en el equipo de ese proyecto (o ser admin).
+
+## Compartir un agente con el equipo
+
+Si armaste un agente en Grok que le sirve a otros, abrí su fila en **Preferencias → Agentes IA**, encendé **"¿Es un agente que podés compartir con el equipo?"** y pegá su link para compartir. Tus compañeros de proyecto lo van a ver marcado como **Compartido**, con el botón **Agregar a mi cuenta** (en el equipo del proyecto, en su ficha y en Preferencias → "Agentes del equipo que podés agregar"). Apagarlo lo deja de mostrar, pero el link queda guardado.
+
+Para que trabaje en BlissTracker, cada persona lo conecta con **su propio token**: lo que haga queda a nombre de quien lo usa.`,
         tips: [
           'Si el agente no parece conocer las reglas, pedile: "leé bliss_guide y whoami antes de seguir".',
           'Un token por agente o dispositivo: así podés revocar uno sin cortar los demás, y cada uno aparece con su propio nombre y color en todo BlissTracker.',

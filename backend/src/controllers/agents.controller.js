@@ -26,6 +26,8 @@ const AGENT_COLORS = ['sky', 'violet', 'emerald', 'amber', 'rose', 'cyan', 'indi
 const AGENT_PUBLIC_SELECT = {
   id: true, label: true, color: true, teamRole: true, description: true,
   createdAt: true, lastUsedAt: true,
+  // `shareUrl` se pide siempre pero shapeAgent solo lo deja salir si `shareable`.
+  shareable: true, shareUrl: true,
   user: { select: { id: true, name: true, avatar: true } },
   projects: { select: { project: { select: { id: true, name: true } } } },
 }
@@ -50,7 +52,30 @@ function shapeAgent(row, viewerUserId) {
     owner: row.user ?? null,
     projects: (row.projects ?? []).map(p => p.project),
     isMine: row.user?.id === viewerUserId,
+    // Agente compartible (ver "Agentes compartidos" en docs/claude/agentes-ia.md): con
+    // `shareable` apagado la URL se conserva en la fila pero no se expone. El dueño la
+    // ve igual en Preferencias, que la lee de /mcp-tokens.
+    shareable: !!row.shareable,
+    shareUrl: row.shareable ? (row.shareUrl ?? null) : null,
   }
+}
+
+// Link para compartir el agente: https y nada más (lo abre otra persona en una pestaña
+// nueva, así que no se acepta http, javascript: ni data:). Cualquier dominio: hoy es el
+// link de Grok, mañana puede ser otro cliente. El servidor no lo visita, por eso no pasa
+// por assertPublicUrl. Devuelve la URL normalizada, null para '' o lanza 400.
+const MAX_SHARE_URL = 500
+function normalizeShareUrl(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (!value) return null
+  let url
+  try { url = new URL(value) } catch { url = null }
+  if (!url || url.protocol !== 'https:' || value.length > MAX_SHARE_URL) {
+    const err = new Error('El link para compartir tiene que ser una URL https:// válida')
+    err.status = 400
+    throw err
+  }
+  return url.toString()
 }
 
 // Include para las tareas de la ficha. Espejo de `profileTaskInclude` de
@@ -320,6 +345,14 @@ async function updateAgent(req, res, next) {
       data.description = raw || null
     }
 
+    // Compartir con el equipo: lo configura el dueño (o un admin, misma regla que el resto
+    // de la identidad). Arranca apagado; apagarlo NO borra la URL.
+    if (req.body?.shareable !== undefined) data.shareable = !!req.body.shareable
+    if (req.body?.shareUrl !== undefined) {
+      try { data.shareUrl = normalizeShareUrl(req.body.shareUrl) }
+      catch (e) { return res.status(400).json({ error: e.message }) }
+    }
+
     if (!Object.keys(data).length) return res.status(400).json({ error: 'Nada que actualizar' })
 
     const updated = await prisma.mcpToken.update({
@@ -371,6 +404,7 @@ async function rotateAgentToken(req, res, next) {
 }
 
 module.exports = {
+  normalizeShareUrl,
   listAgents, getAgentProfile, getAgentCompleted, updateAgent, rotateAgentToken,
   AGENT_PUBLIC_SELECT, AGENT_COLORS, agentScopeWhere, shapeAgent,
 }

@@ -8,6 +8,8 @@ import RoleBadge from '../../components/RoleBadge'
 import { matchesSearch } from '../../utils/textSearch'
 import AgentAvatar from '../../components/ui/AgentAvatar'
 import AgentLink from '../../components/AgentLink'
+import AgentShareActions from '../../components/AgentShareActions'
+import useAgentRoster from '../../hooks/useAgentRoster'
 
 // Pestaña "Ajustes" — configuración del proyecto: servicios, equipo, portal del
 // cliente y datos del proyecto (sitio web, redes). Links y accesos viven en su
@@ -18,6 +20,8 @@ export default function InfoTab({
   onOpenServicesEdit, onSaveServices, onOpenTeamEdit,
 }) {
   const canEditProject = authUser?.isAdmin || (data.project.members ?? []).some(pm => pm.user.id === authUser?.id)
+  // Compartible o no sale del roster (ver hooks/useAgentRoster.js).
+  const { byId: rosterById } = useAgentRoster()
 
   return (
     <div className="space-y-4">
@@ -162,6 +166,7 @@ export default function InfoTab({
                   <AgentAvatar agent={pa.agent} size="sm" />
                   <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{pa.agent.label || `Agente #${pa.agent.id}`}</span>
                   {pa.agent.teamRole && <RoleBadge role={pa.agent.teamRole} />}
+                  <AgentShareActions agent={rosterById.get(pa.agent.id)} compact />
                 </AgentLink>
               ))}
             </div>

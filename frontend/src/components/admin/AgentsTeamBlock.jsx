@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import api from '../../api/client'
 import AgentLink from '../AgentLink'
 import AgentAvatar from '../ui/AgentAvatar'
+import AgentShareActions from '../AgentShareActions'
 import RoleBadge from '../RoleBadge'
 import { AGENT_COLORS, agentChipClass } from '../../utils/agentColor'
 import { invalidateMyAgents } from '../../hooks/useMyAgents'
@@ -100,6 +101,7 @@ export default function AgentsTeamBlock({ roles = [] }) {
                         {a.label || `Agente #${a.id}`}
                       </p>
                       {a.teamRole && <RoleBadge role={a.teamRole} />}
+                      <AgentShareActions agent={a} />
                     </div>
                     <p className="text-xs text-gray-400 dark:text-gray-500">
                       de {a.owner?.name ?? '—'}
