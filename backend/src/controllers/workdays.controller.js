@@ -205,7 +205,7 @@ async function getOrCreateToday(req, res, next) {
         ...humanWhere,
         ...activeProjectWhere,
       },
-      include: taskInclude,
+      include: futureTaskInclude,
       orderBy: { scheduledFor: 'asc' },
     })
 

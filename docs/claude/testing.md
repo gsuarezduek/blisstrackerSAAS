@@ -11,6 +11,7 @@ backend/
       auth.middleware.test.js
       publicUrls.test.js                  # criterio único de las tres bases (lib/publicUrls.js): el sitio público es el apex, la app es app.<dominio>, el workspace su subdominio; que sin slug caiga a la app y no al apex (ahí no existe /reset-password ni /oauth-result), y la regla de retorno de OAuth en dev vs producción
       assertNoActiveTask.test.js
+      workdaysFutureTasks.test.js         # las programadas de GET /workdays/today traen la regla de su serie (tarea recurrente o reunión recurrente del Calendario) en las DOS consultas — la propia y la de un admin mirando a otra persona; sin eso la pestaña Programadas muestra una fila por fecha
       taskChecklist.test.js               # criterio único de las subtareas (lib/taskChecklist.js): parte por líneas y limpia viñetas/tildes de una lista pegada, tope de 20 ítems y 200 caracteres, plantilla de recurrencia que exige un array (un JSON escalar no genera un ítem basura), y nested create undefined si no hay subtareas
       geoCompare.test.js                  # comparación GEO con un competidor (lib/geoCompare.js): la tarea sale solo donde el competidor va adelante, noindex/SPA invertidas para que ✓ sea lo bueno, bots de citación bloqueados con detalle, una cantidad cuenta como ventaja solo si la diferencia se nota, llms.txt no suma al resumen, tipos de schema por lado; computeGeoSignals junta el home con las páginas leídas (no las caídas); normalizeSiteUrl/sameSite
       analyticsSnapshot.helpers.test.js   # monthBounds, prevMonth, delta helpers
