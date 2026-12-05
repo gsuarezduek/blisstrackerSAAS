@@ -2,6 +2,7 @@ const prisma     = require('../lib/prisma')
 const { runGeoAnalysis } = require('../services/geoAudit.service')
 const { taskInclude } = require('./tasks/_shared')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
+const { visibleProjectWhere } = require('../lib/projectAccess')
 
 const { anthropic, assertTokenBudget } = require('../lib/claude')
 const { logTokens } = require('../lib/logTokens')
@@ -22,7 +23,7 @@ async function runAudit(req, res, next) {
 
     // Verificar que el proyecto pertenece al workspace y tiene URL
     const project = await prisma.project.findFirst({
-      where: { id: Number(projectId), workspaceId },
+      where: { id: Number(projectId), workspaceId, ...visibleProjectWhere(req) },
       select: { id: true, name: true, websiteUrl: true },
     })
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })
@@ -65,7 +66,7 @@ async function listAudits(req, res, next) {
       // Benchmark: último audit completado de cada proyecto ACTIVO del workspace
       // con Marketing prendido (un proyecto apagado no está en esta sección).
       const projects = await prisma.project.findMany({
-        where: { workspaceId, active: true, ...MARKETING_PROJECT_WHERE },
+        where: { workspaceId, active: true, ...MARKETING_PROJECT_WHERE, ...visibleProjectWhere(req) },
         select: { id: true, name: true },
       })
       const results = await Promise.all(
@@ -86,7 +87,7 @@ async function listAudits(req, res, next) {
       return res.json(results.filter(Boolean))
     }
 
-    const where = { workspaceId, ...(projectId ? { projectId } : {}) }
+    const where = { workspaceId, ...(projectId ? { projectId } : {}), project: visibleProjectWhere(req) }
 
     const audits = await prisma.geoAudit.findMany({
       where,
@@ -112,7 +113,7 @@ async function getAudit(req, res, next) {
     const id          = Number(req.params.id)
 
     const audit = await prisma.geoAudit.findFirst({
-      where: { id, workspaceId },
+      where: { id, workspaceId, project: visibleProjectWhere(req) },
       include: {
         project: { select: { name: true, websiteUrl: true } },
         geoFindingTasks: {
@@ -172,7 +173,7 @@ async function linkFindingTask(req, res, next) {
     if (!taskId) return res.status(400).json({ error: 'taskId es requerido' })
 
     const audit = await prisma.geoAudit.findFirst({
-      where:  { id: auditId, workspaceId },
+      where:  { id: auditId, workspaceId, project: visibleProjectWhere(req) },
       select: { id: true, projectId: true, findings: true },
     })
     if (!audit) return res.status(404).json({ error: 'Audit no encontrado' })
@@ -216,7 +217,7 @@ async function generateLlmsTxt(req, res, next) {
     const id          = Number(req.params.id)
 
     const audit = await prisma.geoAudit.findFirst({
-      where:  { id, workspaceId, status: 'completed' },
+      where:  { id, workspaceId, status: 'completed', project: visibleProjectWhere(req) },
       select: { rawData: true, url: true },
     })
     if (!audit) return res.status(404).json({ error: 'Audit no encontrado o no completado' })
@@ -275,7 +276,7 @@ async function generateSchemaOrg(req, res, next) {
     const id          = Number(req.params.id)
 
     const audit = await prisma.geoAudit.findFirst({
-      where:  { id, workspaceId, status: 'completed' },
+      where:  { id, workspaceId, status: 'completed', project: visibleProjectWhere(req) },
       select: { id: true, rawData: true, url: true, projectId: true },
     })
     if (!audit) return res.status(404).json({ error: 'Audit no encontrado o no completado' })
@@ -389,7 +390,7 @@ async function deleteAudit(req, res, next) {
     const id          = Number(req.params.id)
     const workspaceId = req.workspace.id
 
-    const audit = await prisma.geoAudit.findFirst({ where: { id, workspaceId } })
+    const audit = await prisma.geoAudit.findFirst({ where: { id, workspaceId, project: visibleProjectWhere(req) } })
     if (!audit) return res.status(404).json({ error: 'Auditoría no encontrada' })
 
     await prisma.geoAudit.delete({ where: { id } })

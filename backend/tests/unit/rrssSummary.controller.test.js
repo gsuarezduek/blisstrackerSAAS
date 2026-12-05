@@ -24,7 +24,7 @@ const { getLinkedinSummary, getFacebookSummary, getYouTubeSummary } = require('.
 function run(handler) {
   return new Promise((resolve, reject) => {
     const res = { json: resolve }
-    handler({ workspace: { id: 1 } }, res, reject)
+    handler({ workspace: { id: 1 }, user: { userId: 1 }, workspaceMember: { role: 'admin' } }, res, reject)
   })
 }
 

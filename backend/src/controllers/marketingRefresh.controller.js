@@ -1,5 +1,5 @@
 const prisma = require('../lib/prisma')
-const { canWrite } = require('../lib/projectAccess')
+const { canWrite, isAdmin } = require('../lib/projectAccess')
 const { ALL_SOURCES, runRefreshJob } = require('../services/marketingRefresh.service')
 
 /**
@@ -58,7 +58,11 @@ async function getRefreshStatus(req, res, next) {
     const workspaceId = req.workspace.id
     const id = Number(req.params.jobId)
     const job = await prisma.marketingRefreshJob.findFirst({ where: { id, workspaceId } })
-    if (!job) return res.status(404).json({ error: 'Job no encontrado' })
+    // Los resultados nombran cada proyecto refrescado, privados incluidos si lo pidió
+    // un admin: el estado lo ve quien lo pidió o un admin/owner.
+    if (!job || (job.requestedByUserId !== req.user.userId && !isAdmin(req))) {
+      return res.status(404).json({ error: 'Job no encontrado' })
+    }
 
     const results = JSON.parse(job.results || '[]')
     res.json({

@@ -1,15 +1,21 @@
 const prisma = require('../../lib/prisma')
 const { todayString } = require('../../utils/dates')
+const { canWrite, filterVisibleTasks } = require('../../lib/projectAccess')
 
 // ─── SEGUIMIENTO DE TAREAS ───────────────────────────────────────────────────
 
-// Verifica que la tarea exista y sea del workspace actual; el usuario puede seguir
-// cualquier tarea que pueda ver (modelo de acceso abierto del workspace).
-async function findTaskInWorkspace(taskId, workspaceId) {
-  return prisma.task.findFirst({
-    where: { id: taskId, workDay: { workspaceId } },
-    select: { id: true },
+// Verifica que la tarea exista, sea del workspace actual y que quien la sigue pueda
+// verla: cualquier tarea del workspace, salvo las de un proyecto privado, que solo ve
+// su equipo o un admin/owner (ver concepto "Proyectos privados"). Seguirla le
+// mandaría los avisos de su ciclo de vida y la listaría en "Seguidas".
+async function findVisibleTask(req, taskId) {
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, workDay: { workspaceId: req.workspace.id } },
+    select: { id: true, projectId: true, project: { select: { isPrivate: true } } },
   })
+  if (!task) return null
+  if (task.project?.isPrivate && !(await canWrite(req, task.projectId))) return null
+  return task
 }
 
 async function followTask(req, res, next) {
@@ -18,7 +24,7 @@ async function followTask(req, res, next) {
     const workspaceId = req.workspace.id
     const taskId = Number(req.params.id)
 
-    const task = await findTaskInWorkspace(taskId, workspaceId)
+    const task = await findVisibleTask(req, taskId)
     if (!task) return res.status(404).json({ error: 'Tarea no encontrada' })
 
     await prisma.taskFollow.upsert({
@@ -80,7 +86,10 @@ async function followed(req, res, next) {
       orderBy: { createdAt: 'desc' },
     })
 
-    res.json(follows.map(f => f.task))
+    // Si después de seguirla el proyecto pasó a privado (o la sacaron del equipo),
+    // la tarea deja de listarse: el seguimiento no es una puerta lateral.
+    const [visible] = await filterVisibleTasks(req, [follows.map(f => f.task)])
+    res.json(visible)
   } catch (err) { next(err) }
 }
 

@@ -27,6 +27,11 @@ const { notifyAgentOfNewsInBackground } = require('../../services/agentNotify.se
 // de afuera notificaría/linkearía a una tarea que esa persona no puede abrir.
 async function resolveTaskMentions(text, workspaceId, authorId, project = null) {
   if (!text.includes('@')) return new Set()
+  return resolveMentions(text, await mentionableUsers(workspaceId, project), authorId)
+}
+
+// Pool de mencionables de una tarea (lo usan create y editTask).
+async function mentionableUsers(workspaceId, project = null) {
   let where = { workspaceId, active: true }
   if (project?.isPrivate) {
     const teamRows = await prisma.projectMember.findMany({ where: { projectId: project.id }, select: { userId: true } })
@@ -36,7 +41,7 @@ async function resolveTaskMentions(text, workspaceId, authorId, project = null) 
     where,
     include: { user: { select: { id: true, name: true } } },
   })
-  return resolveMentions(text, wsMembers.map(m => m.user), authorId)
+  return wsMembers.map(m => m.user)
 }
 
 // Destinatarios de una notificación sobre el ciclo de vida de una tarea (completar,
@@ -891,10 +896,28 @@ async function editTask(req, res, next) {
 
     // ── Proyecto ── (debe existir, pertenecer al workspace y estar activo: mover una
     // tarea a un proyecto dado de baja la escondería del Dashboard; crearla ya lo exige)
+    let targetProject = null
     if (projectId != null && Number(projectId) !== task.projectId) {
-      const project = await prisma.project.findFirst({ where: { id: Number(projectId), workspaceId, active: true } })
-      if (!project) return res.status(400).json({ error: 'Proyecto inválido' })
+      targetProject = await prisma.project.findFirst({ where: { id: Number(projectId), workspaceId, active: true } })
+      if (!targetProject) return res.status(400).json({ error: 'Proyecto inválido' })
       data.projectId = Number(projectId)
+    }
+
+    // Proyecto privado (ver concepto "Proyectos privados"): mover o reasignar sigue la
+    // misma barrera que `create`. Quien edita tiene que ser del equipo (o admin/owner),
+    // y el responsable que queda también; si no, la tarea aparece en el dashboard de
+    // alguien que no puede abrir ese proyecto.
+    const effectiveProject = targetProject
+      ?? await prisma.project.findUnique({ where: { id: task.projectId }, select: { id: true, isPrivate: true } })
+    const reassignTo = targetUserId != null && Number(targetUserId) !== task.userId ? Number(targetUserId) : null
+    if ((data.projectId != null || reassignTo != null) && effectiveProject?.isPrivate && !isAdmin(req)) {
+      if (!(await isProjectMember(effectiveProject.id, requesterId))) {
+        return res.status(403).json({ error: 'Este proyecto es privado: no formás parte del equipo', code: 'PROJECT_PRIVATE' })
+      }
+      const assigneeId = reassignTo ?? task.userId
+      if (assigneeId !== requesterId && !(await isProjectMember(effectiveProject.id, assigneeId))) {
+        return res.status(400).json({ error: 'Este proyecto es privado: la persona asignada debe ser del equipo del proyecto' })
+      }
     }
 
     // ── Responsable ── (debe ser miembro activo del workspace; se re-engancha al
@@ -978,11 +1001,9 @@ async function editTask(req, res, next) {
     // la creación, se salta si la tarea sigue programada a futuro (no visible todavía).
     const stillFuture = data.scheduledFor !== undefined ? data.scheduledFor : task.scheduledFor
     if (!stillFuture && desc !== task.description && (desc.includes('@') || task.description.includes('@'))) {
-      const wsMembers = await prisma.workspaceMember.findMany({
-        where: { workspaceId, active: true },
-        include: { user: { select: { id: true, name: true } } },
-      })
-      const users = wsMembers.map(m => m.user)
+      // Mismo pool que al crear: en un proyecto privado, solo su equipo y admin/owner
+      // (mencionar a alguien de afuera le mandaba el texto de la tarea).
+      const users = await mentionableUsers(workspaceId, effectiveProject)
       const before = resolveMentions(task.description, users, requesterId)
       const after  = resolveMentions(desc, users, requesterId)
       // El nuevo responsable ya recibe el aviso de asignación (abajo): no duplicarlo.

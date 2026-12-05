@@ -50,4 +50,15 @@ async function filterVisibleTasks(req, taskLists) {
   return taskLists.map(list => list.filter(canSee))
 }
 
-module.exports = { isAdmin, canWrite, isProjectMember, filterVisibleTasks }
+// Filtro de Prisma sobre Project para listados y agregados entre proyectos: un
+// proyecto privado solo aparece para admin/owner o su equipo (mismo criterio que
+// `canWrite` y el gate por proyecto). Se compone dentro de un filtro de proyecto:
+//   `project: { active: true, ...visibleProjectWhere(req) }`
+// o en la raíz de un `prisma.project.findMany`. Usa `OR`: no combinarlo con otro
+// `OR` en el mismo nivel (lo pisaría); en ese caso, envolverlo en un `AND`.
+function visibleProjectWhere(req) {
+  if (isAdmin(req)) return {}
+  return { OR: [{ isPrivate: false }, { members: { some: { userId: req.user.userId } } }] }
+}
+
+module.exports = { isAdmin, canWrite, isProjectMember, filterVisibleTasks, visibleProjectWhere }

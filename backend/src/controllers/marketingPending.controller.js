@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { visibleProjectWhere } = require('../lib/projectAccess')
 const {
   computeProjectPendingItems, computeWorkspacePendingSummary,
   dismissFinding, snoozeFinding, listDismissedFindings, undismissFinding,
@@ -29,7 +30,13 @@ async function getProjectPending(req, res, next) {
 async function getWorkspacePending(req, res, next) {
   try {
     const workspaceId = req.workspace.id
-    const projects = await computeWorkspacePendingSummary({ workspaceId, tz: req.workspace.timezone })
+    const all = await computeWorkspacePendingSummary({ workspaceId, tz: req.workspace.timezone })
+    // Proyectos privados: solo para admin/owner o su equipo (visibleProjectWhere).
+    const visibleIds = new Set((await prisma.project.findMany({
+      where:  { id: { in: all.map(p => p.projectId) }, ...visibleProjectWhere(req) },
+      select: { id: true },
+    })).map(p => p.id))
+    const projects = all.filter(p => visibleIds.has(p.projectId))
     const stars = await prisma.projectStar.findMany({
       where:  { userId: req.user.userId, projectId: { in: projects.map(p => p.projectId) } },
       select: { projectId: true },

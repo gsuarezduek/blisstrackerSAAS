@@ -4,6 +4,7 @@
  */
 
 const prisma = require('../../lib/prisma')
+const { visibleProjectWhere } = require('../../lib/projectAccess')
 const { saveMonthSnapshot } = require('../../services/analyticsSnapshot.service')
 const { todayString } = require('../../utils/dates')
 const { MARKETING_PROJECT_WHERE } = require('../../lib/projectModules')
@@ -20,7 +21,7 @@ async function getAnalyticsSummary(req, res, next) {
 
     // Para cada proyecto, tomar el snapshot más reciente
     const snapshots = await prisma.analyticsSnapshot.findMany({
-      where: { workspaceId, project: { active: true } },
+      where: { workspaceId, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: { month: 'desc' },
       include: { project: { select: { id: true, name: true } } },
     })
@@ -28,7 +29,7 @@ async function getAnalyticsSummary(req, res, next) {
     // Estado de la integración GA4 por proyecto: 'active' | 'expired' | 'missing'.
     // Permite pintar en rojo los proyectos cuya integración se desconectó (no refrescable).
     const integrations = await prisma.projectIntegration.findMany({
-      where:  { workspaceId, type: 'google_analytics', project: { active: true } },
+      where:  { workspaceId, type: 'google_analytics', project: { active: true, ...visibleProjectWhere(req) } },
       select: { projectId: true, status: true, propertyId: true, project: { select: { id: true, name: true } } },
     })
     const integrationStatusOf = (projectId) => {
@@ -101,7 +102,7 @@ async function refreshAnalyticsSummary(req, res, next) {
     const month = todayString(req.workspace.timezone).slice(0, 7) // "YYYY-MM" del mes en curso
 
     const integrations = await prisma.projectIntegration.findMany({
-      where:  { workspaceId, type: 'google_analytics', project: { active: true } },
+      where:  { workspaceId, type: 'google_analytics', project: { active: true, ...visibleProjectWhere(req) } },
       select: { projectId: true, status: true, propertyId: true, project: { select: { name: true } } },
     })
 
@@ -143,7 +144,7 @@ async function getPerformanceSummary(req, res, next) {
     const strategy = req.query.strategy === 'desktop' ? 'desktop' : 'mobile'
 
     const results = await prisma.pageSpeedResult.findMany({
-      where:   { workspaceId, status: 'done', strategy, project: { active: true } },
+      where:   { workspaceId, status: 'done', strategy, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: [
         { createdAt: 'desc' },
       ],
@@ -190,7 +191,7 @@ async function getSeoSummary(req, res, next) {
     const workspaceId = req.workspace.id
 
     const projects = await prisma.project.findMany({
-      where:  { workspaceId, active: true, websiteUrl: { not: null }, ...MARKETING_PROJECT_WHERE },
+      where:  { workspaceId, active: true, websiteUrl: { not: null }, ...MARKETING_PROJECT_WHERE, ...visibleProjectWhere(req) },
       select: { id: true, name: true, websiteUrl: true, domainRating: true, domainRatingAt: true },
     })
 

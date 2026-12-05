@@ -5,6 +5,7 @@
  */
 
 const prisma = require('../../lib/prisma')
+const { visibleProjectWhere } = require('../../lib/projectAccess')
 const { computeObjectives } = require('../../services/marketingObjectives.service')
 const { getValidFbToken, fetchMetaAdsForIntegration } = require('../../services/metaAds.service')
 const { fetchGoogleAdsData }                = require('../../services/googleAds.service')
@@ -86,7 +87,7 @@ async function getAdsSummary(req, res, next) {
     }
 
     const snapshots = await prisma.adsSnapshot.findMany({
-      where:   { workspaceId, type, project: { active: true } },
+      where:   { workspaceId, type, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: { month: 'desc' },
       include: { project: { select: { id: true, name: true } } },
     })
@@ -223,7 +224,7 @@ async function getAdsSummaryLive(req, res, next) {
     // Sin `select`: getValidFbToken/fetchGoogleAdsData necesitan el registro completo
     // (accessToken, refreshToken, expiresAt, id) para refrescar el token si hace falta.
     const integrations = await prisma.projectIntegration.findMany({
-      where:   { workspaceId, type, project: { active: true } },
+      where:   { workspaceId, type, project: { active: true, ...visibleProjectWhere(req) } },
       include: { project: { select: { name: true } } },
     })
 

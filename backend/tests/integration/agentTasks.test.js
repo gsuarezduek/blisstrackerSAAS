@@ -2,7 +2,7 @@ jest.mock('../../src/lib/prisma', () => {
   const m = {
   workspace:       { findUnique: jest.fn() },
   workspaceMember: { findUnique: jest.fn(), findMany: jest.fn() },
-  project:         { findFirst: jest.fn() },
+  project:         { findFirst: jest.fn(), findUnique: jest.fn().mockResolvedValue({ id: 1, isPrivate: false }) },
   mcpToken:        { findFirst: jest.fn() },
   task: {
     findUnique: jest.fn(),

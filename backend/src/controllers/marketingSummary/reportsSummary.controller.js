@@ -4,6 +4,7 @@
  */
 
 const prisma = require('../../lib/prisma')
+const { visibleProjectWhere } = require('../../lib/projectAccess')
 const { computeObjectives } = require('../../services/marketingObjectives.service')
 const { todayString, DEFAULT_TZ } = require('../../utils/dates')
 const { MARKETING_PROJECT_WHERE } = require('../../lib/projectModules')
@@ -69,7 +70,7 @@ async function getReportsSummary(req, res, next) {
     const generatedById = /^\d+$/.test(req.query.generatedById || '') ? parseInt(req.query.generatedById) : null
     const sort   = ['pct_desc', 'pct_asc'].includes(req.query.sort) ? req.query.sort : 'date_desc'
 
-    const baseWhere = { workspaceId, month, ...GENERATED_REPORT_WHERE, project: { active: true } }
+    const baseWhere = { workspaceId, month, ...GENERATED_REPORT_WHERE, project: { active: true, ...visibleProjectWhere(req) } }
     const where = {
       ...baseWhere,
       ...(search        ? { AND: buildTextSearchFilters(search, p => ({ project: { name: p } })) } : {}),
@@ -160,12 +161,12 @@ async function getReportsStats(req, res, next) {
 
     const [reports, feedbackThisMonth, ratingAgg] = await Promise.all([
       prisma.monthlyReport.findMany({
-        where:  { workspaceId, ...GENERATED_REPORT_WHERE, createdAt: { gte, lte }, project: { active: true } },
+        where:  { workspaceId, ...GENERATED_REPORT_WHERE, createdAt: { gte, lte }, project: { active: true, ...visibleProjectWhere(req) } },
         select: { id: true, generatedBy: { select: { id: true, name: true } } },
       }),
-      prisma.reportFeedback.count({ where: { workspaceId, createdAt: { gte, lte } } }),
+      prisma.reportFeedback.count({ where: { workspaceId, createdAt: { gte, lte }, report: { project: visibleProjectWhere(req) } } }),
       prisma.reportFeedback.aggregate({
-        where: { workspaceId, createdAt: { gte, lte } },
+        where: { workspaceId, createdAt: { gte, lte }, report: { project: visibleProjectWhere(req) } },
         _avg:  { rating: true },
       }),
     ])
@@ -244,7 +245,7 @@ async function getLiveObjectivesSummary(req, res, next) {
 
     // Solo proyectos activos con al menos un objetivo configurado.
     const projects = await prisma.project.findMany({
-      where:   { workspaceId, active: true, marketingObjectives: { some: {} }, ...MARKETING_PROJECT_WHERE },
+      where:   { workspaceId, active: true, marketingObjectives: { some: {} }, ...MARKETING_PROJECT_WHERE, ...visibleProjectWhere(req) },
       select:  { id: true, name: true },
       orderBy: { name: 'asc' },
     })

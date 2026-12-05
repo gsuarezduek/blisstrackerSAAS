@@ -4,6 +4,7 @@
  */
 
 const prisma = require('../../lib/prisma')
+const { visibleProjectWhere } = require('../../lib/projectAccess')
 const { computeObjectives } = require('../../services/marketingObjectives.service')
 const { refreshScrapeForIntegration: refreshInstagramScrape } = require('../instagram.controller')
 const { refreshScrapeForIntegration: refreshLinkedinScrape }  = require('../linkedin.controller')
@@ -104,7 +105,7 @@ async function getInstagramSummary(req, res, next) {
     const monthStart   = `${currentMonth}-01`
 
     const snapshots = await prisma.instagramSnapshot.findMany({
-      where:   { workspaceId, project: { active: true } },
+      where:   { workspaceId, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: { month: 'desc' },
       include: { project: { select: { id: true, name: true } } },
     })
@@ -165,7 +166,7 @@ async function getTikTokSummary(req, res, next) {
     const monthStart   = `${currentMonth}-01`
 
     const snapshots = await prisma.tikTokSnapshot.findMany({
-      where:   { workspaceId, project: { active: true } },
+      where:   { workspaceId, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: { month: 'desc' },
       include: { project: { select: { id: true, name: true } } },
     })
@@ -225,7 +226,7 @@ async function getYouTubeSummary(req, res, next) {
     const currentMonth = todayString().slice(0, 7)
 
     const snapshots = await prisma.youTubeSnapshot.findMany({
-      where:   { workspaceId, project: { active: true } },
+      where:   { workspaceId, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: { month: 'desc' },
       include: { project: { select: { id: true, name: true } } },
     })
@@ -272,7 +273,7 @@ async function getLinkedinSummary(req, res, next) {
     const currentMonth = todayString().slice(0, 7)
 
     const snapshots = await prisma.linkedinSnapshot.findMany({
-      where:   { workspaceId, project: { active: true } },
+      where:   { workspaceId, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: { month: 'desc' },
       include: { project: { select: { id: true, name: true } } },
     })
@@ -320,7 +321,7 @@ async function getFacebookSummary(req, res, next) {
     const currentMonth = todayString().slice(0, 7)
 
     const snapshots = await prisma.facebookSnapshot.findMany({
-      where:   { workspaceId, project: { active: true } },
+      where:   { workspaceId, project: { active: true, ...visibleProjectWhere(req) } },
       orderBy: { month: 'desc' },
       include: { project: { select: { id: true, name: true } } },
     })
@@ -384,7 +385,7 @@ async function refreshRrssSummary(req, res, next) {
     }
 
     const integrations = await prisma.projectIntegration.findMany({
-      where:  { workspaceId, type: platform, scopes: 'scrape', project: { active: true } },
+      where:  { workspaceId, type: platform, scopes: 'scrape', project: { active: true, ...visibleProjectWhere(req) } },
       select: { id: true, projectId: true, propertyId: true, project: { select: { name: true } } },
     })
 

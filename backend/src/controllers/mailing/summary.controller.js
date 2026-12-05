@@ -1,7 +1,7 @@
 // Vista de Mailing sin proyecto elegido ("Todos los proyectos"): las campañas
 // recientes de cada cuenta, para ver de un vistazo qué está saliendo.
 const prisma = require('../../lib/prisma')
-const { isAdmin } = require('../../lib/projectAccess')
+const { visibleProjectWhere } = require('../../lib/projectAccess')
 const { MARKETING_PROJECT_WHERE } = require('../../lib/projectModules')
 
 /** GET /api/marketing/summary/mailing */
@@ -9,9 +9,7 @@ async function getMailingSummary(req, res, next) {
   try {
     // Mismo criterio de privacidad que el gate por proyecto: un proyecto privado
     // solo aparece para admin/owner o su equipo.
-    const privacy = isAdmin(req)
-      ? {}
-      : { OR: [{ isPrivate: false }, { members: { some: { userId: req.user.userId } } }] }
+    const privacy = visibleProjectWhere(req)
     const campaigns = await prisma.mailingCampaign.findMany({
       where: {
         workspaceId: req.workspace.id,

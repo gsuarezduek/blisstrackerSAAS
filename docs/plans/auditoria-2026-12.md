@@ -114,7 +114,7 @@ Las fases 1 a 3 van primero y en ese orden. Desde la 4, se pueden reordenar seg�
 
 ## Fase 2 — Permisos en tiempo real, privacidad y XSS (Mejora 3)
 
-**Decisión del dueño (preguntar antes):**
+**Decisión del dueño (preguntar antes):** *Tomada la recomendada (5/12).*
 - Los endpoints de Marketing que cruzan datos entre proyectos (`routes/marketing.routes.js:86-97,376-391`), ¿muestran resúmenes de proyectos privados a propósito? **Recomendado:** que respeten la privacidad igual que el resto.
 
 Leer antes `docs/claude/chat.md` y `docs/claude/proyectos.md`. El criterio de acceso por HTTP vive en `backend/src/lib/projectAccess.js` (`isProjectMember`, `canWrite`, `filterVisibleTasks`); el tiempo real tiene que usar el mismo.
@@ -139,9 +139,9 @@ Leer antes `docs/claude/chat.md` y `docs/claude/proyectos.md`. El criterio de ac
 
 ### 2.4 Proyectos privados por otros caminos
 - [x] `join-channel` (`lib/socket.js:109-120`): además de `channel.isPrivate`, validar el acceso al proyecto del canal. *Hecho: criterio único `lib/chatChannelAccess.js`, compartido por HTTP, `join-channel` y `voice:join`. `chat:typing` exige estar en la sala.*
-- [ ] `controllers/tasks/following.controller.js:8` `findTaskInWorkspace`: sumar el chequeo de privacidad.
-- [ ] `controllers/tasks/lifecycle.controller.js` ~895 `editTask`: verificar y corregir.
-- [ ] Endpoints de Marketing entre proyectos: según la decisión del dueño.
+- [x] `controllers/tasks/following.controller.js:8` `findTaskInWorkspace`: sumar el chequeo de privacidad. *Hecho: `findVisibleTask`. Además "Seguidas" filtra con `filterVisibleTasks`.*
+- [x] `controllers/tasks/lifecycle.controller.js` ~895 `editTask`: verificar y corregir. *Hecho: mover a un privado y reasignar adentro de uno siguen la barrera de `create`, antes de crear el WorkDay del nuevo responsable. Las @menciones nuevas resuelven solo contra el equipo y los admins (`mentionableUsers`).*
+- [x] Endpoints de Marketing entre proyectos: según la decisión del dueño. *Hecho con la opción recomendada (respetar la privacidad); el dueño pidió seguir con la fase sin objetarla. Helper `visibleProjectWhere(req)` en `lib/projectAccess.js`, aplicado a `/summary/*` (el de informes devolvía el `token` público de cada informe), pendientes, feedback y Mailing. También a todas las rutas GEO, que no cuelgan de `/projects/:id` y no miraban la privacidad. El estado de un refresco masivo lo ve quien lo pidió o un admin.*
 - [ ] Buscar otros `findFirst({ where: { id, workspaceId } })` sobre `Task`, `Project`, `ChatChannel` y `ContentPiece` que no apliquen la privacidad. Corregirlos o dejarlos anotados.
 
 ### 2.5 XSS en ventanas de impresión y CSP
