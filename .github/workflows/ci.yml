@@ -5,7 +5,11 @@
 # DATABASE_URL de abajo es ficticio y nunca se conecta. El build de web/ no
 # necesita backend: sus fetch tienen respaldo (web/lib/api.js).
 #
-# Node 22: el que usa Railpack por defecto en Railway, que no tiene versión fijada.
+# Backend en Node 22: el que usa Railpack por defecto en Railway, que no tiene
+# versión fijada. Frontend y web en Node 24 por su npm 11: los lockfiles se
+# generan con npm 11, y el `npm ci` de npm 10 (Node 22) los rechaza por la peer
+# opcional esbuild@0.27 de la copia de Vite que trae vitest. Vercel instala con
+# `npm install`, que no tiene ese problema.
 name: CI
 
 on:
@@ -31,8 +35,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_dummy
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -47,10 +51,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
@@ -64,10 +68,10 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
