@@ -323,6 +323,16 @@ app.use('/api/agents',           agentsRoutes)
 
 app.get('/api/health', (_, res) => res.json({ ok: true }))
 
+// Violaciones de la CSP de la app (frontend/vercel.json, en Report-Only). Sin auth:
+// las manda el navegador. Limitador propio para que no llene los logs.
+const cspReportLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false })
+app.post(
+  '/api/csp-report',
+  cspReportLimiter,
+  express.json({ type: ['application/csp-report', 'application/reports+json'], limit: '32kb' }),
+  require('./lib/cspReport').handleCspReport,
+)
+
 const { handlePrismaError } = require('./lib/prismaError')
 const { isUpstreamError, httpStatusFor } = require('./lib/upstreamError')
 

@@ -35,3 +35,18 @@
 - **Backend CORS:** `app.js` allows `*.blisstracker.app` via regex — do not hardcode a single origin.
 - **Stripe webhook:** must point to `https://<railway-backend-url>/api/billing/webhook`. Events: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`, `invoice.payment_failed`. Accepts all events — unhandled ones are silently ignored.
 - **`bliss` workspace:** permanently exempt from billing. Set `status = 'active'` via SuperAdmin → Workspaces. No Stripe subscription ever created; cron and webhooks never affect it.
+
+## Headers de seguridad de la app (`frontend/vercel.json`)
+
+Desde la auditoría 2026-12 (fase 2.5) la app manda:
+- **Obligatorios:** `Content-Security-Policy: frame-ancestors 'none'` + `X-Frame-Options: DENY` (nadie la embebe en un iframe), `X-Content-Type-Options: nosniff` y `Referrer-Policy: strict-origin-when-cross-origin`.
+- **`Content-Security-Policy-Report-Only`:** la política completa, que todavía no bloquea nada. Orígenes que permite:
+  - el backend de Railway, por HTTP y `wss` (Socket.IO);
+  - R2 (`*.r2.cloudflarestorage.com` para subidas y vistas previas firmadas, `cdn.blisstracker.app` para el bucket público);
+  - Google (login con `accounts.google.com/gsi`, Fuentes, embebidos de Drive y YouTube);
+  - el CDN de twemoji (`cdn.jsdelivr.net`).
+  Las imágenes y los videos aceptan cualquier `https:`, porque llegan de los CDN de las redes sociales.
+- **Reportes:** las violaciones van a `POST /api/csp-report` (`backend/src/lib/cspReport.js`, sin auth y con su propio limitador). Se registran como una línea `[CSP] ...` en los logs de Railway, sin la query string de la URL (puede llevar tokens).
+- **Para pasar a obligatoria:** cuando pasen unos días sin líneas `[CSP]` que no se expliquen, renombrar el header a `Content-Security-Policy` en un commit aparte. Si cambia el dominio del backend o se suma un servicio externo, hay que actualizar `connect-src` o `frame-src` antes.
+- El modo oscuro inicial se aplica desde `public/theme-init.js` y no inline: así `script-src` no necesita `'unsafe-inline'`.
+

@@ -30,22 +30,7 @@
     <link rel="icon" type="image/png" sizes="512x512" href="/logo-512.png" />
 
     <!-- Tema oscuro: aplicar ANTES del primer paint para evitar flash blanco -->
-    <script>
-      (function() {
-        try {
-          // 1. Parámetro ?theme= en la URL (pasado al redirigir desde subdominio — tiene prioridad)
-          var theme = new URLSearchParams(window.location.search).get('theme');
-          // 2. localStorage (mismo origen)
-          if (!theme) theme = localStorage.getItem('theme');
-          // 3. Cookie compartida entre subdominios
-          if (!theme) {
-            var m = document.cookie.match(/(?:^|;\s*)theme=([^;]*)/);
-            theme = m ? m[1] : null;
-          }
-          if (theme === 'dark') document.documentElement.classList.add('dark');
-        } catch(e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
 
     <!-- Políticas: absolutas al sitio público, que es donde viven y donde Google las
          verificó para el OAuth. Se declaran en el HTML estático porque el bot de

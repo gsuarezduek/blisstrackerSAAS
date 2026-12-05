@@ -17,7 +17,14 @@
   "headers": [
     {
       "source": "/(.*)",
-      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Content-Security-Policy-Report-Only", "value": "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://blisstrackersaas-production.up.railway.app wss://blisstrackersaas-production.up.railway.app https://accounts.google.com https://*.r2.cloudflarestorage.com https://cdn.blisstracker.app https://cdn.jsdelivr.net; frame-src 'self' blob: https://accounts.google.com https://drive.google.com https://*.r2.cloudflarestorage.com https://cdn.blisstracker.app https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri https://blisstrackersaas-production.up.railway.app/api/csp-report" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
     },
     {
       "source": "/oauth-result",
