@@ -541,7 +541,8 @@ describe('GET /api/tasks/agent-queue', () => {
       where: expect.objectContaining({ isAgentTask: true }),
     }))
     expect(prisma.taskRecurrence.findMany).toHaveBeenCalledWith({
-      where: { userId: 1, workspaceId: WORKSPACE_ID, active: true, isAgentTask: true },
+      // Las series de proyectos archivados no se materializan (commit fa1c11d5).
+      where: { userId: 1, workspaceId: WORKSPACE_ID, active: true, isAgentTask: true, project: { active: true } },
     })
   })
 

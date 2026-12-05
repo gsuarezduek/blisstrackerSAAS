@@ -1,0 +1,327 @@
+# Plan de implementación: auditoría de diciembre 2026
+
+Plan para corregir las 10 mejoras y los arreglos chicos que encontró la auditoría del 5/12/2026 (commit `2513b070`). Está pensado para que lo ejecute una sesión de Claude Code abierta en este repo, fase por fase.
+
+## Cómo usar este plan
+
+- **Para arrancar una sesión:** "Leé `docs/plans/auditoria-2026-12.md` y seguí con la próxima fase pendiente."
+- **Trabajar una fase por vez.** Al terminar cada paso, tildar su casilla en este archivo y commitearlo junto con el cambio.
+- **Las líneas citadas son las del commit `2513b070`.** Antes de tocar un archivo, volver a leerlo: el código pudo moverse.
+- **Decisiones del dueño:** algunas fases empiezan con una lista de preguntas. Hacerlas antes de escribir código; cada una trae una recomendación por defecto.
+- **Reglas del repo que siguen vigentes:** las de `CLAUDE.md`, `backend/CLAUDE.md` y `frontend/CLAUDE.md`. Antes de tocar un tema, leer el `docs/claude/<tema>.md` que corresponda. `mobile/` no se lee ni se toca.
+- **Commits chicos, en español** como el resto del historial: uno por arreglo. Nada de `git add -a` ni `git commit -a`, porque puede haber otras sesiones trabajando en paralelo; agregar solo las rutas propias.
+- **Cada arreglo lleva su test.** Los tests actuales usan Prisma mockeado. Lo que dependa de la base real (aislamiento, índices, concurrencia) va a la suite con Postgres de la Fase 0.
+- **Documentar** cada cambio de comportamiento en el `docs/claude/<tema>.md` correspondiente. Un `CLAUDE.md` solo recibe una línea si aparece una invariante nueva.
+- **No se ejecutan ataques contra producción.** Las pruebas de seguridad se hacen con tests y en local.
+
+## Orden y esfuerzo
+
+Las estimaciones son para una persona y pueden variar. Total aproximado: **6 semanas**.
+
+| Fase | Contenido | Mejora | Esfuerzo |
+|---|---|---|---|
+| 0 | Red mínima: test roto, CI, timeout de axios | 9 y 8 (parcial) | 1 día |
+| 1 | Accesos a cuentas ajenas | 1 | 1 día |
+| 2 | Permisos en tiempo real, privacidad y XSS | 3 | 3 días |
+| 3 | Ciclo de cobro con Stripe | 2 | 3 días |
+| 4 | Integridad de Finanzas | 5 | 2-3 días |
+| 5 | Cálculo único de horas | 4 | 3-4 días |
+| 6 | No perder el trabajo del usuario | 6 | 2-3 días |
+| 7 | Cascada del chat y rankings | 7 | 2-3 días |
+| 8 | Procesos automáticos confiables | 8 | 3-4 días |
+| 9 | Red de ingeniería completa | 9 | 2-3 días |
+| 10 | Base de UI compartida | 10 | 1 semana, gradual |
+| 11 | Arreglos chicos y riesgos menores | varios | 2-3 días, intercalables |
+
+Las fases 1 a 3 van primero y en ese orden. Desde la 4, se pueden reordenar según la necesidad del negocio. Los arreglos de la Fase 11 son independientes y sirven para completar días cortos.
+
+## Tareas manuales del dueño (no requieren código)
+
+- [ ] **Stripe:** buscar workspaces con más de una suscripción activa y suscripciones de workspaces ya borrados. Si aparecen, cancelarlas o reembolsar a mano antes de la Fase 3.
+- [ ] **Stripe:** anotar la versión de API configurada en el endpoint del webhook (Developers → Webhooks). Es necesaria para la Fase 3.
+- [ ] **Railway:** buscar en los logs HTTP pedidos `POST /api/workspaces/current/members`. Ninguna pantalla usa esa ruta, así que cualquier aparición merece revisión.
+
+---
+
+## Fase 0 — Red mínima antes de tocar nada
+
+**Objetivo:** que cada cambio de las fases siguientes pase por tests automáticos.
+
+- [x] **0.1 Arreglar el test roto.** `backend/tests/integration/agentTasks.test.js:543` espera la consulta sin `project: { active: true }`, que agregó el commit `fa1c11d5`. Actualizar la expectativa (no el código) y confirmar que `npm test` del backend quede todo en verde.
+  - *Hecho.* Además apareció la causa del flake de la suite (fallaba un test distinto en ~40 % de las corridas): supertest se conectaba a `127.0.0.1` y, en macOS, a veces llegaba al servidor de otro worker. Ahora se conecta por `::1` (`tests/setup.js`). 18 corridas seguidas en verde.
+- [ ] **0.2 CI con GitHub Actions.** Crear `.github/workflows/ci.yml` que, en cada push y pull request a `main`, corra:
+  - backend: `npm ci` y `npm test` con un `DATABASE_URL` ficticio (hoy los tests no tocan la base);
+  - frontend: `npm ci`, `npm run test:run` y `npm run build`;
+  - web: `npm ci`, `npm run test:run` y `npm run build`.
+
+  Excluir `mobile/`. Usar caché de npm por carpeta.
+- [ ] **0.3 Proponer al dueño** que active "Wait for CI" en Railway y la verificación obligatoria en Vercel, para que un deploy no salga con tests rotos. Es configuración de su cuenta: no hacerlo sin su aprobación.
+- [ ] **0.4 Timeout global de axios.** No existe `axios.defaults.timeout`, y llamadas como `services/instagram.service.js:37-50` y `services/googleSearchConsole.service.js` pueden quedar colgadas sin límite. Definir un default (por ejemplo, 30 s) en un módulo que se cargue al arrancar el backend. Las llamadas que necesiten más tiempo (Apify, descargas grandes) lo fijan por llamada. Buscar con grep las instancias `axios.create` y los clientes HTTP que no usan axios (`fetch` nativo, SDKs) y anotarlos para la Fase 8.
+- [ ] **0.5 Handlers globales.** Agregar `process.on('unhandledRejection')` y `process.on('uncaughtException')` que logueen con contexto. En el segundo caso, salir de forma ordenada para que Railway reinicie.
+
+**Listo cuando:** CI corre en verde sobre `main` y el dueño sabe qué falta configurar en Railway y Vercel.
+
+---
+
+## Fase 1 — Cerrar tres vías de acceso a cuentas ajenas (Mejora 1)
+
+**Decisión del dueño (preguntar antes):**
+- Para el endpoint de alta directa de miembros, ¿eliminarlo o dejarlo solo para invitaciones? **Recomendado: eliminarlo**, porque ninguna pantalla ni tool de MCP lo usa.
+
+### 1.1 Fuga de datos al agregar un miembro
+- **Evidencia:** `backend/src/routes/workspace.routes.js:41`; `controllers/workspace/members.controller.js:72-128`. `prisma.user.findFirst` sin `select` (89) y `res.status(201).json({ ...user, ... })` (114-115). La respuesta incluye hash de contraseña, `totpSecret`, DNI, CUIT y datos bancarios y de salud. Además suma a la persona sin su consentimiento y no sincroniza seats.
+- [ ] Confirmar de nuevo con grep que no hay llamadores (frontend, `src/mcp/`, web) y eliminar la ruta, el handler y sus tests.
+- [ ] **Defensa en profundidad:** Prisma está en 5.22 con `previewFeatures = ["omitApi"]` ya activo. Configurar un `omit` global en `backend/src/lib/prisma.js` para `user.password` y `user.totpSecret`. Buscar los lugares que necesitan esos campos (login, cambio de contraseña, 2FA, reset) y pedirlos de forma explícita con `omit: { password: false }`. Correr toda la suite.
+- [ ] Buscar otros `res.json` que devuelvan un `user` o `member.user` completo sin `select` y corregirlos. Anotar la lista en el commit.
+- [ ] Test: ninguna respuesta de las rutas de miembros, perfil o auth contiene `password` ni `totpSecret`.
+
+### 1.2 Enlace de recuperación manipulable
+- **Evidencia:** `controllers/auth.controller.js:302-303` arma el link con `req.headers['x-workspace']`, y `lib/publicUrls.js` `workspaceBase` hace `https://${slug}.${appDomain()}` sin validar. Con `evil.example/` el host resultante fue el del atacante. Mismo patrón en el reenvío de verificación (~488).
+- [ ] En `publicUrls.js`, validar el slug con una regex estricta (`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`) y fallar si no cumple.
+- [ ] En el reset y el reenvío de verificación, usar el slug solo si el workspace existe y el usuario es miembro activo. Si no, usar `appUrl()`.
+- [ ] Buscar todos los usos de `workspaceUrl(` y `oauthReturnBase(` cuyo slug venga de un header o del body, y aplicar el mismo criterio.
+- [ ] Tests en `tests/unit/publicUrls.test.js` y en los de auth: un slug con `/`, `.`, `@` o `:` nunca termina en un link a otro host.
+
+### 1.3 Crear un workspace saltea el 2FA y el límite de intentos
+- **Evidencia:** `controllers/workspace/registration.controller.js:113-120` valida la contraseña de una cuenta existente con `bcrypt.compare`, y `247-259` emite un JWT de sesión de 12 h (con `isSuperAdmin`) sin pasar por el 2FA. Solo aplica el límite global (1000 cada 15 min), no el del login (15).
+- [ ] Si el email ya existe, no aceptar la contraseña en el registro: exigir una sesión válida (el usuario inicia sesión con el flujo normal, que ya pide 2FA) y crear el workspace para el usuario autenticado. Ajustar la pantalla de registro para que ofrezca "Iniciá sesión para crear otro workspace".
+- [ ] Aplicar al registro el mismo rate limiter que al login.
+- [ ] Revisar que el mensaje de error no sea más revelador que el del login.
+- [ ] Tests: con cuenta con TOTP, el registro sin sesión no devuelve token; un usuario autenticado sí puede crear su workspace; el límite corta a los 15 intentos.
+- [ ] Actualizar `docs/claude/auth.md` y `docs/claude/plataforma.md`.
+
+**Listo cuando:** los tres caminos tienen test que los cubre y está desplegado.
+
+---
+
+## Fase 2 — Permisos en tiempo real, privacidad y XSS (Mejora 3)
+
+**Decisión del dueño (preguntar antes):**
+- Los endpoints de Marketing que cruzan datos entre proyectos (`routes/marketing.routes.js:86-97,376-391`), ¿muestran resúmenes de proyectos privados a propósito? **Recomendado:** que respeten la privacidad igual que el resto.
+
+Leer antes `docs/claude/chat.md` y `docs/claude/proyectos.md`. El criterio de acceso por HTTP vive en `backend/src/lib/projectAccess.js` (`isProjectMember`, `canWrite`, `filterVisibleTasks`); el tiempo real tiene que usar el mismo.
+
+### 2.1 Señalización de voz
+- **Evidencia:** `lib/socket.js:187-190` hace `io.to(to).emit('voice:signal', ...)` con un `to` arbitrario, incluso salas `workspace:<id>` o `user:<id>` de otra empresa. En `frontend/src/context/VoiceCallContext.jsx`, `onSignal` y `getOrCreatePeer` crean el peer, agregan el micrófono y responden solos.
+- [ ] Servidor: reenviar `voice:signal` solo si quien envía y quien recibe están en la misma sala de voz y en el mismo workspace. Si no, descartar y loguear.
+- [ ] Cliente: ignorar señales de quien no figure en la lista de participantes de la llamada actual.
+- [ ] Tests unitarios del handler con sockets falsos.
+
+### 2.2 Difusión de contenido restringido
+- **Evidencia:** `webhooks/whatsapp.webhook.js:130,303` emite el mensaje completo a `workspace:<id>`, aunque por HTTP exige acceso a Ventas. `controllers/content/_shared.js:35` emite piezas completas, incluso de proyectos privados (el comentario de esa línea quedó desactualizado). Calendario hace lo mismo (`calendar.controller.js:413,571,704` y otros).
+- [ ] Criterio: **emitir solo identificadores y tipo de cambio**; el cliente vuelve a pedir por HTTP, que ya valida permisos. Donde el volumen lo justifique, usar salas por permiso (por ejemplo, `workspace:<id>:ventas`, a la que solo se une quien tiene acceso al módulo).
+- [ ] Hacer un inventario con grep de todos los `io.to(` y `emit(` del backend, clasificar cada uno (seguro o filtra datos) y corregir los que filtran. Dejar la tabla en `docs/claude/chat.md`.
+- [ ] Ajustar los listeners del frontend para que recarguen en vez de usar el payload.
+
+### 2.3 Handshake y bajas
+- **Evidencia:** `lib/socket.js:80-120,151` usa el rol del JWT y no vuelve a validar la membresía. No existe ningún `disconnectSockets`.
+- [ ] En el handshake, leer de la base la membresía activa, el rol y el estado del workspace (igual que `resolveWorkspace`).
+- [ ] Desconectar los sockets del usuario en ese workspace al desactivarlo, cambiarle el rol, cambiar la contraseña o revocar sesiones. Usar una sala por usuario y workspace para no cortar otras empresas.
+- [ ] Tests de cada disparador.
+
+### 2.4 Proyectos privados por otros caminos
+- [ ] `join-channel` (`lib/socket.js:109-120`): además de `channel.isPrivate`, validar el acceso al proyecto del canal.
+- [ ] `controllers/tasks/following.controller.js:8` `findTaskInWorkspace`: sumar el chequeo de privacidad.
+- [ ] `controllers/tasks/lifecycle.controller.js` ~895 `editTask`: verificar y corregir.
+- [ ] Endpoints de Marketing entre proyectos: según la decisión del dueño.
+- [ ] Buscar otros `findFirst({ where: { id, workspaceId } })` sobre `Task`, `Project`, `ChatChannel` y `ContentPiece` que no apliquen la privacidad. Corregirlos o dejarlos anotados.
+
+### 2.5 XSS en ventanas de impresión y CSP
+- **Evidencia:** `frontend/src/components/eos/personas/accountabilityHelpers.js:25-27,84-85` mete `${person}` en HTML y lo pasa a `document.write`; el backend solo hace `trim()` del nombre. Mismo patrón probable en `printVTO.js`, `printGeoAudit.js` y `printProcess.js`. El token vive en `localStorage` y `frontend/vercel.json` no define CSP.
+- [ ] Crear un `escapeHtml` compartido en `frontend/src/utils/` y aplicarlo en todos los HTML armados a mano. Buscar con grep `document.write`, `innerHTML`, `dangerouslySetInnerHTML` y `` `<div `` para hacer el inventario.
+- [ ] Agregar en `frontend/vercel.json` los headers `Content-Security-Policy` (primero como `Content-Security-Policy-Report-Only`), `frame-ancestors 'none'` y `X-Content-Type-Options: nosniff`. Listar los orígenes reales antes: backend y websocket, R2, Stripe, Google, Giphy, fuentes, Vercel. Después de unos días sin violaciones, pasar a modo obligatorio en un commit aparte.
+- [ ] Emails: escapar `${name}` y demás datos de usuario en `services/email/accountEmails.js` (líneas 14, 45 y siguientes) y en otras plantillas que se encuentren con grep.
+
+**Listo cuando:** el inventario de emisiones está documentado y sin fugas, y la CSP corre en modo Report-Only.
+
+---
+
+## Fase 3 — Ciclo de cobro con Stripe (Mejora 2)
+
+**Decisiones del dueño (preguntar antes):**
+1. Al cancelar Pro, ¿qué pasa con el workspace? **Recomendado:** pasa a las reglas del plan Gratis sin bloquear la lectura, que es lo que promete `web/lib/pricingData.js:83-87`.
+2. Si al pasar a Gratis hay más miembros que el límite, ¿qué se hace? **Recomendado:** se bloquea la escritura hasta desactivar gente; leer, desactivar miembros y pagar siempre se puede.
+3. Al borrar un workspace con suscripción paga, ¿se cancela al instante o al fin del período? ¿Con reembolso proporcional? **Recomendado:** al instante y sin reembolso automático.
+
+Leer antes `docs/claude/billing-admin.md` y `docs/claude/deploy.md`. Probar todo con Stripe en modo test y `stripe listen` / `stripe trigger`; nunca contra cuentas reales.
+
+- [ ] **3.1 No crear una segunda suscripción.** `controllers/billing.controller.js:79-128` `createCheckout` siempre crea un checkout nuevo. Si el workspace tiene `stripeSubId` vivo (`active`, `past_due`, `trialing`, `incomplete`), devolver una sesión del Customer Portal. Ajustar `frontend/src/pages/Billing.jsx`, que muestra "Reactivar suscripción" en `past_due`.
+- [ ] **3.2 Ignorar eventos de suscripciones viejas.** `webhooks/stripe.webhook.js:113-165` usa solo `metadata.workspaceId`. Comparar `sub.id` con el `stripeSubId` vigente: si no coincide, registrar y no tocar el estado. Esto evita que `subscription.deleted` de una suscripción vieja deje `cancelled` a quien paga.
+- [ ] **3.3 Idempotencia y errores.** Crear un modelo `StripeEvent` (`id` del evento como clave única, tipo y fecha) con migración. Si el evento ya fue procesado, responder 200 sin repetir. Si el procesamiento falla, responder 500 para que Stripe reintente (hoy `stripe.webhook.js:244-249` responde 200 igual).
+- [ ] **3.4 Compatibilidad de versión de API.** Leer la suscripción de la factura de forma defensiva: `invoice.subscription ?? invoice.parent?.subscription_details?.subscription`. Confirmar con el dato que anotó el dueño. El cliente fija `apiVersion: '2024-04-10'` en `lib/stripe.js` y eso no cambia.
+- [ ] **3.5 Cancelar en Stripe al borrar el workspace.** `controllers/workspace/deletion.controller.js` `executeWorkspaceDeletion` (~155-228) borra la suscripción local sin llamar a Stripe; no hay ningún `subscriptions.cancel` en el backend. Cancelar primero en Stripe y, si falla, abortar el borrado con un error claro. Hacer lo mismo en cualquier otro camino de borrado (SuperAdmin, cierre de trial).
+- [ ] **3.6 Cancelado pasa a Gratis.** `middleware/workspace.js` responde 402 en `cancelled` incluso al leer, y `services/billingTier.service.js:37` nunca lo pasa a Gratis. Implementar la decisión 1 y la 2.
+- [ ] **3.7 `past_due` sin trampa.** Permitir siempre, aunque la escritura esté bloqueada: desactivar miembros, entrar a Billing y al portal, y exportar datos. Armar una lista blanca de rutas explícita.
+- [ ] **3.8 Seats y conciliación.** `syncSeatsToStripe` (`billing.controller.js:260-285`) solo loguea errores. Agregar un cron diario (con el lock de `lib/cronLock.js`) que compare, por workspace pago, el estado, `stripeSubId` y cantidad de seats contra Stripe, corrija lo seguro y avise al SuperAdmin de lo demás.
+- [ ] **3.9 Secreto obligatorio.** `STRIPE_WEBHOOK_SECRET || ''`: sin secreto en producción, el webhook tiene que fallar en vez de aceptar.
+- [ ] Tests de cada caso con eventos de ejemplo. Actualizar `docs/claude/billing-admin.md`.
+
+**Listo cuando:** los casos de doble suscripción, borrado, cancelación y fallo del webhook tienen test, y la conciliación corre en producción sin diferencias inesperadas.
+
+---
+
+## Fase 4 — Integridad de Finanzas (Mejora 5)
+
+**Decisión del dueño (preguntar antes):**
+- Cobrar en otra moneda que la factura: ¿bloquear o convertir? **Recomendado:** bloquear ahora, y convertir con cotización cargada a mano en una segunda etapa.
+
+Leer antes `docs/claude/finanzas.md`.
+
+- [ ] **4.1 Clave de idempotencia estable para ARCA.** `controllers/finanzas/invoices.controller.js:193` (y ~264) genera `crypto.randomUUID()` en cada pedido. El modelo ya tiene `arcaIdempotencyKey String? @unique`.
+  - Generar la clave en el frontend al abrir `NewInvoiceModal.jsx` y mandarla en cada intento.
+  - En el backend, validar que sea un UUID y reutilizarla. Si ya existe una factura con esa clave en el workspace, devolverla (o retomar su conciliación) en vez de emitir otra.
+- [ ] **4.2 Modal que no engaña.** `NewInvoiceModal.jsx:88,97-99,198`: no permitir cerrarlo mientras emite. Ante un corte o un timeout, mostrar "Estado incierto: verificando" y consultar por la clave, en vez de "No se pudo guardar".
+- [ ] **4.3 Borrado seguro.** `deleteInvoice` (~434) solo bloquea si hay CAE. Bloquear también los estados inciertos o pendientes. La búsqueda de nota de crédito previa tiene que incluir esos estados, no solo `authorized`.
+- [ ] **4.4 Saldos por moneda.** `customers.controller.js:39-45,71` suma importes sin moneda y `movements.controller.js:82-90` compara con el pendiente sin mirarla. Agrupar por moneda en `summarizeCustomer` y rechazar con 400 la imputación de un cobro en otra moneda (según la decisión). Revisar las pantallas que muestran el saldo.
+- [ ] **4.5 "Hoy" en la zona del workspace.** `new Date().toISOString().slice(0, 10)` propone mañana desde las 21:00 de Argentina en: `NewInvoiceModal.jsx:9`, `LoadMovementModal.jsx:11`, `ExtraModal.jsx:12`, `TeamPayoutModal.jsx:10`, `AdjustBalanceModal.jsx:7`, `CreditCheckModal.jsx:10`, `UpdateFundValuationModal.jsx:7`, `NextActionsList.jsx:21` y `SummaryTab.jsx:40`. Crear un helper `todayInTz(tz)` en `frontend/src/utils/` con `Intl.DateTimeFormat` y la zona del workspace. Buscar el mismo patrón en el resto del frontend y reemplazarlo.
+- [ ] **4.6 Doble clic.** Revisar la carga de cheques y la importación del resumen de tarjeta: deshabilitar el botón mientras envía y agregar idempotencia en el servidor (para la importación, un hash del archivo por cuenta y período).
+- [ ] Tests del reintento con la misma clave, el borrado bloqueado, el saldo por moneda y `todayInTz` a las 21:30 de Argentina.
+
+**Listo cuando:** un reintento después de un corte nunca emite una segunda factura y los saldos no mezclan monedas.
+
+---
+
+## Fase 5 — Una sola forma de calcular horas (Mejora 4)
+
+**Decisiones del dueño (preguntar antes):**
+1. ¿Cuál es el tope razonable para una sesión olvidada abierta? **Recomendado:** 10 h por sesión, en lugar de 8 h por toda la vida de la tarea.
+2. ¿Se recalculan los informes de meses ya cerrados o solo los nuevos? Los informes mensuales ya enviados a clientes van a mostrar otros números. **Recomendado:** recalcular solo desde el mes en curso y documentar el cambio.
+
+Leer antes `docs/claude/tareas.md` y `docs/claude/agentes-ia.md` (lo que se cobra incluye el tiempo de agente; lo que evalúa a la persona, no).
+
+**Evidencia:**
+- `backend/src/lib/timeMetrics.js:183-190` `taskMins` = fin − inicio − pausas, con tope de 480 min por **toda** la tarea. La usan Reportes, Productividad y el informe mensual (`services/monthlyReport/aggregate.js` ~402).
+- `lib/taskTime.js` `taskWorkedMinutes` suma sesiones sin tope (Realtime). `frontend/src/utils/format.js` `completedMinutes` no tiene tope ni usa sesiones (Dashboard). El email semanal usa otra variante.
+- Cierres que no suman la pausa en curso: `controllers/content/dashboard.controller.js` ~59, `controllers/ventas/leads.controller.js` ~445 y `controllers/workspace/members.controller.js` ~344-352 (que además no cierra sesiones). El camino correcto es `tasks/lifecycle.controller.js:580-583`.
+- Comprobado: 6 h por día durante 3 días dan 8 h; 30 min más 5 días en pausa, cerrada al reasignar, dan 8 h.
+
+**Pasos:**
+- [ ] **5.1 Helper único `closeTask()`** en `lib/` que cierre la sesión abierta, sume la pausa en curso y deje los campos coherentes. Usarlo en los tres caminos malos y en `lifecycle`. Tests de cada camino.
+- [ ] **5.2 Reparar datos:** script idempotente que cierre las sesiones colgadas de tareas ya completadas (fin = `completedAt`). Correrlo primero en modo simulación y mostrarle al dueño cuántas filas toca.
+- [ ] **5.3 Restricción en la base:** índice único parcial de una sesión abierta por tarea y persona en `TaskSession` (migración). Antes, verificar que no haya duplicados que la hagan fallar.
+- [ ] **5.4 Cálculo único** en `lib/` (por ejemplo, `workedMinutes(sessions, { from, to, capPerSession })`): suma sesiones recortadas al período y aplica el tope por sesión. Revisar si quedan tareas viejas sin sesiones y definir la regla para ellas.
+- [ ] **5.5 Comparar antes de cambiar:** script de solo lectura que calcule, para el último mes cerrado, las horas por proyecto y persona con la fórmula vieja y con la nueva. Correrlo contra una copia de la base (no contra producción) y mostrarle al dueño las diferencias más grandes.
+- [ ] **5.6 Migrar** Reportes, Productividad, informe mensual, Realtime, email semanal y Dashboard a la función única. El frontend recibe los minutos ya calculados desde el backend en vez de recalcularlos.
+- [ ] Actualizar `docs/claude/tareas.md` con la regla y la fecha del cambio.
+
+**Listo cuando:** todas las pantallas muestran el mismo número para la misma tarea y el dueño aprobó las diferencias.
+
+---
+
+## Fase 6 — Que nadie pierda lo que escribió (Mejora 6)
+
+**Decisión del dueño (preguntar antes):**
+- Renovar la sesión, ¿en silencio mientras haya actividad, o pidiendo la contraseña en un modal sin salir de la pantalla? **Recomendado:** renovación silenciosa mientras haya actividad, con un tope absoluto (por ejemplo, 7 días).
+
+- [ ] **6.1 Renovación de sesión.** Hoy el JWT dura 12 h sin renovación (`auth.controller.js:35`). Agregar `POST /api/auth/refresh`: si el token es válido y la sesión no fue revocada, emite uno nuevo (respetando el tope). El frontend lo llama cuando falta poco para vencer y hubo actividad.
+- [ ] **6.2 Un 401 no recarga la página.** El interceptor de `frontend/src/api/client.js` borra el token y hace `window.location.href = '/login'`. Cambiarlo por un modal de reingreso que conserve el estado de la pantalla; al reingresar, reintentar el pedido.
+- [ ] **6.3 Falla de red no es logout.** `AuthContext.jsx:21-37`: si `/auth/me` falla por red o 5xx, conservar el token y mostrar "Reintentando conexión". Solo un 401 real cierra la sesión.
+- [ ] **6.4 Volver adonde estaba.** Guardar la ruta original en `?next=`, validada para que sea una ruta interna, y usarla después del login.
+- [ ] **6.5 Autoguardado sin pérdida.** `hooks/useDebouncedCommit.js` cancela el timer al desmontar. Hacer que guarde lo pendiente al desmontar o cerrar (`ContentPieceModal.jsx:150-164,190`), y avisar con `beforeunload` si hay cambios sin guardar. Si falla el PATCH, no restaurar el valor viejo (`useContentPieces.js:88`): conservar el borrador y mostrar "No se guardó · Reintentar". Agregar el indicador "Guardando / Guardado / Error".
+- [ ] **6.6 Errores visibles.** "Iniciar ahora" en `AddTaskModal.jsx` ~363-368 ignora el error: mostrarlo y explicar que ya hay otra tarea en curso. EOS limpia el texto aunque falle el guardado: limpiar solo si se guardó. Hacer un inventario con grep de `catch {}` y `catch (e) {}` vacíos en acciones del usuario; corregir los que esconden una falla y dejar los inofensivos.
+- [ ] **6.7 Respuestas fuera de orden.** Las pestañas de Marketing pueden mostrar datos del proyecto anterior: agregar `key={projectId}` y cancelar pedidos viejos con `AbortController`.
+- [ ] Tests con Vitest de interceptor, AuthContext y `useDebouncedCommit`. Probar a mano en un viewport de 375 px.
+
+**Listo cuando:** vencer la sesión, cortar la red o cerrar un modal con texto a medio guardar no hace perder nada.
+
+---
+
+## Fase 7 — Cascada del chat y rankings (Mejora 7)
+
+Leer antes `docs/claude/chat.md`.
+
+**Evidencia:**
+- `frontend/src/context/ChatContext.jsx` recarga `/chat/channels` ante `chat:message`, `chat:unread`, `chat:read`, `notification:new` y `connect`, sin debounce.
+- `useChannelConversation.js:107` marca leído y vuelve a recargar.
+- `chat.controller.js:689` emite `chat:read` a todo el workspace, y `508-509` emite cada mensaje al canal y al workspace.
+- Cálculo sobre el código: GETs por mensaje = U + 2V + U·V. Con 15 conectados y 5 mirando el canal, son unos 100.
+- `chat.controller.js:95` pide `messages take: 1` por canal, ordenando por `id`, y el índice es `(channelId, createdAt)`.
+
+**Pasos:**
+- [ ] **7.1** Antes de cambiar nada, contar en local los pedidos por mensaje con 3 o 4 pestañas abiertas, para tener una línea de base real. No inventar números.
+- [ ] **7.2** Emitir `chat:read` solo a la sala del usuario que leyó.
+- [ ] **7.3** En `ChatContext`, agrupar las recargas (debounce de 300-500 ms) y aplicar los cambios con los datos del evento (no leídos, último mensaje) en vez de recargar la lista.
+- [ ] **7.4** Último mensaje por canal: guardar `lastMessageAt` y `lastMessageId` en `ChatChannel`, actualizados en la misma transacción del envío (migración con backfill). Agregar el índice `(channelId, id)` o alinear el orden con el índice existente.
+- [ ] **7.5 Gamification:** `controllers/gamification/scoring.controller.js:94` calcula los rankings en serie y sin caché, y `gamification.service.js:245` consulta por proyecto. Cachear por workspace unos minutos, juntar las consultas por proyecto en una sola y subir el polling de `useActiveGames.js:82` de 60 s a 5 min o pasarlo a un evento.
+- [ ] **7.6** Repetir la medición de 7.1 y dejar los dos números en el commit.
+
+**Listo cuando:** un mensaje genera pocos pedidos, cada vez menos dependientes de cuántos están conectados, y la medición lo muestra.
+
+---
+
+## Fase 8 — Procesos automáticos confiables (Mejora 8)
+
+**Decisión del dueño (preguntar al llegar a 8.5):**
+- ¿Mover los crons a un segundo servicio en Railway? Tiene costo mensual. **Recomendado:** sí, después de 8.1 a 8.4.
+
+Leer antes `docs/claude/crons.md`.
+
+- [ ] **8.1 Cierre ordenado.** `index.js:63-79` espera `server.close()` antes de guardar los documentos colaborativos y nunca cierra Socket.IO; con un websocket abierto, el callback no llega. Orden nuevo: dejar de aceptar crons, guardar los documentos de Hocuspocus, `io.close()`, `server.close()`, liberar leases y `prisma.$disconnect()`, todo con un tope de tiempo.
+- [ ] **8.2 Registro de ejecuciones.** Modelo `JobRun` (job, período, alcance —por ejemplo, proyecto—, estado, intentos, error, inicio y fin) con clave única `(job, period, scopeId)`. La cadena mensual (`MONTHLY_CHAIN`, `index.js` ~309-350, 18 trabajos en serie) registra cada paso por proyecto y saltea lo ya hecho.
+- [ ] **8.3 Recuperación.** Un cron que corra cada hora los días 1 a 3 de cada mes y complete los `JobRun` pendientes o fallidos, con un máximo de intentos.
+- [ ] **8.4 Trabajos colgados.** Al arrancar, pasar a `failed` los registros en `running` más viejos que un umbral, en los servicios que usan ese patrón (buscar `status: 'running'`). Poner tope al polling de `CanibalizacionTab.jsx`. Revisar los 48 `setImmediate`: los que hacen trabajo importante pasan a `JobRun` o a la cola.
+- [ ] **8.5 Servicio de crons separado** (según la decisión): mismo código, con una variable `PROCESS_ROLE=web|worker` que decide qué se arranca. El servicio web deja de correr crons.
+- [ ] **8.6 Cola de PDF y zip.** Revisar la cola única de PDF (que un cliente no frene a los demás) y pasar el zip de hasta 200 facturas a un trabajo en segundo plano con aviso al terminar.
+- [ ] Actualizar `docs/claude/crons.md`.
+
+**Listo cuando:** un deploy en plena cadena mensual no deja proyectos sin procesar.
+
+---
+
+## Fase 9 — Red de ingeniería completa (Mejora 9)
+
+**Decisión del dueño (preguntar antes):**
+- ¿Qué servicio de monitoreo de errores usar? Manda datos a un tercero. **Recomendado:** Sentry con `sendDefaultPii: false` y limpieza de datos personales.
+
+- [ ] **9.1 Monitoreo** en backend y frontend, sin datos personales en los eventos (sin email, sin cuerpo de requests, sin tokens). Agregar el release con el hash del commit.
+- [ ] **9.2 Health check de disponibilidad.** `/api/health` es estático. Agregar `/api/health/ready`, que consulta la base, para monitoreo externo. No usarlo como healthcheck de Railway, para que una caída de la base no provoque reinicios en cadena.
+- [ ] **9.3 Tests contra Postgres real.** Una suite aparte (`backend/tests/db/`), con un servicio Postgres en GitHub Actions y `prisma migrate deploy`. Entre 15 y 20 tests: aislamiento entre workspaces en las rutas principales, proyectos privados, idempotencia de facturas y de eventos de Stripe, índice de una sesión abierta y cálculo de horas.
+- [ ] **9.4 Lint.** ESLint en backend y frontend con pocas reglas (`no-unused-vars`, `react-hooks`, `no-undef`) en modo aviso y un tope de avisos que solo pueda bajar. Agregarlo a CI.
+- [ ] **9.5 Dependencias.** Correr `npm audit --omit=dev` en backend y frontend. Primero, `npm audit fix` sin cambios mayores; después, uno por uno: `multer`, `ws`, `axios`, `nodemailer`, `dompurify`, `react-router-dom`, `@tiptap/core`, `prosemirror-view` y `puppeteer-core`. Un commit por paquete, con tests en verde. El aviso crítico de `cross-spawn` afecta solo a Windows.
+- [ ] **9.6 Dependabot** con actualizaciones mensuales agrupadas.
+- [ ] Actualizar `docs/claude/testing.md` y `docs/claude/deploy.md`.
+
+---
+
+## Fase 10 — Base de UI compartida (Mejora 10)
+
+**Decisión del dueño (preguntar antes):**
+- El botón principal (blanco sobre naranja) tiene un contraste de entre 2,3 y 2,9; el mínimo es 4,5. ¿Oscurecer el naranja de los botones o pasar el texto a oscuro? **Recomendado:** usar un tono más oscuro para los botones y mantener la marca en lo demás.
+
+- [ ] **10.1 `<Modal>` único** en `frontend/src/components/ui/`, con `role="dialog"`, `aria-modal`, foco atrapado y devuelto, Escape y una confirmación si hay cambios sin guardar al cerrar con clic afuera.
+- [ ] **10.2 `ConfirmDialog` y avisos** para reemplazar `confirm()` y `alert()` (184 líneas).
+- [ ] **10.3 `<ErrorState>`** ("No se pudo cargar · Reintentar") para que una falla no parezca "no hay datos". Primer caso: `pages/Proyectos.jsx:222-226`.
+- [ ] **10.4 Migrar por etapas:** Finanzas (empezando por `NewInvoiceModal.jsx`), tareas (`TaskCommentsModal.jsx`, `AddTaskModal.jsx`) y Contenido. Después, el resto de los 158 `fixed inset-0`, de a poco.
+- [ ] **10.5 Celular:** en `TaskCommentsModal.jsx:529`, la caja de comentarios tiene que quedar visible aunque la descripción o la checklist sean largas. Las acciones que hoy aparecen solo con hover tienen que verse en pantallas táctiles. Probar a 375 px.
+- [ ] **10.6 Contraste** según la decisión, en los tokens de Tailwind.
+- [ ] **10.7** `InactivityModal` dice 60 min y el hook usa 120: unificar el número.
+
+---
+
+## Fase 11 — Arreglos chicos y riesgos menores
+
+Independientes entre sí; un commit cada uno.
+
+- [ ] **Recordatorio de Ventas** (`services/salesReminders.service.js:61-69`): usa `d - 1`, así que el envío de ayer bloquea el de hoy, y no filtra por workspace. Usar el inicio del día en la zona del workspace y filtrar por workspace.
+- [ ] **Edición de licencias** (`controllers/rrhh/vacation.controller.js` `editRequest`, ~220-285): al cambiar fechas, tipo o estado de una licencia, ajustar `vacationDays` por la diferencia, dentro de una transacción.
+- [ ] **`tzSuffix`** (`rrhh.controller.js:72-85`): tabla fija sin horario de verano y con la clave literal `DEFAULT_TZ`. Reemplazarla por `Intl.DateTimeFormat`.
+- [ ] **Imágenes en la base:** no traer logo ni banner en `superadmin/workspaces.controller.js`, `services/trialLifecycle.service.js:270` y `middleware/clientPortalAuth.js:25` (usar `omit` o `select`).
+- [ ] **`lib/safeUrl.js`:** cubrir IPv6 mapeado a IPv4 y el DNS rebinding (resolver, validar la IP y conectarse a esa IP).
+- [ ] **`services/projects.service.js:24-36`:** validar que `memberIds` y `serviceIds` sean del mismo workspace.
+- [ ] **Webhook de WhatsApp:** en producción, rechazar si falta el secreto de firma.
+- [ ] **OTP del portal:** `crypto.randomInt` en lugar de `Math.random`.
+- [ ] **`sessionRevoked`:** si falla la base, responder 503 en vez de dejar pasar.
+- [ ] **Mailing:** clave de idempotencia en los lotes de Resend.
+- [ ] **WhatsApp:** evitar que la automatización le escriba dos veces al mismo contacto (candado o clave única por contacto y paso).
+- [ ] **Pausa automática por zona horaria** (`index.js` ~238-260): hoy corre a las 00:00 de Argentina para todos. Hacerlo por la zona de cada workspace. Pesa solo si hay clientes fuera de Argentina; consultar al dueño la prioridad.
+
+---
+
+## Para más adelante (no entra en este plan)
+
+Son prerrequisitos para correr más de una instancia del backend. Conviene encararlos juntos cuando el volumen lo pida:
+- Socket.IO con adapter de Redis; salas de voz, intentos de 2FA y del portal, sesiones MCP y rate limiters fuera de la memoria del proceso.
+- Hocuspocus con persistencia compartida.
+- Token de sesión en cookie `httpOnly` en lugar de `localStorage`.
+- Caché de datos en el frontend (por ejemplo, TanStack Query) para dejar de pedir y manejar errores pantalla por pantalla.
+- Zona horaria por workspace en las 49 líneas del backend que la tienen fija.
