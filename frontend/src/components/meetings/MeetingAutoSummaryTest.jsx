@@ -45,7 +45,8 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
   const [canPause, setCanPause]   = useState(true)
   // Audio que no se pudo transcribir: se ofrece para descargar, así una reunión
   // grabada no se pierde por un error del servicio.
-  const [failedAudio, setFailedAudio] = useState(null) // { url, filename }
+  // Si el error fue pasajero (límite por hora, red) se puede reintentar con el mismo audio.
+  const [failedAudio, setFailedAudio] = useState(null) // { url, filename, blob, uploadName, canRetry }
 
   const mediaRecorderRef = useRef(null)
   const chunksRef        = useRef([])
@@ -113,20 +114,29 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
     const mimeType = mediaRecorderRef.current?.mimeType || 'audio/webm'
     const blob = new Blob(chunksRef.current, { type: mimeType })
     if (blob.size === 0) { setError('No se grabó audio.'); return }
-    const filename = `reunion-${meetingId}.${extensionFor(mimeType)}`
+    const ext = extensionFor(mimeType)
+    const audio = { blob, filename: `reunion-${meetingId}.${ext}`, uploadName: `audio.${ext}` }
     if (blob.size > MAX_BYTES) {
       setError('El audio quedó muy pesado para transcribir de una sola vez. Probá grabar menos tiempo.')
-      setFailedAudio({ url: URL.createObjectURL(blob), filename })
+      setFailedAudio({ ...audio, url: URL.createObjectURL(blob), canRetry: false })
       return
     }
+    await upload(audio)
+  }
+
+  async function upload(audio) {
     setBusy(true)
     setError('')
+    setFailedAudio(null)
     try {
-      const data = await onTranscribe(meetingId, blob, `audio.${extensionFor(mimeType)}`)
+      const data = await onTranscribe(meetingId, audio.blob, audio.uploadName)
       if (!data.summary) setError('No se detectó voz en el audio.')
     } catch (e) {
       setError(e.response?.data?.error || 'No se pudo transcribir el audio.')
-      setFailedAudio({ url: URL.createObjectURL(blob), filename })
+      // Sin saldo / key inválida no tiene sentido reintentar (el botón Grabar
+      // también desaparece); cualquier otro error, sí.
+      const canRetry = e.response?.data?.code !== 'TRANSCRIPTION_UNAVAILABLE'
+      setFailedAudio({ ...audio, url: URL.createObjectURL(audio.blob), canRetry })
     } finally {
       setBusy(false)
     }
@@ -174,14 +184,24 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
       </div>
 
       {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
-      {failedAudio && (
-        <a
-          href={failedAudio.url}
-          download={failedAudio.filename}
-          className="inline-block text-xs font-medium text-primary-700 dark:text-primary-300 underline mt-1"
-        >
-          Descargar el audio grabado
-        </a>
+      {failedAudio && !busy && (
+        <div className="flex items-center gap-3 mt-1">
+          {failedAudio.canRetry && canRecord && (
+            <button
+              onClick={() => upload(failedAudio)}
+              className="text-xs font-medium px-3 py-1 rounded-lg bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+            >
+              Reintentar
+            </button>
+          )}
+          <a
+            href={failedAudio.url}
+            download={failedAudio.filename}
+            className="text-xs font-medium text-primary-700 dark:text-primary-300 underline"
+          >
+            Descargar el audio grabado
+          </a>
+        </div>
       )}
       {busy && !recording && <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Transcribiendo y resumiendo…</p>}
 

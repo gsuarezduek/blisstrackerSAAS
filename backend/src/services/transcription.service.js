@@ -1,15 +1,16 @@
-const { openai } = require('../lib/openai')
+const speech = require('../lib/speechToText')
 
 // ¿Se puede transcribir audio ahora mismo? Lo usa Reuniones para mostrar u ocultar
-// el botón "Grabar" del resumen automático: si la cuenta de OpenAI se queda sin
-// saldo, la grabación se hace igual y recién al subirla falla (429). Eso se
-// descubrió en producción: se perdía la reunión grabada.
+// el botón "Grabar" del resumen automático: si la cuenta del proveedor (Groq u
+// OpenAI, ver lib/speechToText.js) se queda sin saldo, la grabación se hace igual y
+// recién al subirla falla (429). Eso se descubrió en producción con OpenAI: se
+// perdía la reunión grabada.
 //
-// OpenAI no tiene un endpoint de saldo para una API key común (los de billing piden
-// sesión de la consola), y listar modelos responde bien aunque no quede crédito. Lo
-// único que confirma el saldo es una llamada facturable, así que la sonda es una
-// transcripción de 1 segundo de silencio: sin crédito vuelve 429 y no cobra nada, y
-// con crédito cuesta unas centésimas de centavo. El resultado se guarda en memoria
+// Ni OpenAI ni Groq tienen un endpoint de saldo para una API key común, y listar
+// modelos responde bien aunque no quede crédito. Lo único que confirma el saldo es
+// una llamada facturable, así que la sonda es una transcripción de 1 segundo de
+// silencio: sin crédito vuelve 429 y no cobra nada, y con crédito cuesta unas
+// centésimas de centavo (Groq factura un mínimo de 10 s por request). El resultado se guarda en memoria
 // (Railway corre una sola instancia) y la sonda solo se dispara cuando alguien abre
 // Reuniones con el caché vencido — nunca por cron.
 //
@@ -43,15 +44,26 @@ function silentWav() {
   return buf
 }
 
-// Clasifica un error del SDK de OpenAI. Devuelve el motivo si dice que el servicio
-// no se puede usar (sin saldo, key inválida) y null si es algo pasajero (rate limit,
-// caída de red, 5xx), que no justifica esconder el botón.
+function errorCode(err) {
+  return err?.code || err?.error?.code || null
+}
+
+// Rate limit común (por minuto/hora/día). Pasajero: no esconde el botón. Se mira
+// ANTES que el texto del mensaje porque el de Groq en el plan gratuito incluye un
+// link a "settings/billing" para invitar a pasarse al pago.
+function isRateLimit(err) {
+  return err?.status === 429 && errorCode(err) === 'rate_limit_exceeded'
+}
+
+// Clasifica un error del SDK (mismo formato para Groq y OpenAI). Devuelve el motivo
+// si dice que el servicio no se puede usar (sin saldo, key inválida) y null si es
+// algo pasajero (rate limit, caída de red, 5xx), que no justifica esconder el botón.
 function unavailableReason(err) {
   const status = err?.status
-  const code = err?.code || err?.error?.code
   const message = String(err?.message || '')
   if (status === 401 || status === 403) return 'invalid_key'
-  if (status === 429 && (code === 'insufficient_quota' || /credit|quota|billing/i.test(message))) return 'no_credits'
+  if (isRateLimit(err)) return null
+  if (status === 429 && (errorCode(err) === 'insufficient_quota' || /credit|quota|billing|balance/i.test(message))) return 'no_credits'
   return null
 }
 
@@ -64,9 +76,9 @@ function isFresh(entry) {
 async function probe() {
   const { toFile } = require('openai')
   try {
-    await openai.audio.transcriptions.create({
+    await speech.client.audio.transcriptions.create({
       file: await toFile(silentWav(), 'probe.wav'),
-      model: 'whisper-1',
+      model: speech.model,
     })
     return { available: true, reason: null }
   } catch (err) {
@@ -80,7 +92,7 @@ async function probe() {
 }
 
 async function getTranscriptionStatus() {
-  if (!openai) return { available: false, reason: 'not_configured' }
+  if (!speech.client) return { available: false, reason: 'not_configured' }
   if (isFresh(cache)) return { available: cache.available, reason: cache.reason }
   if (!inflight) {
     inflight = probe()
@@ -101,4 +113,4 @@ function markUnavailableFrom(err) {
 
 function _resetForTests() { cache = null; inflight = null }
 
-module.exports = { getTranscriptionStatus, markUnavailableFrom, unavailableReason, silentWav, _resetForTests }
+module.exports = { getTranscriptionStatus, markUnavailableFrom, unavailableReason, isRateLimit, silentWav, _resetForTests }

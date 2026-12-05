@@ -2,9 +2,9 @@ const prisma = require('../lib/prisma')
 const { todayString } = require('../utils/dates')
 const { isAdmin, canWrite } = require('../lib/projectAccess')
 const { closeMeeting, ensureWorkDay, createDashboardTaskForTodo, startMeetingParticipants } = require('../lib/projectMeetingLifecycle')
-const { openai } = require('../lib/openai')
+const speech = require('../lib/speechToText')
 const { toFile } = require('openai')
-const { getTranscriptionStatus, markUnavailableFrom } = require('../services/transcription.service')
+const { getTranscriptionStatus, markUnavailableFrom, isRateLimit } = require('../services/transcription.service')
 const { createMessage } = require('../lib/claude')
 const { parseAIJson } = require('../utils/parseAIJson')
 
@@ -464,10 +464,12 @@ async function deleteTodo(req, res, next) {
 }
 
 // ─── RESUMEN AUTOMÁTICO (prototipo) ──────────────────────────────────────────
-// Transcribe el audio grabado en el navegador durante la reunión con Whisper y lo
-// resume con Claude. Se guarda en la propia reunión (aiTranscript/aiSummary) para
+// Transcribe el audio grabado en el navegador durante la reunión con Whisper (Groq,
+// o OpenAI de respaldo — ver lib/speechToText.js) y lo resume con Claude. Se guarda en la propia reunión (aiTranscript/aiSummary) para
 // no perderse al recargar — separado a propósito de las notas manuales (`notes`).
-const WHISPER_MAX_BYTES = 24 * 1024 * 1024 // tope real de la API de Whisper: 25 MB
+// Tope por request: 25 MB en OpenAI y en el plan gratuito de Groq (el pago acepta
+// 100 MB). Se usa el menor para que funcione con cualquiera de los dos.
+const AUDIO_MAX_BYTES = 24 * 1024 * 1024
 
 // GET — ¿se puede transcribir ahora? El frontend lo usa para mostrar u ocultar el
 // botón "Grabar" (ver services/transcription.service.js). No depende del proyecto:
@@ -489,21 +491,28 @@ async function transcribeMeetingTest(req, res, next) {
     if (!meeting) return res.status(404).json({ error: 'Reunión no encontrada' })
 
     if (!req.file) return res.status(400).json({ error: 'Falta el audio' })
-    if (req.file.size > WHISPER_MAX_BYTES) return res.status(413).json({ error: 'El audio es demasiado largo/pesado para transcribir de una sola vez (tope de Whisper: 25 MB). Probá grabar menos tiempo.' })
-    if (!openai) return res.status(503).json({ error: 'Transcripción no configurada (falta OPENAI_API_KEY)' })
+    if (req.file.size > AUDIO_MAX_BYTES) return res.status(413).json({ error: 'El audio es demasiado largo/pesado para transcribir de una sola vez (tope: 25 MB). Probá grabar menos tiempo.' })
+    if (!speech.client) return res.status(503).json({ error: 'Transcripción no configurada (falta GROQ_API_KEY)', code: 'TRANSCRIPTION_UNAVAILABLE' })
 
     let transcription
     try {
-      transcription = await openai.audio.transcriptions.create({
+      transcription = await speech.client.audio.transcriptions.create({
         file:  await toFile(req.file.buffer, req.file.originalname || 'audio.webm'),
-        model: 'whisper-1',
+        model: speech.model,
         language: 'es',
       })
     } catch (err) {
       // Sin saldo o key inválida: queda marcado (el botón se oculta en la próxima
-      // carga) y se responde algo legible en vez del 429 crudo de OpenAI.
-      if (markUnavailableFrom(err)) {
-        return res.status(503).json({ error: 'La transcripción no está disponible ahora (el servicio se quedó sin crédito). Descargá el audio para no perderlo.', code: 'TRANSCRIPTION_UNAVAILABLE' })
+      // carga) y se responde algo legible en vez del error crudo del proveedor.
+      const reason = markUnavailableFrom(err)
+      if (reason) {
+        const why = reason === 'no_credits' ? 'el servicio se quedó sin crédito' : 'la clave del servicio no es válida'
+        return res.status(503).json({ error: `La transcripción no está disponible ahora (${why}). Descargá el audio para no perderlo.`, code: 'TRANSCRIPTION_UNAVAILABLE' })
+      }
+      // Límite por hora/día del plan (Groq gratuito): pasajero, el botón sigue visible
+      // y el componente ofrece reintentar con el mismo audio.
+      if (isRateLimit(err)) {
+        return res.status(429).json({ error: 'Se alcanzó el límite de uso del servicio de transcripción. Probá de nuevo en un rato con "Reintentar" (y descargá el audio por las dudas).', code: 'TRANSCRIPTION_RATE_LIMITED' })
       }
       throw err
     }

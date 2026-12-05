@@ -24,9 +24,9 @@ const uploadPortalBanner = multer({ storage: multer.memoryStorage(), limits: { f
 // legible salga del controller — mismo criterio que contenido.routes.js.
 const uploadThumbnail = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } })
 
-// Audio del resumen automático de reuniones: el tope real lo pone la propia API de
-// Whisper (25 MB por request) — ver WHISPER_MAX_BYTES en projectMeetings.controller.js.
-// Multer corta un poco antes para no gastar banda con algo que Whisper va a rechazar.
+// Audio del resumen automático de reuniones: el tope real lo pone la API de
+// transcripción (25 MB por request) — ver AUDIO_MAX_BYTES en projectMeetings.controller.js.
+// Multer corta un poco antes para no gastar banda con algo que la API va a rechazar.
 const MEETING_AUDIO_MAX_MB = 24
 const uploadMeetingAudio = multer({ storage: multer.memoryStorage(), limits: { fileSize: MEETING_AUDIO_MAX_MB * 1024 * 1024 } })
 
@@ -36,7 +36,7 @@ function uploadAudio(req, res, next) {
   uploadMeetingAudio.single('audio')(req, res, (err) => {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(413).json({ error: `El audio supera el máximo de ${MEETING_AUDIO_MAX_MB} MB (tope de Whisper). Probá grabar menos tiempo.` })
+        return res.status(413).json({ error: `El audio supera el máximo de ${MEETING_AUDIO_MAX_MB} MB (tope del servicio de transcripción). Probá grabar menos tiempo.` })
       }
       return res.status(400).json({ error: `No se pudo subir el audio: ${err.message}` })
     }
