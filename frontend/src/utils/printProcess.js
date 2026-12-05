@@ -1,11 +1,14 @@
+import { escapeHtml } from './escapeHtml'
+
 // Abre una ventana nueva con el proceso formateado para imprimir o exportar a PDF.
 // Compartido entre EOS (admin) y Docs (todos los miembros).
 
 function mdToHtml(text) {
   if (!text?.trim()) return ''
 
+  // Primero se escapa (texto de la persona) y después se aplican los ** y *.
   function inlineToHtml(t) {
-    return t
+    return escapeHtml(t)
       .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
       .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
   }
@@ -50,7 +53,7 @@ export function printProcess(process, roles) {
         <div class="step">
           <div class="step-num">${i + 1}</div>
           <div class="step-body">
-            <div class="step-title">${s.title}</div>
+            <div class="step-title">${escapeHtml(s.title)}</div>
             ${s.description ? `<div class="step-desc">${mdToHtml(s.description)}</div>` : ''}
           </div>
         </div>`).join('')
@@ -59,7 +62,7 @@ export function printProcess(process, roles) {
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>${process.name}</title>
+  <title>${escapeHtml(process.name)}</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
@@ -96,10 +99,10 @@ export function printProcess(process, roles) {
 <body>
   <button class="print-btn no-print" onclick="window.print()">🖨️ Imprimir / Guardar como PDF</button>
   <div class="header">
-    <h1>${process.name}</h1>
+    <h1>${escapeHtml(process.name)}</h1>
     <div class="meta">
-      ${roleLabel ? `<span class="badge">👤 ${roleLabel}</span>` : ''}
-      <span class="badge">Estado: ${STATUS_LABELS[process.status] ?? process.status}</span>
+      ${roleLabel ? `<span class="badge">👤 ${escapeHtml(roleLabel)}</span>` : ''}
+      <span class="badge">Estado: ${escapeHtml(STATUS_LABELS[process.status] ?? process.status)}</span>
       <span class="badge">${steps.length} paso${steps.length !== 1 ? 's' : ''}</span>
     </div>
   </div>

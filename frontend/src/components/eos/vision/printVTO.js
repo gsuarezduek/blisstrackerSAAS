@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify'
 import { isHtml, formatDateLabel } from './visionHelpers'
+import { escapeHtml } from '../../../utils/escapeHtml'
 
 // ─── VTO Print ───────────────────────────────────────────────────────────────
 
@@ -11,7 +12,7 @@ export function printVTO(data, workspaceName, rocks, members, issues, quarter) {
 
   function listHtml(items, empty = 'No definido') {
     if (!items || items.length === 0) return `<span class="empty">${empty}</span>`
-    return `<ul>${items.map(i => `<li>${typeof i === 'string' ? i : i?.name ?? ''}</li>`).join('')}</ul>`
+    return `<ul>${items.map(i => `<li>${escapeHtml(typeof i === 'string' ? i : i?.name ?? '')}</li>`).join('')}</ul>`
   }
 
   function coreValuesHtml(items, empty = 'Sin valores definidos') {
@@ -19,14 +20,14 @@ export function printVTO(data, workspaceName, rocks, members, issues, quarter) {
     return `<ul>${items.map(v => {
       const name = typeof v === 'string' ? v : v?.name ?? ''
       const desc = typeof v === 'object' && v?.description ? v.description : ''
-      return `<li><strong>${name}</strong>${desc ? `<div style="font-size:9px;color:#6b7280;margin-top:1px">${desc}</div>` : ''}</li>`
+      return `<li><strong>${escapeHtml(name)}</strong>${desc ? `<div style="font-size:9px;color:#6b7280;margin-top:1px">${escapeHtml(desc)}</div>` : ''}</li>`
     }).join('')}</ul>`
   }
 
   function textHtml(value, empty = 'No definido') {
     if (!value?.trim()) return `<span class="empty">${empty}</span>`
     if (isHtml(value)) return DOMPurify.sanitize(value)
-    return `<p>${value.replace(/\n/g, '<br>')}</p>`
+    return `<p>${escapeHtml(value).replace(/\n/g, '<br>')}</p>`
   }
 
   function quarterLabel(q) {
@@ -41,14 +42,14 @@ export function printVTO(data, workspaceName, rocks, members, issues, quarter) {
   const rocksHtml = activeRocks.length
     ? `<ul class="rocks-list">${activeRocks.map(r => {
         const dot = r.status === 'on_track' ? '#22c55e' : r.status === 'off_track' ? '#ef4444' : '#9ca3af'
-        return `<li><span class="dot" style="background:${dot}"></span><span class="rock-title">${r.title}</span>${r.ownerId ? `<span class="rock-owner">${ownerName(r.ownerId)}</span>` : ''}</li>`
+        return `<li><span class="dot" style="background:${dot}"></span><span class="rock-title">${escapeHtml(r.title)}</span>${r.ownerId ? `<span class="rock-owner">${escapeHtml(ownerName(r.ownerId))}</span>` : ''}</li>`
       }).join('')}</ul>`
     : `<span class="empty">Sin rocas para este trimestre</span>`
 
   const issuesHtml = openIssues.length
     ? `<ul>${openIssues.map(i => {
         const color = i.priority === 'high' ? '#ef4444' : i.priority === 'medium' ? '#f59e0b' : '#9ca3af'
-        return `<li style="display:flex;gap:6px;align-items:flex-start"><span style="color:${color};font-size:9px;margin-top:2px">●</span><span>${i.title}</span></li>`
+        return `<li style="display:flex;gap:6px;align-items:flex-start"><span style="color:${color};font-size:9px;margin-top:2px">●</span><span>${escapeHtml(i.title)}</span></li>`
       }).join('')}</ul>`
     : `<span class="empty">Sin issues abiertos</span>`
 
@@ -56,7 +57,7 @@ export function printVTO(data, workspaceName, rocks, members, issues, quarter) {
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>VTO — ${workspaceName}</title>
+  <title>VTO — ${escapeHtml(workspaceName)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Inter', system-ui, sans-serif; font-size: 11px; color: #111827;
@@ -108,7 +109,7 @@ export function printVTO(data, workspaceName, rocks, members, issues, quarter) {
 <body>
   <button class="print-btn" onclick="window.print()">Imprimir / Guardar como PDF</button>
   <h1>Vision/Traction Organizer™</h1>
-  <p class="subtitle">${workspaceName} · ${new Date().toLocaleDateString('es-AR', { year: 'numeric', month: 'long' })}</p>
+  <p class="subtitle">${escapeHtml(workspaceName)} · ${new Date().toLocaleDateString('es-AR', { year: 'numeric', month: 'long' })}</p>
 
   <div class="grid">
     <!-- Columna izquierda -->
@@ -134,9 +135,9 @@ export function printVTO(data, workspaceName, rocks, members, issues, quarter) {
         <div class="box-body">
           ${(data?.threeYearRevenue || data?.threeYearProfit || data?.threeYearHeadcount) ? `
           <div class="metrics">
-            ${data?.threeYearRevenue   ? `<span><span class="label">Ingresos: </span>${data.threeYearRevenue}</span>` : ''}
-            ${data?.threeYearProfit    ? `<span><span class="label">Rentabilidad: </span>${data.threeYearProfit}</span>` : ''}
-            ${data?.threeYearHeadcount ? `<span><span class="label">Equipo: </span>${data.threeYearHeadcount}</span>` : ''}
+            ${data?.threeYearRevenue   ? `<span><span class="label">Ingresos: </span>${escapeHtml(data.threeYearRevenue)}</span>` : ''}
+            ${data?.threeYearProfit    ? `<span><span class="label">Rentabilidad: </span>${escapeHtml(data.threeYearProfit)}</span>` : ''}
+            ${data?.threeYearHeadcount ? `<span><span class="label">Equipo: </span>${escapeHtml(data.threeYearHeadcount)}</span>` : ''}
           </div>` : ''}
           ${textHtml(data?.threeYearDescription, 'Sin descripción')}
           ${data?.threeYearGoals?.length ? listHtml(data.threeYearGoals) : ''}
@@ -148,9 +149,9 @@ export function printVTO(data, workspaceName, rocks, members, issues, quarter) {
         <div class="box-body">
           ${(data?.oneYearDate || data?.oneYearRevenue || data?.oneYearProfit) ? `
           <div class="metrics">
-            ${data?.oneYearDate    ? `<span><span class="label">Fecha: </span>${formatDateLabel(data.oneYearDate)}</span>` : ''}
-            ${data?.oneYearRevenue ? `<span><span class="label">Ingresos: </span>${data.oneYearRevenue}</span>` : ''}
-            ${data?.oneYearProfit  ? `<span><span class="label">Rentabilidad: </span>${data.oneYearProfit}</span>` : ''}
+            ${data?.oneYearDate    ? `<span><span class="label">Fecha: </span>${escapeHtml(formatDateLabel(data.oneYearDate))}</span>` : ''}
+            ${data?.oneYearRevenue ? `<span><span class="label">Ingresos: </span>${escapeHtml(data.oneYearRevenue)}</span>` : ''}
+            ${data?.oneYearProfit  ? `<span><span class="label">Rentabilidad: </span>${escapeHtml(data.oneYearProfit)}</span>` : ''}
           </div>` : ''}
           ${listHtml(data?.oneYearGoals, 'Sin metas anuales')}
         </div>

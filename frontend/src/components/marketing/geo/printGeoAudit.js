@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../../utils/escapeHtml'
+
 // ─── Impresión de audit GEO ───────────────────────────────────────────────────
 
 export function printGeoAudit(audit, findings, negativeSignals, projectName) {
@@ -22,19 +24,19 @@ export function printGeoAudit(audit, findings, negativeSignals, projectName) {
       ? (val >= 80 ? '#10b981' : val >= 55 ? '#f59e0b' : '#ef4444')
       : '#9ca3af'
     return `<div class="comp-card">
-      <div class="comp-score" style="color:${c}">${val}</div>
+      <div class="comp-score" style="color:${c}">${escapeHtml(val)}</div>
       <div class="comp-label">${label}</div>
     </div>`
   }).join('')
 
   const findingsHtml = findings.map(f => `
     <div class="finding">
-      <span class="sev-badge" style="background:${SEV_COLORS[f.severity] ?? '#f9fafb'};color:${SEV_TEXT[f.severity] ?? '#374151'}">${SEV_LABELS[f.severity] ?? f.severity}</span>
+      <span class="sev-badge" style="background:${SEV_COLORS[f.severity] ?? '#f9fafb'};color:${SEV_TEXT[f.severity] ?? '#374151'}">${escapeHtml(SEV_LABELS[f.severity] ?? f.severity)}</span>
       <div class="finding-body">
-        <p class="finding-title">${f.title ?? ''}</p>
-        ${f.description ? `<p class="finding-desc">${f.description}</p>` : ''}
-        ${f.action     ? `<p class="finding-action">→ ${f.action}</p>` : ''}
-        ${f.impact     ? `<p class="finding-impact">${f.impact}</p>` : ''}
+        <p class="finding-title">${escapeHtml(f.title)}</p>
+        ${f.description ? `<p class="finding-desc">${escapeHtml(f.description)}</p>` : ''}
+        ${f.action     ? `<p class="finding-action">→ ${escapeHtml(f.action)}</p>` : ''}
+        ${f.impact     ? `<p class="finding-impact">${escapeHtml(f.impact)}</p>` : ''}
       </div>
     </div>`).join('')
 
@@ -42,14 +44,14 @@ export function printGeoAudit(audit, findings, negativeSignals, projectName) {
     <div class="section-title neg-title">Señales negativas (${negativeSignals.length})</div>
     ${negativeSignals.map(s => `
       <div class="neg-item">
-        <p class="neg-name">${s.title ?? ''}</p>
-        ${s.description ? `<p class="neg-desc">${s.description}</p>` : ''}
+        <p class="neg-name">${escapeHtml(s.title)}</p>
+        ${s.description ? `<p class="neg-desc">${escapeHtml(s.description)}</p>` : ''}
       </div>`).join('')}` : ''
 
   const date = new Date(audit.createdAt).toLocaleDateString('es-AR', { day: '2-digit', month: 'long', year: 'numeric' })
 
   const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-<title>Análisis GEO — ${projectName}</title>
+<title>Análisis GEO — ${escapeHtml(projectName)}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px;
@@ -96,12 +98,12 @@ export function printGeoAudit(audit, findings, negativeSignals, projectName) {
   <button class="print-btn no-print" onclick="window.print()">Imprimir / Guardar como PDF</button>
   <div class="header">
     <div class="header-left">
-      <h1>${projectName}</h1>
-      <p class="url">${audit.url}</p>
+      <h1>${escapeHtml(projectName)}</h1>
+      <p class="url">${escapeHtml(audit.url)}</p>
       <p class="date">Análisis del ${date}</p>
     </div>
     <div class="score-bubble">
-      <div class="score-num">${audit.score}</div>
+      <div class="score-num">${escapeHtml(audit.score)}</div>
       <div class="score-sub">/100</div>
       <span class="band-badge">${bandLabel}</span>
     </div>

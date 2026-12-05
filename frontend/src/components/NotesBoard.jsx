@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify'
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react'
 import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
@@ -159,7 +160,7 @@ export default function NotesBoard() {
   const mountEditor = (i) => (el) => {
     editorsRef.current[i] = el
     if (el && !el.dataset.loaded) {
-      el.innerHTML = loadFor(i)
+      el.innerHTML = DOMPurify.sanitize(loadFor(i))
       loadedRef.current[i] = el.innerHTML
       el.dataset.loaded = '1'
     }
@@ -196,7 +197,7 @@ export default function NotesBoard() {
           loadedRef.current[i] = serverVal
           lastSentRef.current[i] = serverVal
           const el = editorsRef.current[i]
-          if (el && el.innerHTML === local) el.innerHTML = serverVal   // solo si no se tocó aún
+          if (el && el.innerHTML === local) el.innerHTML = DOMPurify.sanitize(serverVal)   // solo si no se tocó aún
         } else if (local !== '') {
           // Servidor vacío + caché con contenido → subir (primera migración a backend)
           lastSentRef.current[i] = local

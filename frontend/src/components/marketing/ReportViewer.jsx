@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import DOMPurify from 'dompurify'
+import { escapeHtml } from '../../utils/escapeHtml'
 import RichTextEditor from '../RichTextEditor'
 import axios from 'axios'
 import api from '../../api/client'
@@ -485,7 +486,7 @@ export default function ReportViewer({ data, isPublic = false, onSaveAnalysis, o
 
                 function openHighlightsEditor() {
                   let initial = ''
-                  if (Array.isArray(hls) && hls.length > 0) initial = '<ul>' + hls.map(h => `<li>${h}</li>`).join('') + '</ul>'
+                  if (Array.isArray(hls) && hls.length > 0) initial = '<ul>' + hls.map(h => `<li>${escapeHtml(h)}</li>`).join('') + '</ul>'
                   else if (typeof hls === 'string') initial = hls
                   setHighlightsDraft(initial)
                   setEditingHighlights(true)
@@ -554,7 +555,7 @@ export default function ReportViewer({ data, isPublic = false, onSaveAnalysis, o
 
                 function openAlertasEditor() {
                   let initial = ''
-                  if (Array.isArray(al) && al.length > 0) initial = '<ul>' + al.map(a => `<li>${a}</li>`).join('') + '</ul>'
+                  if (Array.isArray(al) && al.length > 0) initial = '<ul>' + al.map(a => `<li>${escapeHtml(a)}</li>`).join('') + '</ul>'
                   else if (typeof al === 'string') initial = al
                   setAlertasDraft(initial)
                   setEditingAlertas(true)
@@ -647,7 +648,7 @@ export default function ReportViewer({ data, isPublic = false, onSaveAnalysis, o
         function openNextStepsEditor() {
           let initial = ''
           if (Array.isArray(ns) && ns.length > 0) {
-            initial = '<ul>' + ns.map(s => `<li>${s}</li>`).join('') + '</ul>'
+            initial = '<ul>' + ns.map(s => `<li>${escapeHtml(s)}</li>`).join('') + '</ul>'
           } else if (typeof ns === 'string') {
             initial = ns
           }

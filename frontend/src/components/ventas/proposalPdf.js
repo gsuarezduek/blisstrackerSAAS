@@ -1,11 +1,10 @@
 import DOMPurify from 'dompurify'
 import api from '../../api/client'
 import { PROPOSAL_DOC_CSS, renderProposalDoc } from './proposalDocHtml'
+import { escapeHtml } from '../../utils/escapeHtml'
 
 // Escapa texto para inyectarlo seguro en el HTML de impresión.
-function esc(s = '') {
-  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-}
+const esc = escapeHtml
 
 /**
  * Exporta una propuesta a PDF con diseño branded del workspace.
@@ -29,7 +28,10 @@ export async function exportProposalPdf(proposal, { companyName, workspace } = {
     try { ws = (await api.get('/workspaces/current')).data } catch { /* seguimos sin branding */ }
   }
 
-  const accent = (Array.isArray(ws.brandColors) && ws.brandColors[0]?.hex) || '#F7931A'
+  // El color va dentro de un <style>: solo un hex válido, para que no pueda cerrar la
+  // etiqueta (el backend guarda brandColors tal cual llega).
+  const rawAccent = Array.isArray(ws.brandColors) ? ws.brandColors[0]?.hex : null
+  const accent = /^#[0-9a-f]{3,8}$/i.test(rawAccent || '') ? rawAccent : '#F7931A'
   const agency = ws.companyName || ws.name || ''
   const hasLogo = !!(ws.logoMimeType || ws.hasLogo)
   const logoUrl = hasLogo ? `${import.meta.env.VITE_API_URL}/api/public/logo/${ws.slug}` : ''

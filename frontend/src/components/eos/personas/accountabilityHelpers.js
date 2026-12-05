@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../../utils/escapeHtml'
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // Organigrama de Rendición de Cuentas — helpers puros
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -22,9 +24,9 @@ export function printAccountabilityChart(nodes, members) {
     return `
       <div class="node depth-${depth}">
         <div class="card">
-          <div class="seat">${node.seat}</div>
-          ${person ? `<div class="person">${person}</div>` : '<div class="person unassigned">Sin asignar</div>'}
-          ${accs.length ? `<ul class="accs">${accs.map(a => `<li>${a}</li>`).join('')}</ul>` : ''}
+          <div class="seat">${escapeHtml(node.seat)}</div>
+          ${person ? `<div class="person">${escapeHtml(person)}</div>` : '<div class="person unassigned">Sin asignar</div>'}
+          ${accs.length ? `<ul class="accs">${accs.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul>` : ''}
         </div>
         ${childrenHtml}
       </div>`
