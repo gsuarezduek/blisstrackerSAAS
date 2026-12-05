@@ -642,8 +642,10 @@ export default function GlobalTab({ loaded }) {
                     Este workspace está programado para eliminarse
                   </p>
                   <p className="text-xs text-red-600 dark:text-red-500 mb-1">
-                    Solicitado por <strong>{deletionRequest.requestedBy?.name}</strong>.
-                    Se eliminará permanentemente el{' '}
+                    {deletionRequest.reason === 'inactivity'
+                      ? <>Por inactividad: nadie entró en mucho tiempo.</>
+                      : <>Solicitado por <strong>{deletionRequest.requestedBy?.name}</strong>.</>}
+                    {' '}Se eliminará permanentemente el{' '}
                     <strong>
                       {new Date(deletionRequest.scheduledAt).toLocaleString('es-AR', {
                         timeZone: 'America/Argentina/Buenos_Aires',

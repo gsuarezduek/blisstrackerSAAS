@@ -449,6 +449,7 @@ export default function SuperAdmin() {
           onClose={() => setSelected(null)}
           onStatusChange={handleStatusChange}
           onDeleted={handleWorkspaceDeleted}
+          onWorkspacePatch={(id, patch) => setWorkspaces(ws => ws.map(w => w.id === id ? { ...w, ...patch } : w))}
         />
       )}
     </div>

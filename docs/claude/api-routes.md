@@ -783,6 +783,9 @@ PATCH  /api/superadmin/workspaces/:id/status
 PATCH  /api/superadmin/workspaces/:id/trial             # body: { until: 'YYYY-MM-DD' } — extiende/reabre el trial hasta el final de ese día (tz del workspace) y deja status=trialing; 409 con Stripe activa, suspendido/cancelado o exento
 PATCH  /api/superadmin/workspaces/:id/token-limit       # body: { monthlyTokenLimit }
 PATCH  /api/superadmin/workspaces/:id/storage-limit     # body: { storageLimitMb } — solo informativo/de alerta, NO bloquea subidas
+PATCH  /api/superadmin/workspaces/:id/inactivity-exempt # body: { exempt } — excluir/incluir del borrado por inactividad; excluir levanta la marca
+DELETE /api/superadmin/workspaces/:id/deletion-request  # cancela la eliminación programada viva (del owner o por inactividad); quitar una de inactividad reinicia el reloj
+GET    /api/superadmin/inactivity                       # config del borrado por inactividad { enabled, days, graceDays, retentionDays, retentionOk }
 PATCH  /api/superadmin/workspaces/:id/storage-quotas    # body: { projectFilesMaxMb?, contentStorageMaxMb?, chatAttachmentMaxMb? } — override puntual por workspace de las cuotas que SÍ bloquean subidas (null = default global, 0 = ilimitado)
 GET    /api/superadmin/users                            # ?search=&limit=&offset=&status=all|active|inactive|orphan
 PATCH  /api/superadmin/users/:id/toggle-active          # body: { active } — toggle de TODAS las memberships

@@ -7,6 +7,7 @@ import LoadingSpinner from '../../components/LoadingSpinner'
 import { X } from 'lucide-react'
 import { Icon } from '../../components/ui/Icon'
 import { handoffUrl } from '../../utils/authHandoff'
+import { InactivityBlock } from './inactivity'
 
 export const STATUS_LABELS = {
   trialing:  { label: 'Trial',      color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
@@ -23,6 +24,7 @@ export const EMAIL_TYPE_LABELS = {
   testSettings:    { label: 'Email de prueba',   color: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' },
   invitation:      { label: 'Invitación',        color: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' },
   deletionWarning: { label: 'Aviso eliminación', color: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' },
+  inactivityDeletionWarning: { label: 'Aviso inactividad', color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
   adminAlert:      { label: 'Aviso admin',       color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
 }
 
@@ -93,7 +95,7 @@ export function StatCard({ label, value, sub, valueColor }) {
 
 // ─── Workspace Detail Modal ───────────────────────────────────────────────────
 
-export function WorkspaceDetailModal({ workspace, onClose, onStatusChange, onDeleted }) {
+export function WorkspaceDetailModal({ workspace, onClose, onStatusChange, onDeleted, onWorkspacePatch }) {
   const [detail,        setDetail]        = useState(null)
   const [loading,       setLoading]       = useState(true)
   const [newStatus,     setNewStatus]     = useState('')
@@ -369,6 +371,15 @@ export function WorkspaceDetailModal({ workspace, onClose, onStatusChange, onDel
                   )
                 })()}
               </div>
+
+              <InactivityBlock
+                workspaceId={workspace.id}
+                detail={detail}
+                onPatched={patch => {
+                  setDetail(prev => ({ ...prev, ...patch }))
+                  onWorkspacePatch?.(workspace.id, patch)
+                }}
+              />
 
               {/* Suscripción / Billing */}
               <div className="bg-gray-50 dark:bg-gray-700/40 rounded-xl p-4 space-y-3">

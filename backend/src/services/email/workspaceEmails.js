@@ -1,5 +1,5 @@
 const { DEFAULT_TZ } = require('../../utils/dates')
-const { resend, getEmailFrom, emailShell, logEmail } = require('./_shared')
+const { resend, getEmailFrom, getPlatformFrom, emailShell, logEmail, escHtml } = require('./_shared')
 
 async function sendInvitationEmail(email, inviterName, workspaceName, joinUrl, workspaceId) {
   const from = await getEmailFrom(workspaceId)
@@ -84,6 +84,69 @@ async function sendWorkspaceDeletionWarning(emails, workspaceName, requestedByNa
 }
 
 /**
+ * Aviso de borrado por inactividad (services/inactiveWorkspaces.service.js) al owner
+ * y los admins. `stage`: 'marked' (recién marcado), 'reminder7' o 'reminder1'.
+ * Lo que hay que hacer para frenarlo es solo entrar: cualquier ingreso de cualquier
+ * miembro levanta la marca, así que el botón lleva al workspace, no a Preferencias.
+ * Va con el remitente de la plataforma, no con el de la agencia: es un aviso de
+ * BlissTracker sobre la cuenta.
+ */
+async function sendInactivityDeletionWarning({ emails, workspaceName, workspaceUrl, scheduledAt, lastLoginAt, stage, workspaceId }) {
+  const from = await getPlatformFrom()
+  const name = escHtml(workspaceName)
+  const date = new Date(scheduledAt).toLocaleDateString('es-AR', {
+    timeZone: DEFAULT_TZ, day: 'numeric', month: 'long', year: 'numeric',
+  })
+  const lastLogin = lastLoginAt
+    ? `El último ingreso fue el ${new Date(lastLoginAt).toLocaleDateString('es-AR', { timeZone: DEFAULT_TZ, day: 'numeric', month: 'long', year: 'numeric' })}.`
+    : 'Nadie entró desde que se creó.'
+  const subject = stage === 'reminder1'
+    ? `⚠️ Mañana se elimina ${workspaceName} en BlissTracker`
+    : stage === 'reminder7'
+      ? `⚠️ ${workspaceName} se elimina en 7 días por inactividad`
+      : `${workspaceName} se va a eliminar por inactividad el ${date}`
+  try {
+    const { error } = await resend.emails.send({
+      from,
+      to: emails,
+      subject,
+      html: emailShell(`
+        <div style="margin-top:8px;">
+          <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
+            <h2 style="color:#9a3412;margin:0 0 8px;font-size:18px;">Tu workspace <strong>${name}</strong> no tiene actividad</h2>
+            <p style="color:#c2410c;margin:0;font-size:14px;">${lastLogin}</p>
+          </div>
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;margin-bottom:16px;">
+            <p style="color:#475569;margin:0 0 12px;">
+              Si nadie del equipo entra antes de esa fecha, el workspace y <strong>todos sus datos</strong> (proyectos, tareas, archivos, miembros) se eliminan de forma permanente el:
+            </p>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 18px;margin-bottom:20px;">
+              <p style="margin:0;color:#1e293b;font-size:16px;font-weight:600;">${date}</p>
+            </div>
+            <p style="color:#475569;margin:0 0 20px;">
+              Para conservarlo <strong>alcanza con iniciar sesión</strong>: cualquier ingreso de cualquier miembro cancela la eliminación.
+            </p>
+            <a href="${workspaceUrl}"
+               style="display:inline-block;background:#16a34a;color:white;text-decoration:none;
+                      padding:12px 28px;border-radius:8px;font-weight:600;margin-bottom:16px;">
+              Entrar y conservar el workspace
+            </a>
+            <p style="color:#94a3b8;font-size:13px;margin:0;">
+              Si ya no lo usan, no hace falta hacer nada.
+            </p>
+          </div>
+        </div>
+      `),
+    })
+    if (error) throw new Error(error.message)
+    await logEmail({ workspaceId, to: emails, subject, type: 'inactivityDeletionWarning', status: 'sent' })
+  } catch (err) {
+    await logEmail({ workspaceId, to: emails, subject, type: 'inactivityDeletionWarning', status: 'failed', errorMsg: err.message })
+    throw err
+  }
+}
+
+/**
  * Notifica al owner y admins del workspace que el pago fue exitoso.
  * @param {string[]} emails
  * @param {string}   workspaceName
@@ -158,4 +221,4 @@ async function sendPaymentFailedEmail(emails, workspaceName, workspaceId) {
   }
 }
 
-module.exports = { sendInvitationEmail, sendWorkspaceDeletionWarning, sendPaymentSuccessEmail, sendPaymentFailedEmail }
+module.exports = { sendInvitationEmail, sendWorkspaceDeletionWarning, sendInactivityDeletionWarning, sendPaymentSuccessEmail, sendPaymentFailedEmail }

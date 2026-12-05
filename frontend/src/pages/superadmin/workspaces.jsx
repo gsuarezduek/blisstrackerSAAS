@@ -1,7 +1,9 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import api from '../../api/client'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import { StatusBadge, STATUS_LABELS, SortTh, fmtTokens, fmtBytes, timeAgo } from './shared'
 import { matchesSearch } from '../../utils/textSearch'
+import { DeletionBadge } from './inactivity'
 
 // Lista de todos los workspaces de la plataforma. Orden client-side (la lista llega
 // completa de GET /superadmin/workspaces), clickeando cualquier encabezado.
@@ -9,6 +11,16 @@ import { matchesSearch } from '../../utils/textSearch'
 // Tokens IA = consumo del MES EN CURSO (AiTokenLog desde el 1°) contra el tope
 // mensual del workspace. Último ingreso = el login más reciente de cualquier
 // miembro (UserLogin); la impersonación desde este panel no cuenta.
+//
+// Arriba, el estado del borrado automático por inactividad y los filtros "Para
+// eliminar" (solicitud viva) y "Se marcarían" (vista previa de lo que haría el
+// barrido diario: mismo cálculo que el cron, viene resuelto del backend).
+
+const FILTERS = [
+  { id: 'all',      label: 'Todos',          test: () => true },
+  { id: 'deletion', label: 'Para eliminar',  test: w => !!w.deletion },
+  { id: 'eligible', label: 'Se marcarían',   test: w => !!w.inactivity?.eligible },
+]
 
 // Dirección con la que arranca cada columna al clickearla por primera vez: textos
 // alfabético, números y fechas de mayor a menor / más reciente primero.
@@ -67,10 +79,54 @@ function StorageCell({ w }) {
   )
 }
 
+function InactivityBanner({ cfg, counts, onShow }) {
+  const link = (id, text) => (
+    <button onClick={() => onShow(id)} className="underline underline-offset-2 hover:no-underline">{text}</button>
+  )
+  if (!cfg.retentionOk) {
+    return (
+      <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+        El borrado por inactividad no corre: el historial de logins se guarda {cfg.retentionDays} días y el umbral es de {cfg.days}.
+        Subí la retención o bajá el umbral en Configuración → Operativo.
+      </div>
+    )
+  }
+  return (
+    <div className={`rounded-xl border px-4 py-3 text-sm ${
+      cfg.enabled
+        ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200'
+        : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+    }`}>
+      <strong>Borrado automático por inactividad: {cfg.enabled ? 'prendido' : 'apagado'}.</strong>{' '}
+      {cfg.days} días sin ingresos marcan el workspace; se borra {cfg.graceDays} días después si nadie entra.{' '}
+      {cfg.enabled ? (
+        <>
+          {link('deletion', `${counts.deletion} para eliminar`)} · {link('eligible', `${counts.eligible} se marcan en el próximo barrido`)}.
+        </>
+      ) : (
+        <>
+          Si lo prendés, se marcarían {link('eligible', `${counts.eligible} workspace${counts.eligible !== 1 ? 's' : ''}`)}.
+          Se prende en Configuración → Operativo.
+        </>
+      )}
+    </div>
+  )
+}
+
 export function SectionWorkspaces({ workspaces, loading, onSelectWorkspace }) {
   const [search,  setSearch]  = useState('')
   const [sortBy,  setSortBy]  = useState('createdAt')
   const [sortDir, setSortDir] = useState('desc')
+  const [filter,  setFilter]  = useState('all')
+  const [cfg,     setCfg]     = useState(null)
+
+  useEffect(() => {
+    api.get('/superadmin/inactivity').then(({ data }) => setCfg(data)).catch(() => {})
+  }, [])
+
+  const counts = useMemo(() => Object.fromEntries(
+    FILTERS.map(f => [f.id, workspaces.filter(f.test).length])
+  ), [workspaces])
 
   function handleSort(col) {
     if (col === sortBy) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))
@@ -78,19 +134,22 @@ export function SectionWorkspaces({ workspaces, loading, onSelectWorkspace }) {
   }
 
   const rows = useMemo(() => {
-    const matches = workspaces.filter(w => matchesSearch(w.name, search) || matchesSearch(w.slug, search))
+    const test = FILTERS.find(f => f.id === filter)?.test || (() => true)
+    const matches = workspaces.filter(w => test(w) && (matchesSearch(w.name, search) || matchesSearch(w.slug, search)))
     return matches.sort((a, b) => {
       const va = sortValue(a, sortBy), vb = sortValue(b, sortBy)
       if (va === null || vb === null) return va === vb ? 0 : (va === null ? 1 : -1)
       const cmp = typeof va === 'string' ? va.localeCompare(vb, 'es') : va - vb
       return sortDir === 'asc' ? cmp : -cmp
     })
-  }, [workspaces, search, sortBy, sortDir])
+  }, [workspaces, search, sortBy, sortDir, filter])
 
   const th = { sortBy, sortDir, onSort: handleSort }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      {cfg && <InactivityBanner cfg={cfg} counts={counts} onShow={setFilter} />}
+
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700">
         <div className="flex items-center justify-between p-5 border-b border-gray-200 dark:border-gray-700">
           <div>
@@ -106,6 +165,19 @@ export function SectionWorkspaces({ workspaces, loading, onSelectWorkspace }) {
             onChange={e => setSearch(e.target.value)}
             className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 w-48"
           />
+        </div>
+
+        <div className="flex gap-1 px-5 pt-3">
+          {FILTERS.map(f => (
+            <button key={f.id} onClick={() => setFilter(f.id)}
+              className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+                filter === f.id
+                  ? 'bg-gray-800 text-white dark:bg-gray-200 dark:text-gray-900'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600'
+              }`}>
+              {f.label} <span className="opacity-60">{counts[f.id]}</span>
+            </button>
+          ))}
         </div>
 
         {loading ? (
@@ -138,7 +210,12 @@ export function SectionWorkspaces({ workspaces, loading, onSelectWorkspace }) {
                       <p className="font-medium text-gray-900 dark:text-white">{w.name}</p>
                       <p className="text-xs text-gray-500 dark:text-gray-400">{w.slug}</p>
                     </td>
-                    <td className="px-4 py-3"><StatusBadge status={w.status} /></td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusBadge status={w.status} />
+                        <DeletionBadge w={w} />
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-right font-medium text-gray-700 dark:text-gray-300 tabular-nums">{w.memberCount}</td>
                     <td className="px-4 py-3 text-right font-medium text-gray-700 dark:text-gray-300 tabular-nums">{w.projectCount}</td>
                     <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap"><TokensCell w={w} /></td>

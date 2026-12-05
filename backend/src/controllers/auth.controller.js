@@ -17,6 +17,7 @@ const { hasMfa, verifySecondFactor, countUnusedRecoveryCodes } = require('../lib
 const { signChallenge, verifyChallenge, assertNotExhausted, registerFailure, consumeChallenge } = require('../lib/mfaChallenge')
 const { verifyToken, isImpersonation } = require('../lib/jwt')
 const { disconnectUserSockets } = require('../lib/socket')
+const { cancelInactivityMark } = require('../services/inactiveWorkspaces.service')
 const { createHandoff, consumeHandoff } = require('../lib/authHandoff')
 
 /**
@@ -60,6 +61,8 @@ function formatUser(user, member) {
 // distingue Google de Email (ver ingresos.jsx), así que agregarle valores nuevos
 // rompería esa vista. Que el login pase por 2FA no cambia cómo entró la persona.
 function recordLoginEvent(userId, workspaceId, method, req) {
+  // Un ingreso levanta la marca de borrado por inactividad del workspace, si la hay.
+  cancelInactivityMark(workspaceId, userId)
   prisma.userLogin.create({
     data: { userId, workspaceId, method, userAgent: req.headers['user-agent'] || null },
   })
@@ -668,6 +671,12 @@ async function switchWorkspace(req, res, next) {
  */
 async function recordLogin(req, res, next) {
   try {
+    // Una sesión de soporte (Impersonar desde SuperAdmin) aterriza por el mismo
+    // AuthCallback, pero no es un ingreso del miembro: no va al historial (RRHH →
+    // Ingresos, tardanzas), no cuenta como actividad del workspace y no levanta una
+    // marca de borrado por inactividad.
+    if (isImpersonation(req.user)) return res.json({ ok: true, skipped: 'impersonation' })
+    cancelInactivityMark(req.workspace.id, req.user.userId)
     await prisma.userLogin.create({
       data: {
         userId:      req.user.userId,

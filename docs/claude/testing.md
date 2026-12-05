@@ -72,8 +72,11 @@ backend/
       googleCalendarReconnect.test.js     # Google Calendar caído: markNeedsReconnect pasa activa→caída de forma atómica y avisa UNA vez (campana CALENDAR_CONNECTION + socket), el 403 de scope insuficiente se reconoce y marca missing_scope sin log de error, una conexión ya caída no le pega a Google, syncAllDue la saltea en la query, y el callback de OAuth no guarda sin calendar.events.owned, ni con el calendar.events viejo (con el scope: marca leídos los avisos y fuerza el refresco)
       googleRevoke.test.js                # soltar conexiones de Google: revoca en Google solo con la ÚLTIMA conexión de la cuenta (todos los workspaces; GA4 de un proyecto + YouTube de otro → la primera desconexión no revoca, la segunda sí), lista de dónde sigue conectada (otros workspaces como número), cuenta desconocida no revoca, lo que no es de Google nunca va a Google, 200/400 invalid_token/timeout, y dos desconexiones simultáneas → la última revoca
       youtubeRetention.test.js            # datos de YouTube: desconectar programa el borrado a 6 días sin estirar plazos, reconectar con la misma cuenta cancela y con otra borra, el borrado quita solo la sección YouTube de los informes e invalida el portal; cron diario con reloj simulado (caída verificada contra Google, un error de red no programa, huérfanos, avisos a los 14 días y 'Quedan N días', antes de borrar vuelve a probar); refresco de títulos/miniaturas y videos borrados
+      inactiveWorkspaces.test.js          # borrado por inactividad: "inactivo desde" (último ingreso / creación / marca quitada a mano), exentos (billing, Stripe viva, a mano), barrido (apagado cancela marcas, freno por retención de logins, avisos 7 y 1 día una sola vez, levanta marcas) y la verificación final antes de borrar
       googleCalendarRetention.test.js     # Google Calendar: desconectar borra la copia de eventos y desvincula las reuniones empujadas en la misma transacción, sin conexión igual limpia, caídas hace más de 30 días se sueltan
     integration/
+      superadminListWorkspaces.test.js    # GET /superadmin/workspaces: último ingreso por workspace (null si nunca), tokens del mes en curso y estado de borrado/inactividad
+      superadminInactivity.test.js        # excluir del borrado por inactividad (levanta la marca), cancelar una eliminación programada, y que record-login no registre las sesiones de Impersonar
       integrationDisconnect.test.js       # DELETE .../integrations/:type: YouTube programa el borrado (no borra ya) y devuelve la fecha, todo pasa por releaseGoogleConnections con dónde sigue conectada, recuerda los IDs; disconnect-preview no toca nada
       auth.test.js
       memberDeactivateEos.test.js         # desactivar y EOS: el listado solo trae lo abierto (rocas sin completar desde el trimestre actual, asuntos abiertos, to-dos sin hacer desde la semana actual), se pasa a la persona elegida o queda sin responsable (puesto vacante), sin el campo no se toca, no se le pasa a un inactivo ni a sí misma, reactivar no toca EOS
@@ -153,6 +156,7 @@ frontend/
       mailingResendPlan.test.jsx        # Mailing → Configuración: tarjeta "Plan de Resend" (gratuito con barras del mes y del día + aviso del tope de 100, pago sin barra diaria, key de solo envío explicada)
       youtubeTermsNote.test.jsx         # conexión de YouTube: linkea los YouTube ToS, la Google Privacy Policy y /privacidad en pestaña aparte (YouTube Developer Policy III.A.1)
     pages/
+      superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por publicación / más nuevas / más antiguas), grupos del Backlog (el proyecto con la publicación más próxima primero) y publishUrgency (rojo/naranja)
     hooks/
       useRoles.test.js

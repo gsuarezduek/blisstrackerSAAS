@@ -84,6 +84,7 @@ model Workspace {
   vacationAccrualIntervalMonths   Int             @default(1)
   vacationAccrualActivatedAt      DateTime?
   billingExempt                   Boolean         @default(false) // Exento de billing (ej: workspace bliss). Nunca pasa a past_due por superar el free tier.
+  inactivityDeletionExempt        Boolean         @default(false) // Excluido a mano del borrado automático por inactividad (SuperAdmin). Ver services/inactiveWorkspaces.service.js
   invitationCodeId                Int? // Código de invitación usado al registrarse (opcional, uno solo por workspace)
   invitationCode                  InvitationCode? @relation(fields: [invitationCodeId], references: [id], onDelete: SetNull)
   invitationCodeRedeemedAt        DateTime?
@@ -1591,16 +1592,22 @@ model EmailLog {
 // ─── ELIMINACIÓN DE WORKSPACE ────────────────────────────────────────────────
 
 model WorkspaceDeletionRequest {
-  id            Int       @id @default(autoincrement())
-  workspaceId   Int       @unique
-  workspace     Workspace @relation(fields: [workspaceId], references: [id])
-  requestedById Int
-  requestedBy   User      @relation("DeletionRequestedBy", fields: [requestedById], references: [id])
-  scheduledAt   DateTime // requestedAt + 48h
-  cancelledAt   DateTime?
-  cancelledById Int?
-  cancelledBy   User?     @relation("DeletionCancelledBy", fields: [cancelledById], references: [id])
-  createdAt     DateTime  @default(now())
+  id              Int       @id @default(autoincrement())
+  workspaceId     Int       @unique
+  workspace       Workspace @relation(fields: [workspaceId], references: [id])
+  // reason: 'owner' (el owner lo pidió desde Preferencias, 48 h de gracia) |
+  // 'inactivity' (lo marcó el barrido diario por falta de ingresos; requestedById null).
+  reason          String    @default("owner")
+  requestedById   Int?
+  requestedBy     User?     @relation("DeletionRequestedBy", fields: [requestedById], references: [id])
+  requestedAt     DateTime  @default(now()) // cuándo se programó ESTA vez (createdAt queda de la primera)
+  scheduledAt     DateTime // owner: requestedAt + 48h · inactivity: requestedAt + gracia (setting)
+  reminder7SentAt DateTime? // inactivity: aviso de "faltan 7 días" ya enviado
+  reminder1SentAt DateTime? // inactivity: aviso de "falta 1 día" ya enviado
+  cancelledAt     DateTime?
+  cancelledById   Int?
+  cancelledBy     User?     @relation("DeletionCancelledBy", fields: [cancelledById], references: [id])
+  createdAt       DateTime  @default(now())
 
   @@index([scheduledAt])
 }
@@ -3612,10 +3619,10 @@ model CannibalResolution {
 
   // Verificación contra Search Console (solo la corre el análisis, que es quien
   // tiene el token y el sitio).
-  lastCheckedAt  DateTime?
-  reopenedAt     DateTime?
-  reopenCount    Int       @default(0)
-  reopenEvidence String? // JSON: { from, to, days, totalImpressions, urls:[{url,impressions,clicks,share}] }
+  lastCheckedAt     DateTime?
+  reopenedAt        DateTime?
+  reopenCount       Int       @default(0)
+  reopenEvidence    String? // JSON: { from, to, days, totalImpressions, urls:[{url,impressions,clicks,share}] }
   // Por qué la última verificación NO reabrió. Antes un "no reabre" no dejaba rastro, así
   // que un conflicto oculto para siempre era indistinguible de uno bien resuelto: no se
   // podía saber si faltaban días de datos, si no llegaba al piso de volumen o si el

@@ -38,21 +38,26 @@ async function scheduleDeletion(req, res, next) {
       return res.status(403).json({ error: 'Solo el owner puede eliminar el workspace' })
     }
 
-    // Si ya hay una solicitud activa (no cancelada), rechazar
+    // Si ya hay una solicitud activa (no cancelada) del owner, rechazar. Una marca de
+    // borrado por inactividad no frena: el pedido del owner (48 h) la reemplaza.
     const existing = await prisma.workspaceDeletionRequest.findUnique({
       where: { workspaceId: workspace.id },
     })
-    if (existing && !existing.cancelledAt) {
+    if (existing && !existing.cancelledAt && existing.reason !== 'inactivity') {
       return res.status(409).json({ error: 'Ya hay una solicitud de eliminación activa' })
     }
 
     const scheduledAt = new Date(Date.now() + 48 * 60 * 60 * 1000)
 
     // Upsert: si había una cancelada, la reemplazamos
+    const data = {
+      reason: 'owner', requestedById: requesterId, requestedAt: new Date(), scheduledAt,
+      cancelledAt: null, cancelledById: null, reminder7SentAt: null, reminder1SentAt: null,
+    }
     await prisma.workspaceDeletionRequest.upsert({
       where: { workspaceId: workspace.id },
-      create: { workspaceId: workspace.id, requestedById: requesterId, scheduledAt },
-      update: { requestedById: requesterId, scheduledAt, cancelledAt: null, cancelledById: null },
+      create: { workspaceId: workspace.id, ...data },
+      update: data,
     })
     const deletionReq = await prisma.workspaceDeletionRequest.findUnique({
       where: { workspaceId: workspace.id },

@@ -450,25 +450,23 @@ cron.schedule('0 2 * * *', () => runCron('vacationAccrual', 30 * 60 * 1000, asyn
   catch (err) { console.error('[VacationAccrual] Error en cron diario:', err.message) }
 }), { timezone: DEFAULT_TZ })
 
-// Cron: eliminar workspaces vencidos — cada 15 minutos
+// Cron: eliminar workspaces vencidos — cada 15 minutos. Ejecuta las solicitudes del
+// owner (48 h) y las de inactividad; estas últimas se re-verifican antes de borrar.
 cron.schedule('*/15 * * * *', () => runCron('workspaceDeletion', 10 * 60 * 1000, async () => {
-  const prisma = require('./lib/prisma')
-  const { executeWorkspaceDeletion } = require('./controllers/workspace/deletion.controller')
-  const expired = await prisma.workspaceDeletionRequest.findMany({
-    where: {
-      scheduledAt: { lte: new Date() },
-      cancelledAt: null,
-    },
-    select: { workspaceId: true },
-  })
-  if (expired.length === 0) return
-  console.log(`[WorkspaceDeletion] ${expired.length} workspace(s) a eliminar...`)
-  for (const { workspaceId } of expired) {
-    try {
-      await executeWorkspaceDeletion(workspaceId)
-      console.log(`[WorkspaceDeletion] Workspace ${workspaceId} eliminado.`)
-    } catch (err) {
-      console.error(`[WorkspaceDeletion] Error eliminando workspace ${workspaceId}:`, err.message)
-    }
-  }
+  const { executeDueDeletions } = require('./services/inactiveWorkspaces.service')
+  const r = await executeDueDeletions()
+  if (r.due) console.log(`[WorkspaceDeletion] ${r.deleted}/${r.due} workspace(s) eliminado(s).`)
 }))
+
+// Cron: barrido de workspaces inactivos — diario a 10:00 ART. Marca, avisa (marca,
+// 7 días y 1 día antes) y levanta marcas; no borra (eso lo hace el cron de arriba).
+// Apagado por defecto: setting inactivityDeletionEnabled.
+cron.schedule('0 10 * * *', () => runCron('inactivitySweep', 30 * 60 * 1000, async () => {
+  try {
+    const { runInactivitySweep } = require('./services/inactiveWorkspaces.service')
+    const r = await runInactivitySweep()
+    console.log('[Inactivity]', JSON.stringify(r))
+  } catch (err) {
+    console.error('[Inactivity] Error:', err.message)
+  }
+}), { timezone: DEFAULT_TZ })

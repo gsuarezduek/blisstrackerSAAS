@@ -1,6 +1,20 @@
 const prisma = require('../../lib/prisma')
 const jwt = require('jsonwebtoken')
 const { getSettings } = require('../../lib/platformSettings')
+const {
+  getInactivityConfig, inactivityState, lastLoginByWorkspace, cancelInactivityRequest,
+} = require('../../services/inactiveWorkspaces.service')
+
+// Estado de borrado de un workspace para el panel: la solicitud viva (del owner o por
+// inactividad) y si el barrido de inactividad lo marcaría hoy. Mismo cálculo que el
+// cron (inactivityState), así la vista previa no miente.
+function inactivityFields(w, lastLoginAt, cfg) {
+  const st = inactivityState({ workspace: w, lastLoginAt, days: cfg.days })
+  return {
+    deletion:   st.pending,        // { reason: 'owner'|'inactivity', scheduledAt } | null
+    inactivity: { inactiveDays: st.inactiveDays, exempt: st.exempt, eligible: st.eligible },
+  }
+}
 
 /**
  * GET /api/superadmin/workspaces
@@ -12,7 +26,7 @@ async function listWorkspaces(req, res, next) {
     const { computeAllWorkspacesStorageUsage } = require('../../services/workspaceStorage.service')
     const monthStart = startOfCurrentMonth()
 
-    const [workspaces, tokenUsageRaw, storageUsageRaw, lastLoginRaw] = await Promise.all([
+    const [workspaces, tokenUsageRaw, storageUsageRaw, lastLoginByWs, inactivityCfg] = await Promise.all([
       prisma.workspace.findMany({
         orderBy: { createdAt: 'desc' },
         include: {
@@ -22,7 +36,8 @@ async function listWorkspaces(req, res, next) {
               projects: { where: { active: true } },
             },
           },
-          subscription: { select: { status: true, planName: true, periodEnd: true } },
+          subscription: { select: { status: true, planName: true, periodEnd: true, stripeSubId: true } },
+          deletionRequest: true,
         },
       }),
       prisma.aiTokenLog.groupBy({
@@ -31,13 +46,10 @@ async function listWorkspaces(req, res, next) {
         _sum:    { inputTokens: true, outputTokens: true },
       }),
       computeAllWorkspacesStorageUsage(),
-      // Último ingreso de cualquier miembro al workspace (login con email o Google).
-      // La impersonación desde SuperAdmin no escribe en UserLogin, así que no cuenta.
-      prisma.userLogin.groupBy({
-        by:    ['workspaceId'],
-        where: { workspaceId: { not: null } },
-        _max:  { loginAt: true },
-      }),
+      // Último ingreso de cualquier miembro al workspace. Impersonar no cuenta
+      // (auth.controller.js recordLogin no lo registra).
+      lastLoginByWorkspace(),
+      getInactivityConfig(),
     ])
 
     // Mapear consumo mensual por workspaceId
@@ -52,11 +64,6 @@ async function listWorkspaces(req, res, next) {
       storageByWs[r.workspaceId] = r.total
     }
 
-    const lastLoginByWs = {}
-    for (const r of lastLoginRaw) {
-      lastLoginByWs[r.workspaceId] = r._max.loginAt
-    }
-
     res.json(workspaces.map(w => ({
       id:                w.id,
       name:              w.name,
@@ -68,7 +75,8 @@ async function listWorkspaces(req, res, next) {
       lastLoginAt:       lastLoginByWs[w.id] ?? null,
       memberCount:       w._count.members,
       projectCount:      w._count.projects,
-      subscription:      w.subscription,
+      subscription:      w.subscription && { status: w.subscription.status, planName: w.subscription.planName, periodEnd: w.subscription.periodEnd },
+      ...inactivityFields(w, lastLoginByWs[w.id], inactivityCfg),
       monthlyTokenLimit: w.monthlyTokenLimit,
       monthlyTokenUsed:  tokenByWs[w.id] ?? 0,
       storageLimitMb:    w.storageLimitMb,
@@ -88,10 +96,10 @@ async function getWorkspace(req, res, next) {
     const { startOfCurrentMonth } = require('../../lib/tokenBudget')
     const { computeWorkspaceStorageUsage } = require('../../services/workspaceStorage.service')
 
-    const [workspace, members, projects, tokenStats, monthlyUsageAgg, storageUsage, storageQuotaDefaults] = await Promise.all([
+    const [workspace, members, projects, tokenStats, monthlyUsageAgg, storageUsage, storageQuotaDefaults, lastLogin, inactivityCfg] = await Promise.all([
       prisma.workspace.findUnique({
         where: { id },
-        include: { subscription: true },
+        include: { subscription: true, deletionRequest: true },
       }),
       prisma.workspaceMember.findMany({
         where: { workspaceId: id },
@@ -114,14 +122,20 @@ async function getWorkspace(req, res, next) {
       }),
       computeWorkspaceStorageUsage(id),
       getSettings(['projectFilesMaxMbPerWorkspace', 'contentStorageMaxMbPerWorkspace', 'chatAttachmentMaxMbPerWorkspace']),
+      prisma.userLogin.findFirst({ where: { workspaceId: id }, orderBy: { loginAt: 'desc' }, select: { loginAt: true } }),
+      getInactivityConfig(),
     ])
 
     if (!workspace) return res.status(404).json({ error: 'Workspace no encontrado' })
 
     const monthlyTokenUsed = (monthlyUsageAgg._sum.inputTokens ?? 0) + (monthlyUsageAgg._sum.outputTokens ?? 0)
 
+    const { deletionRequest: _deletionRequest, ...workspaceRest } = workspace
     res.json({
-      ...workspace,
+      ...workspaceRest,
+      lastLoginAt: lastLogin?.loginAt ?? null,
+      ...inactivityFields(workspace, lastLogin?.loginAt, inactivityCfg),
+      inactivityConfig: { enabled: inactivityCfg.enabled, days: inactivityCfg.days, graceDays: inactivityCfg.graceDays },
       members: members.map(m => ({
         ...m.user,
         role: m.role,
@@ -364,6 +378,52 @@ async function updateWorkspaceBillingExempt(req, res, next) {
 }
 
 /**
+ * GET /api/superadmin/inactivity
+ * Config del borrado por inactividad + si el freno por retención de logins está activo.
+ */
+async function getInactivity(req, res, next) {
+  try {
+    res.json(await getInactivityConfig())
+  } catch (err) { next(err) }
+}
+
+/**
+ * PATCH /api/superadmin/workspaces/:id/inactivity-exempt
+ * Excluye (o vuelve a incluir) un workspace del borrado automático por inactividad.
+ * Excluirlo levanta la marca si la tenía. Body: { exempt: boolean }
+ */
+async function updateInactivityExempt(req, res, next) {
+  try {
+    const id = Number(req.params.id)
+    const { exempt } = req.body
+    if (typeof exempt !== 'boolean') return res.status(400).json({ error: 'exempt debe ser boolean' })
+    const exists = await prisma.workspace.findUnique({ where: { id }, select: { id: true } })
+    if (!exists) return res.status(404).json({ error: 'Workspace no encontrado' })
+    await prisma.workspace.update({ where: { id }, data: { inactivityDeletionExempt: exempt } })
+    if (exempt) await cancelInactivityRequest(id, req.user.userId)
+    res.json({ ok: true, inactivityDeletionExempt: exempt })
+  } catch (err) { next(err) }
+}
+
+/**
+ * DELETE /api/superadmin/workspaces/:id/deletion-request
+ * Cancela la solicitud de borrado viva (del owner o por inactividad). Quitar una marca
+ * de inactividad reinicia el reloj: no se vuelve a marcar hasta pasar otra vez el umbral.
+ */
+async function cancelWorkspaceDeletion(req, res, next) {
+  try {
+    const workspaceId = Number(req.params.id)
+    const r = await prisma.workspaceDeletionRequest.updateMany({
+      where: { workspaceId, cancelledAt: null },
+      data:  { cancelledAt: new Date(), cancelledById: req.user.userId },
+    })
+    if (!r.count) return res.status(404).json({ error: 'No hay una eliminación programada' })
+    console.log(`[superadmin] staff#${req.user.userId} canceló la eliminación programada del workspace#${workspaceId}`)
+    res.json({ ok: true })
+  } catch (err) { next(err) }
+}
+
+/**
  * DELETE /api/superadmin/workspaces/:id
  * Borrado inmediato y definitivo de un workspace, para los casos que el flujo normal
  * (owner pide la baja desde Preferencias, espera 48hs) no puede resolver — ej: un
@@ -453,4 +513,5 @@ module.exports = {
   listWorkspaces, getWorkspace, updateWorkspaceStatus, updateTokenLimit,
   updateStorageLimit, updateStorageQuotas, updateWorkspaceBillingExempt,
   extendTrial, deleteWorkspace, impersonate,
+  getInactivity, updateInactivityExempt, cancelWorkspaceDeletion,
 }
