@@ -85,45 +85,8 @@ async function sendEmailChangedNotice(oldEmail, name, newEmail, workspaceId) {
   }
 }
 
-// `slug` es opcional: si se conoce, el botón lleva directo al login del workspace
-// (el usuario ya definió su contraseña al registrarse); sin slug cae al login central.
-async function sendWelcomeEmail(email, name, workspaceId, slug) {
-  const from = await getEmailFrom(workspaceId)
-  const domain = process.env.APP_DOMAIN || 'blisstracker.app'
-  const loginUrl = slug ? `https://${slug}.${domain}/login` : `${process.env.FRONTEND_URL}/login`
-  const subject = 'Bienvenido a BlissTracker'
-  try {
-    const { error } = await resend.emails.send({
-      from,
-      to: email,
-      subject,
-      html: emailShell(`
-        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
-          <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">¡Bienvenido, ${name}!</h2>
-          <p style="color:#475569;margin:0 0 20px;">Tu cuenta en BlissTracker ya está lista. Tu email de acceso es:</p>
-          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 18px;margin-bottom:20px;">
-            <p style="margin:0;color:#475569;font-size:14px;"><strong>Email:</strong> ${email}</p>
-          </div>
-          <a href="${loginUrl}"
-             style="display:inline-block;background:#E67A1F;color:white;text-decoration:none;
-                    padding:12px 24px;border-radius:8px;font-weight:600;margin-bottom:20px;">
-            Ir a mi workspace
-          </a>
-          <p style="color:#94a3b8;font-size:14px;margin:0;">Ingresá con la contraseña que ya definiste. Si la olvidaste, podés restablecerla desde la pantalla de inicio de sesión.</p>
-        </div>
-      `),
-    })
-    if (error) throw new Error(error.message)
-    await logEmail({ workspaceId, to: email, subject, type: 'welcome', status: 'sent' })
-  } catch (err) {
-    await logEmail({ workspaceId, to: email, subject, type: 'welcome', status: 'failed', errorMsg: err.message })
-    throw err
-  }
-}
-
-// Verificación del email primario al crear la cuenta (signup). A diferencia de
-// sendWelcomeEmail (que asume que hay que volver a iniciar sesión), el owner ya
-// quedó logueado automáticamente en su workspace nuevo — este email solo confirma
+// Verificación del email primario al crear la cuenta (signup). El owner ya quedó
+// logueado automáticamente en su workspace nuevo — este email solo confirma
 // la casilla; hasta que no se abra el link, el frontend muestra un banner de aviso.
 async function sendVerificationEmail(email, name, verifyUrl, workspaceId) {
   const from = await getEmailFrom(workspaceId)
@@ -274,7 +237,6 @@ module.exports = {
   sendPasswordReset,
   sendEmailChangeVerification,
   sendEmailChangedNotice,
-  sendWelcomeEmail,
   sendVerificationEmail,
   sendWeeklySummaryEmail,
   sendMfaEnabledNotice,

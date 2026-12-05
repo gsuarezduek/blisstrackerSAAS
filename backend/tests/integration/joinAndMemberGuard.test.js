@@ -128,6 +128,27 @@ describe('POST /api/workspaces/join — cuenta existente', () => {
   })
 })
 
+// Se entra a un workspace solo por invitación. El alta directa (eliminada en 12/2026)
+// devolvía el User completo —hash de contraseña, secret del 2FA, datos personales—,
+// sumaba a una cuenta existente sin su consentimiento y no sincronizaba seats.
+describe('POST /api/workspaces/current/members — no existe', () => {
+  it('ni un admin puede dar de alta a alguien sin invitación', async () => {
+    prisma.workspaceMember.findUnique.mockResolvedValue({ workspaceId: 1, userId: 1, role: 'admin', active: true })
+
+    const res = await request(app)
+      .post('/api/workspaces/current/members')
+      .set('Authorization', authHeader(1, 'admin'))
+      .set('X-Workspace', 'bliss')
+      .send({ name: 'Ana', email: 'ana@test.com', password: 'Segura1234!', memberRole: 'member' })
+
+    expect(res.status).toBe(404)
+    expect(JSON.stringify(res.body)).not.toMatch(/password|totpSecret/)
+    expect(prisma.user.findFirst).not.toHaveBeenCalled()
+    expect(prisma.user.create).not.toHaveBeenCalled()
+    expect(prisma.workspaceMember.create).not.toHaveBeenCalled()
+  })
+})
+
 describe('PUT /api/workspaces/current/members/:userId', () => {
   function asAdmin(target) {
     prisma.workspaceMember.findUnique.mockImplementation(async ({ where }) => {

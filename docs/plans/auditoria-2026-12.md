@@ -56,7 +56,8 @@ Las fases 1 a 3 van primero y en ese orden. Desde la 4, se pueden reordenar seg�
 
   Excluir `mobile/`. Usar caché de npm por carpeta.
   - *Hecho* (`.github/workflows/ci.yml`). En verde sobre `main` desde el 5/12 (run 47568520831). Backend con Node 22, como Railway; frontend y web con Node 24, porque el `npm ci` de npm 10 rechaza los lockfiles generados con npm 11 (la peer opcional esbuild@0.27 de la copia de Vite que trae vitest).
-- [ ] **0.3 Proponer al dueño** que active "Wait for CI" en Railway y la verificación obligatoria en Vercel, para que un deploy no salga con tests rotos. Es configuración de su cuenta: no hacerlo sin su aprobación.
+- [x] **0.3 Proponer al dueño** que active "Wait for CI" en Railway y la verificación obligatoria en Vercel, para que un deploy no salga con tests rotos. Es configuración de su cuenta: no hacerlo sin su aprobación.
+  - *Hecho.* El dueño activó "Wait for CI" en Railway el 5/12 (verificado: `checkSuites: true`). En Vercel decidió no hacerlo: si el build falla, Vercel ya no publica.
 - [x] **0.4 Timeout global de axios.** No existe `axios.defaults.timeout`, y llamadas como `services/instagram.service.js:37-50` y `services/googleSearchConsole.service.js` pueden quedar colgadas sin límite. Definir un default (por ejemplo, 30 s) en un módulo que se cargue al arrancar el backend. Las llamadas que necesiten más tiempo (Apify, descargas grandes) lo fijan por llamada. Buscar con grep las instancias `axios.create` y los clientes HTTP que no usan axios (`fetch` nativo, SDKs) y anotarlos para la Fase 8.
   - *Hecho* (`backend/src/lib/httpDefaults.js`, cargado primero en `app.js`; test en `tests/unit/httpDefaults.test.js`). Las llamadas largas ya fijaban el suyo: Apify 180 s, PageSpeed 90 s. Solo hay una instancia `axios.create` (`lib/whatsappProvider/chakra.js`, 15 s).
   - **Para la Fase 8, clientes HTTP fuera de axios.** Con tope: `lib/claude.js` (120 s), Stripe (80 s por defecto), los dos `fetch` nativos (`revalidateSite.service.js` y `mailing/providers/resend.js`, con `AbortSignal`) y Google Analytics Data (timeouts por método de gax). **Sin tope razonable:** OpenAI (`lib/openai.js`, 10 min por defecto), AWS SDK para R2 (`objectStorage.service.js`) y SES (sin `requestTimeout`), el SDK de Resend (fetch sin timeout), nodemailer (socket de 10 min) y google-auth-library (gaxios, en 6 archivos).
@@ -71,10 +72,12 @@ Las fases 1 a 3 van primero y en ese orden. Desde la 4, se pueden reordenar seg�
 
 **Decisión del dueño (preguntar antes):**
 - Para el endpoint de alta directa de miembros, ¿eliminarlo o dejarlo solo para invitaciones? **Recomendado: eliminarlo**, porque ninguna pantalla ni tool de MCP lo usa.
+  - *Decidido (5/12): eliminarlo.*
 
 ### 1.1 Fuga de datos al agregar un miembro
 - **Evidencia:** `backend/src/routes/workspace.routes.js:41`; `controllers/workspace/members.controller.js:72-128`. `prisma.user.findFirst` sin `select` (89) y `res.status(201).json({ ...user, ... })` (114-115). La respuesta incluye hash de contraseña, `totpSecret`, DNI, CUIT y datos bancarios y de salud. Además suma a la persona sin su consentimiento y no sincroniza seats.
-- [ ] Confirmar de nuevo con grep que no hay llamadores (frontend, `src/mcp/`, web) y eliminar la ruta, el handler y sus tests.
+- [x] Confirmar de nuevo con grep que no hay llamadores (frontend, `src/mcp/`, web) y eliminar la ruta, el handler y sus tests.
+  - *Hecho.* No tenía tests. También se fueron `sendWelcomeEmail` (su único llamador) y el código muerto de `updateMember` que escribía email y contraseña después de rechazarlos. Test nuevo: el POST da 404 y no toca la base.
 - [ ] **Defensa en profundidad:** Prisma está en 5.22 con `previewFeatures = ["omitApi"]` ya activo. Configurar un `omit` global en `backend/src/lib/prisma.js` para `user.password` y `user.totpSecret`. Buscar los lugares que necesitan esos campos (login, cambio de contraseña, 2FA, reset) y pedirlos de forma explícita con `omit: { password: false }`. Correr toda la suite.
 - [ ] Buscar otros `res.json` que devuelvan un `user` o `member.user` completo sin `select` y corregirlos. Anotar la lista en el commit.
 - [ ] Test: ninguna respuesta de las rutas de miembros, perfil o auth contiene `password` ni `totpSecret`.

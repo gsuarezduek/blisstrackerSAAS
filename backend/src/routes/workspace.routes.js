@@ -38,7 +38,7 @@ router.get('/current', settings.getCurrent)
 router.patch('/current', workspaceAdminOnly, settings.updateCurrent)
 
 router.get('/current/members', members.listMembers)
-router.post('/current/members', workspaceAdminOnly, members.addMember)
+// No hay alta directa de miembros: se entra solo por invitación (POST /current/invitations).
 router.put('/current/members/:userId', workspaceAdminOnly, members.updateMember)
 router.get('/current/members/:userId/pending-tasks', workspaceAdminOnly, members.listMemberPendingTasks)
 router.get('/current/members/:userId/eos-ownership', workspaceAdminOnly, members.listMemberEosOwnership)

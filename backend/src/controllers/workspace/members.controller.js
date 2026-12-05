@@ -1,11 +1,7 @@
-const bcrypt = require('bcryptjs')
 const prisma = require('../../lib/prisma')
-const { sendWelcomeEmail } = require('../../services/email.service')
 const { syncSeatsToStripe } = require('../billing.controller')
 const { reconcileWorkspaceTier } = require('../../services/billingTier.service')
-const { validatePassword } = require('../../lib/passwordPolicy')
 const { assertValidMemberRoleAssignment } = require('./_shared')
-const { normalizeEmail } = require('../../lib/normalizeEmail')
 const { listEosOwnership, reassignEosOwnership } = require('../../lib/eosOwnership')
 const { releaseCalendarConnection } = require('../../services/googleCalendarRetention.service')
 
@@ -65,71 +61,9 @@ async function listMembers(req, res, next) {
 }
 
 /**
- * POST /api/workspaces/current/members
- * Invitar / agregar miembro. Crea User si no existe.
- * Body: { name, email, password, teamRole, memberRole }
- */
-async function addMember(req, res, next) {
-  try {
-    const { name, password, teamRole = '', memberRole = 'member' } = req.body
-    const email = normalizeEmail(req.body.email)
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'Nombre, email y contraseña son requeridos' })
-    }
-    const pwErr = validatePassword(password)
-    if (pwErr) return res.status(400).json({ error: pwErr })
-    const roleErr = assertValidMemberRoleAssignment(req, memberRole)
-    if (roleErr) return res.status(roleErr.status).json({ error: roleErr.error })
-
-    const workspaceId = req.workspace.id
-    const hashed = await bcrypt.hash(password, 10)
-
-    // Upsert del User global (puede ya existir en otro workspace) — case-insensitive
-    // (ver normalizeEmail: el email ya puede existir con otro casing).
-    let user = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } })
-    if (!user) {
-      user = await prisma.user.create({
-        data: { name, email, password: hashed },
-      })
-      sendWelcomeEmail(email, name, workspaceId, req.workspace.slug).catch(err =>
-        console.error('[sendWelcomeEmail] Error:', err.message)
-      )
-    }
-
-    // Verificar que no sea ya miembro activo
-    const existing = await prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId: user.id } },
-    })
-    if (existing && existing.active) {
-      return res.status(409).json({ error: 'El usuario ya es miembro de este workspace' })
-    }
-
-    // Upsert del WorkspaceMember
-    const member = await prisma.workspaceMember.upsert({
-      where: { workspaceId_userId: { workspaceId, userId: user.id } },
-      create: { workspaceId, userId: user.id, role: memberRole, teamRole, active: true },
-      update: { role: memberRole, teamRole, active: true },
-    })
-
-    res.status(201).json({
-      ...user,
-      role: member.teamRole,
-      isAdmin: member.role === 'admin' || member.role === 'owner',
-      memberRole: member.role,
-      active: member.active,
-      vacationDays: member.vacationDays,
-      workStartTime: member.workStartTime,
-      workEndTime: member.workEndTime,
-    })
-  } catch (err) {
-    if (err.code === 'P2002') return res.status(409).json({ error: 'Email ya registrado' })
-    next(err)
-  }
-}
-
-/**
  * PUT /api/workspaces/current/members/:userId
- * Editar datos de un miembro (nombre, email, teamRole, memberRole, contraseña).
+ * Editar datos de un miembro en este workspace: nombre, rol de equipo (principal y
+ * adicionales), rol de permisos y horario. Email y contraseña no: son de la cuenta.
  */
 async function updateMember(req, res, next) {
   try {
@@ -162,12 +96,6 @@ async function updateMember(req, res, next) {
 
     const userUpdates = {}
     if (name) userUpdates.name = name
-    if (email) userUpdates.email = email
-    if (password) {
-      const pwErr = validatePassword(password)
-      if (pwErr) return res.status(400).json({ error: pwErr })
-      userUpdates.password = await bcrypt.hash(password, 10)
-    }
 
     const memberUpdates = {}
     if (teamRole !== undefined) memberUpdates.teamRole = teamRole
@@ -439,4 +367,4 @@ async function toggleMemberActive(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { listMembers, addMember, updateMember, listMemberPendingTasks, listMemberEosOwnership, toggleMemberActive }
+module.exports = { listMembers, updateMember, listMemberPendingTasks, listMemberEosOwnership, toggleMemberActive }
