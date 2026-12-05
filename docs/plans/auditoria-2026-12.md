@@ -49,12 +49,13 @@ Las fases 1 a 3 van primero y en ese orden. Desde la 4, se pueden reordenar seg�
 
 - [x] **0.1 Arreglar el test roto.** `backend/tests/integration/agentTasks.test.js:543` espera la consulta sin `project: { active: true }`, que agregó el commit `fa1c11d5`. Actualizar la expectativa (no el código) y confirmar que `npm test` del backend quede todo en verde.
   - *Hecho.* Además apareció la causa del flake de la suite (fallaba un test distinto en ~40 % de las corridas): supertest se conectaba a `127.0.0.1` y, en macOS, a veces llegaba al servidor de otro worker. Ahora se conecta por `::1` (`tests/setup.js`). 18 corridas seguidas en verde.
-- [ ] **0.2 CI con GitHub Actions.** Crear `.github/workflows/ci.yml` que, en cada push y pull request a `main`, corra:
+- [x] **0.2 CI con GitHub Actions.** Crear `.github/workflows/ci.yml` que, en cada push y pull request a `main`, corra:
   - backend: `npm ci` y `npm test` con un `DATABASE_URL` ficticio (hoy los tests no tocan la base);
   - frontend: `npm ci`, `npm run test:run` y `npm run build`;
   - web: `npm ci`, `npm run test:run` y `npm run build`.
 
   Excluir `mobile/`. Usar caché de npm por carpeta.
+  - *Hecho* (`.github/workflows/ci.yml`, Node 22 como el default de Railpack). Probado en local: `npm ci` limpio de las tres carpetas, las tres suites también con `TZ=UTC`, y los dos builds. **Falta verlo correr en GitHub** (necesita push) y confirmar que pase con Node 22: localmente solo se probó con Node 25.
 - [ ] **0.3 Proponer al dueño** que active "Wait for CI" en Railway y la verificación obligatoria en Vercel, para que un deploy no salga con tests rotos. Es configuración de su cuenta: no hacerlo sin su aprobación.
 - [ ] **0.4 Timeout global de axios.** No existe `axios.defaults.timeout`, y llamadas como `services/instagram.service.js:37-50` y `services/googleSearchConsole.service.js` pueden quedar colgadas sin límite. Definir un default (por ejemplo, 30 s) en un módulo que se cargue al arrancar el backend. Las llamadas que necesiten más tiempo (Apify, descargas grandes) lo fijan por llamada. Buscar con grep las instancias `axios.create` y los clientes HTTP que no usan axios (`fetch` nativo, SDKs) y anotarlos para la Fase 8.
 - [ ] **0.5 Handlers globales.** Agregar `process.on('unhandledRejection')` y `process.on('uncaughtException')` que logueen con contexto. En el segundo caso, salir de forma ordenada para que Railway reinicie.
