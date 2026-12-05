@@ -8,6 +8,7 @@ const { isSalesUser } = require('../middleware/workspace')
 const { getAllModuleAccess } = require('../lib/moduleAccess')
 const prisma = require('../lib/prisma')
 const { WITH_SECRETS, checkPassword } = require('../lib/userSecrets')
+const { memberWorkspaceSlug } = require('../lib/memberWorkspaceSlug')
 const { workspaceUrl } = require('../lib/publicUrls')
 const { validatePassword } = require('../lib/passwordPolicy')
 const { createAndSendVerificationEmail, RESEND_COOLDOWN_MS } = require('../lib/emailVerification')
@@ -302,8 +303,10 @@ async function forgotPassword(req, res, next) {
     })
 
     // Igual que la verificación de email: al subdominio del workspace si se sabe cuál
-    // es, y al host de la app si no (el dominio raíz ya no sirve la app).
-    const slug = req.headers['x-workspace']
+    // es, y al host de la app si no (el dominio raíz ya no sirve la app). El header
+    // lo manda quien pide el reset, que puede no ser el dueño: solo se usa si es un
+    // workspace del que la persona es miembro activo.
+    const slug = await memberWorkspaceSlug(req.headers['x-workspace'], user.id)
     const resetUrl = workspaceUrl(slug, `/reset-password?token=${token}`)
 
     await sendPasswordReset(user.email, user.name, resetUrl)
@@ -489,7 +492,8 @@ async function resendVerificationEmail(req, res, next) {
       return res.status(429).json({ error: 'Esperá unos segundos antes de reenviar el email' })
     }
 
-    const slug = req.headers['x-workspace']
+    // Esta ruta no pasa por resolveWorkspace: el header se valida contra la membresía.
+    const slug = await memberWorkspaceSlug(req.headers['x-workspace'], user.id)
     await createAndSendVerificationEmail(user.id, user.email, user.name, { slug, workspaceId: req.workspace?.id })
 
     res.json({ message: `Te reenviamos el correo de verificación a ${user.email}.` })

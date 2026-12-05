@@ -382,8 +382,8 @@ async function requestEmailChange(req, res, next) {
       data: { token, userId: user.id, newEmail: email, expiresAt },
     })
 
-    const slug = req.headers['x-workspace']
-    const verifyUrl = workspaceUrl(slug, `/verify-email-change?token=${token}`)
+    // resolveWorkspace ya validó el workspace y la membresía: nunca el header crudo.
+    const verifyUrl = workspaceUrl(req.workspace?.slug, `/verify-email-change?token=${token}`)
 
     await sendEmailChangeVerification(email, user.name, verifyUrl, req.workspace?.id)
 

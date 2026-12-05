@@ -200,6 +200,20 @@ verificación y reset, y los `/oauth-result` de las integraciones. Env nuevas: `
 El **CORS no se tocó**: `lib/corsOrigins.js` ya aceptaba cualquier subdominio de
 `APP_DOMAIN` más el apex.
 
+**El slug es parte del host (desde 12/2026).** `workspaceBase` tira error si el slug no
+cumple `^[a-z0-9-]{1,63}$`: antes, con `X-Workspace: evil.example/` el link de recuperación
+de contraseña quedaba `https://evil.example/.blisstracker.app/...` y el token viajaba al
+host del atacante (cualquiera podía pedir un reset para el email de otro). Es más laxa que
+la del registro a propósito, para no romper un slug existente con guion en un borde. Regla
+para el slug de un link: en rutas con `resolveWorkspace`, `req.workspace.slug` (nunca el
+header crudo); en las que no lo tienen (recuperar contraseña, reenviar la verificación),
+`lib/memberWorkspaceSlug.js`, que solo lo devuelve si el workspace existe y la persona es
+miembro activo (si no, `null` y el link va a la app). Los retornos de OAuth toman el slug
+del `state` firmado. Tests en `tests/unit/publicUrls.test.js` y
+`tests/integration/emailLinkHost.test.js`. Pendiente de limpieza: ~20 URLs de subdominio
+siguen armadas a mano (billing, informes, digests, portal); su slug sale de la base, así
+que no se pueden manipular, pero no pasan por esta validación.
+
 ## Correr el sitio en local
 
 ```bash

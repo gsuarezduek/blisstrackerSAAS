@@ -87,10 +87,14 @@ Las fases 1 a 3 van primero y en ese orden. Desde la 4, se pueden reordenar seg�
 
 ### 1.2 Enlace de recuperación manipulable
 - **Evidencia:** `controllers/auth.controller.js:302-303` arma el link con `req.headers['x-workspace']`, y `lib/publicUrls.js` `workspaceBase` hace `https://${slug}.${appDomain()}` sin validar. Con `evil.example/` el host resultante fue el del atacante. Mismo patrón en el reenvío de verificación (~488).
-- [ ] En `publicUrls.js`, validar el slug con una regex estricta (`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`) y fallar si no cumple.
-- [ ] En el reset y el reenvío de verificación, usar el slug solo si el workspace existe y el usuario es miembro activo. Si no, usar `appUrl()`.
-- [ ] Buscar todos los usos de `workspaceUrl(` y `oauthReturnBase(` cuyo slug venga de un header o del body, y aplicar el mismo criterio.
-- [ ] Tests en `tests/unit/publicUrls.test.js` y en los de auth: un slug con `/`, `.`, `@` o `:` nunca termina en un link a otro host.
+- [x] En `publicUrls.js`, validar el slug con una regex estricta (`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`) y fallar si no cumple.
+  - *Hecho*, con `^[a-z0-9-]{1,63}$` en vez de la del plan: bloquea igual todo lo que cambia de host, pero no rechaza un slug ya existente con guion en un borde (el registro lo permite), que rompería sus retornos de OAuth.
+- [x] En el reset y el reenvío de verificación, usar el slug solo si el workspace existe y el usuario es miembro activo. Si no, usar `appUrl()`.
+  - *Hecho* (`lib/memberWorkspaceSlug.js`). El cambio de email pasa por `resolveWorkspace`, así que usa `req.workspace.slug`.
+- [x] Buscar todos los usos de `workspaceUrl(` y `oauthReturnBase(` cuyo slug venga de un header o del body, y aplicar el mismo criterio.
+  - *Hecho.* Del request solo salían los tres links por mail. OAuth toma el slug del `state` firmado. Quedan ~20 URLs de subdominio armadas a mano, todas con slug de la base: no se pueden manipular, pero conviene pasarlas a `publicUrls` (anotado para la Fase 11).
+- [x] Tests en `tests/unit/publicUrls.test.js` y en los de auth: un slug con `/`, `.`, `@` o `:` nunca termina en un link a otro host.
+  - *Hecho* (`publicUrls.test.js` + `tests/integration/emailLinkHost.test.js`). Prueba de mutación: con el header crudo en el reset fallan los 3 casos maliciosos.
 
 ### 1.3 Crear un workspace saltea el 2FA y el límite de intentos
 - **Evidencia:** `controllers/workspace/registration.controller.js:113-120` valida la contraseña de una cuenta existente con `bcrypt.compare`, y `247-259` emite un JWT de sesión de 12 h (con `isSuperAdmin`) sin pasar por el 2FA. Solo aplica el límite global (1000 cada 15 min), no el del login (15).
@@ -323,6 +327,7 @@ Independientes entre sí; un commit cada uno.
 - [ ] **`sessionRevoked`:** si falla la base, responder 503 en vez de dejar pasar.
 - [ ] **Mailing:** clave de idempotencia en los lotes de Resend.
 - [ ] **WhatsApp:** evitar que la automatización le escriba dos veces al mismo contacto (candado o clave única por contacto y paso).
+- [ ] **URLs de subdominio armadas a mano** (~20: billing, informes, digests, portal, `connectionCatalog`, impresión de PDF): pasarlas a `lib/publicUrls.js`. Su slug sale de la base, así que no es una vulnerabilidad; es la convención del repo.
 - [ ] **Pausa automática por zona horaria** (`index.js` ~238-260): hoy corre a las 00:00 de Argentina para todos. Hacerlo por la zona de cada workspace. Pesa solo si hay clientes fuera de Argentina; consultar al dueño la prioridad.
 
 ---

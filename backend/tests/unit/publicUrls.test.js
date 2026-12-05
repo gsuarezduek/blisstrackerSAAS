@@ -107,3 +107,41 @@ describe('publicUrls — oauthReturnBase', () => {
     })
   })
 })
+
+// El slug termina siendo parte del HOST. Si viene de un header, con `evil.example/`
+// el link de recuperación de contraseña apuntaba al host del atacante.
+describe('publicUrls — el slug no puede cambiar de host', () => {
+  const MALOS = ['evil.example/', 'evil.example', 'a/b', 'user@evil.example', 'evil.example:443', 'Bliss', 'bli ss', '', '../x', 'a'.repeat(64), null, 123]
+
+  it.each(MALOS)('workspaceBase(%p) tira error en vez de armar una URL', (slug) => {
+    withEnv(PROD, () => {
+      expect(() => urls.workspaceBase(slug)).toThrow(/inválido/)
+    })
+  })
+
+  it('workspaceUrl con un slug malicioso tampoco arma la URL', () => {
+    withEnv(PROD, () => {
+      expect(() => urls.workspaceUrl('evil.example/', '/reset-password?token=x')).toThrow(/inválido/)
+    })
+  })
+
+  it('oauthReturnBase en producción tampoco acepta un slug malicioso', () => {
+    withEnv(PROD, () => {
+      expect(() => urls.oauthReturnBase('evil.example/')).toThrow(/inválido/)
+    })
+  })
+
+  it('acepta los slugs que permite el registro, incluidos guiones en los bordes', () => {
+    withEnv(PROD, () => {
+      for (const slug of ['bliss', 'mi-agencia', 'a1', '-raro-', 'x'.repeat(30)]) {
+        expect(new URL(urls.workspaceUrl(slug, '/x')).host).toBe(`${slug}.blisstracker.app`)
+      }
+    })
+  })
+
+  it('isValidSlug', () => {
+    expect(urls.isValidSlug('bliss')).toBe(true)
+    expect(urls.isValidSlug('evil.example/')).toBe(false)
+    expect(urls.isValidSlug(undefined)).toBe(false)
+  })
+})

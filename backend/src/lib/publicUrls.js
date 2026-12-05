@@ -42,8 +42,19 @@ function appBase() {
   return strip(process.env.FRONTEND_URL) || 'http://localhost:5173'
 }
 
-/** Base del subdominio de un workspace. */
+/**
+ * Un slug solo puede ser una etiqueta de host: minúsculas, dígitos y guiones. Sin
+ * esto, un slug como `evil.example/` armaba `https://evil.example/.blisstracker.app`
+ * y el link de recuperación de contraseña apuntaba al host del atacante. Es más laxo
+ * que el de registro (2-30, sin `--`) a propósito: no puede rechazar un slug que ya
+ * exista, pero bloquea todo lo que cambia de host (`.`, `/`, `@`, `:`, mayúsculas).
+ */
+const SLUG_RE = /^[a-z0-9-]{1,63}$/
+const isValidSlug = (slug) => typeof slug === 'string' && SLUG_RE.test(slug)
+
+/** Base del subdominio de un workspace. Un slug inválido es un error, no un host. */
 function workspaceBase(slug) {
+  if (!isValidSlug(slug)) throw new Error(`Slug de workspace inválido para armar una URL: ${JSON.stringify(slug)}`)
   return `https://${slug}.${appDomain()}`
 }
 
@@ -77,4 +88,4 @@ function oauthReturnBase(slug = null) {
   return slug ? workspaceBase(slug) : appBase()
 }
 
-module.exports = { appDomain, siteUrl, appUrl, workspaceUrl, oauthReturnBase, siteBase, appBase, workspaceBase }
+module.exports = { appDomain, siteUrl, appUrl, workspaceUrl, oauthReturnBase, siteBase, appBase, workspaceBase, isValidSlug }
