@@ -34,13 +34,18 @@ function fmt(s) {
   return h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`
 }
 
-export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, savedSummary, onTranscribe }) {
+// `canRecord` = hay saldo para transcribir (GET .../meetings/transcription-status).
+// Sin saldo se esconde el botón y solo queda a la vista el resumen ya guardado.
+export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, savedSummary, onTranscribe, canRecord = true }) {
   const [recording, setRecording] = useState(false)
   const [paused, setPaused]       = useState(false)
   const [seconds, setSeconds]     = useState(0)
   const [busy, setBusy]           = useState(false)
   const [error, setError]         = useState('')
   const [canPause, setCanPause]   = useState(true)
+  // Audio que no se pudo transcribir: se ofrece para descargar, así una reunión
+  // grabada no se pierde por un error del servicio.
+  const [failedAudio, setFailedAudio] = useState(null) // { url, filename }
 
   const mediaRecorderRef = useRef(null)
   const chunksRef        = useRef([])
@@ -52,6 +57,7 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
   }
 
   useEffect(() => () => cleanupStream(), [])
+  useEffect(() => () => { if (failedAudio) URL.revokeObjectURL(failedAudio.url) }, [failedAudio])
 
   // Cronómetro: tiquea mientras grabamos y no está en pausa.
   useEffect(() => {
@@ -68,6 +74,7 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
 
   async function startRecording() {
     setError('')
+    setFailedAudio(null)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       streamRef.current = stream
@@ -106,8 +113,10 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
     const mimeType = mediaRecorderRef.current?.mimeType || 'audio/webm'
     const blob = new Blob(chunksRef.current, { type: mimeType })
     if (blob.size === 0) { setError('No se grabó audio.'); return }
+    const filename = `reunion-${meetingId}.${extensionFor(mimeType)}`
     if (blob.size > MAX_BYTES) {
       setError('El audio quedó muy pesado para transcribir de una sola vez. Probá grabar menos tiempo.')
+      setFailedAudio({ url: URL.createObjectURL(blob), filename })
       return
     }
     setBusy(true)
@@ -117,6 +126,7 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
       if (!data.summary) setError('No se detectó voz en el audio.')
     } catch (e) {
       setError(e.response?.data?.error || 'No se pudo transcribir el audio.')
+      setFailedAudio({ url: URL.createObjectURL(blob), filename })
     } finally {
       setBusy(false)
     }
@@ -152,7 +162,7 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
               ■ Detener
             </button>
           </div>
-        ) : (
+        ) : canRecord && (
           <button
             onClick={startRecording}
             disabled={busy}
@@ -164,6 +174,15 @@ export default function MeetingAutoSummaryTest({ meetingId, savedTranscript, sav
       </div>
 
       {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
+      {failedAudio && (
+        <a
+          href={failedAudio.url}
+          download={failedAudio.filename}
+          className="inline-block text-xs font-medium text-primary-700 dark:text-primary-300 underline mt-1"
+        >
+          Descargar el audio grabado
+        </a>
+      )}
       {busy && !recording && <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Transcribiendo y resumiendo…</p>}
 
       {savedSummary && (

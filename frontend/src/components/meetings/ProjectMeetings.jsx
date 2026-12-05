@@ -301,7 +301,7 @@ function MeetingTimer({ meeting, canEdit, onStart, onFinish }) {
 // ─── MeetingCard ──────────────────────────────────────────────────────────────
 
 function MeetingCard({ meeting, members, canEdit, expanded, onToggle, onSave, onDelete, onStart, onFinish,
-                       onAddParticipant, onRemoveParticipant, onAddTodo, onUpdateTodo, onDeleteTodo, onTranscribeTest }) {
+                       onAddParticipant, onRemoveParticipant, onAddTodo, onUpdateTodo, onDeleteTodo, onTranscribeTest, canRecord }) {
   const tm = typeMeta(meeting.type)
 
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -458,9 +458,10 @@ function MeetingCard({ meeting, members, canEdit, expanded, onToggle, onSave, on
           </div>
 
           {/* Resumen automático — aparte de las notas manuales de abajo */}
-          {canEdit && (
+          {canEdit && (canRecord || meeting.aiSummary) && (
             <MeetingAutoSummaryTest
               meetingId={meeting.id}
+              canRecord={canRecord}
               savedTranscript={meeting.aiTranscript}
               savedSummary={meeting.aiSummary}
               onTranscribe={onTranscribeTest}
@@ -568,6 +569,9 @@ export default function ProjectMeetings({ projectId, canEdit, deepLinkMeetingId 
   const [openId, setOpenId]           = useState(null)
   const [creating, setCreating]       = useState(false)
   const [query, setQuery]             = useState('')
+  // ¿Hay saldo para transcribir? Mientras no se sabe (null) el botón "Grabar" no se
+  // muestra: mejor que aparezca un instante tarde a que aparezca y después falle.
+  const [canRecord, setCanRecord]     = useState(false)
 
   const hasMore = meetings.length < total
 
@@ -603,6 +607,15 @@ export default function ProjectMeetings({ projectId, canEdit, deepLinkMeetingId 
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
+
+  useEffect(() => {
+    if (!canEdit) return
+    let alive = true
+    api.get(`/projects/${projectId}/meetings/transcription-status`)
+      .then(r => { if (alive) setCanRecord(!!r.data.available) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [projectId, canEdit])
 
   async function handleLoadMore() {
     setLoadingMore(true)
@@ -727,9 +740,17 @@ export default function ProjectMeetings({ projectId, canEdit, deepLinkMeetingId 
   async function handleTranscribeTest(meetingId, blob, filename) {
     const formData = new FormData()
     formData.append('audio', blob, filename)
-    const { data } = await api.post(`/projects/${projectId}/meetings/${meetingId}/transcribe-test`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    let data
+    try {
+      ({ data } = await api.post(`/projects/${projectId}/meetings/${meetingId}/transcribe-test`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }))
+    } catch (e) {
+      // Se quedó sin saldo entre que se abrió la pantalla y se subió el audio: el
+      // botón desaparece para las próximas (el componente ofrece bajar este audio).
+      if (e.response?.data?.code === 'TRANSCRIPTION_UNAVAILABLE') setCanRecord(false)
+      throw e
+    }
     if (data.summary) {
       setMeetings(prev => prev.map(m => m.id === meetingId ? { ...m, aiTranscript: data.transcript, aiSummary: data.summary } : m))
     }
@@ -814,6 +835,7 @@ export default function ProjectMeetings({ projectId, canEdit, deepLinkMeetingId 
               onUpdateTodo={handleUpdateTodo}
               onDeleteTodo={handleDeleteTodo}
               onTranscribeTest={handleTranscribeTest}
+              canRecord={canRecord}
             />
           ))}
         </div>

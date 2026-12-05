@@ -116,6 +116,7 @@ router.delete('/:id/client-portal/contacts/:cid',   clientPortal.deleteContact)
 
 // Reuniones del proyecto (formato L10 sin puntaje; con cronómetro y to-dos al dashboard)
 router.get('/:id/meetings',                                 meetings.listMeetings)
+router.get('/:id/meetings/transcription-status',            meetings.getTranscriptionAvailability)
 router.post('/:id/meetings',                                meetings.createMeeting)
 router.patch('/:id/meetings/:mid',                          meetings.updateMeeting)
 router.delete('/:id/meetings/:mid',                         meetings.deleteMeeting)

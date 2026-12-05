@@ -4,6 +4,7 @@ const { isAdmin, canWrite } = require('../lib/projectAccess')
 const { closeMeeting, ensureWorkDay, createDashboardTaskForTodo, startMeetingParticipants } = require('../lib/projectMeetingLifecycle')
 const { openai } = require('../lib/openai')
 const { toFile } = require('openai')
+const { getTranscriptionStatus, markUnavailableFrom } = require('../services/transcription.service')
 const { createMessage } = require('../lib/claude')
 const { parseAIJson } = require('../utils/parseAIJson')
 
@@ -468,6 +469,15 @@ async function deleteTodo(req, res, next) {
 // no perderse al recargar — separado a propósito de las notas manuales (`notes`).
 const WHISPER_MAX_BYTES = 24 * 1024 * 1024 // tope real de la API de Whisper: 25 MB
 
+// GET — ¿se puede transcribir ahora? El frontend lo usa para mostrar u ocultar el
+// botón "Grabar" (ver services/transcription.service.js). No depende del proyecto:
+// el estado es de la cuenta de OpenAI de la plataforma.
+async function getTranscriptionAvailability(req, res, next) {
+  try {
+    res.json(await getTranscriptionStatus())
+  } catch (err) { next(err) }
+}
+
 async function transcribeMeetingTest(req, res, next) {
   try {
     const workspaceId = req.workspace.id
@@ -482,11 +492,21 @@ async function transcribeMeetingTest(req, res, next) {
     if (req.file.size > WHISPER_MAX_BYTES) return res.status(413).json({ error: 'El audio es demasiado largo/pesado para transcribir de una sola vez (tope de Whisper: 25 MB). Probá grabar menos tiempo.' })
     if (!openai) return res.status(503).json({ error: 'Transcripción no configurada (falta OPENAI_API_KEY)' })
 
-    const transcription = await openai.audio.transcriptions.create({
-      file:  await toFile(req.file.buffer, req.file.originalname || 'audio.webm'),
-      model: 'whisper-1',
-      language: 'es',
-    })
+    let transcription
+    try {
+      transcription = await openai.audio.transcriptions.create({
+        file:  await toFile(req.file.buffer, req.file.originalname || 'audio.webm'),
+        model: 'whisper-1',
+        language: 'es',
+      })
+    } catch (err) {
+      // Sin saldo o key inválida: queda marcado (el botón se oculta en la próxima
+      // carga) y se responde algo legible en vez del 429 crudo de OpenAI.
+      if (markUnavailableFrom(err)) {
+        return res.status(503).json({ error: 'La transcripción no está disponible ahora (el servicio se quedó sin crédito). Descargá el audio para no perderlo.', code: 'TRANSCRIPTION_UNAVAILABLE' })
+      }
+      throw err
+    }
     const transcript = (transcription.text || '').trim()
     if (!transcript) return res.json({ transcript: '', summary: null })
 
@@ -538,5 +558,5 @@ module.exports = {
   listMeetings, createMeeting, updateMeeting, deleteMeeting, startMeeting, finishMeeting,
   addParticipant, removeParticipant,
   createTodo, updateTodo, deleteTodo,
-  transcribeMeetingTest,
+  transcribeMeetingTest, getTranscriptionAvailability,
 }
