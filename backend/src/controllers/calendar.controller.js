@@ -410,7 +410,10 @@ async function createEvent(req, res, next) {
 
     await notifyInvitees(event, inviteeIds, organizerId)
     const fresh = await loadEvent(event.id, workspaceId)
-    emitTo(`workspace:${workspaceId}`, 'calendar:event:created', { event: formatEvent(fresh) })
+    // Todos los eventos de Calendario viajan solo con el id: van a todo el workspace
+    // y un evento de un proyecto privado no lo ve cualquiera. El cliente recarga por
+    // HTTP, que ya filtra (ver docs/claude/chat.md, "Qué viaja por el socket").
+    emitTo(`workspace:${workspaceId}`, 'calendar:event:created', { id: fresh.id })
     // Best-effort: si el organizador tiene Google Calendar conectado, crea el
     // evento espejo (no bloquea la respuesta ni falla la creación si Google falla).
     setImmediate(() => googleCalendarSync.pushEvent(event.id).catch(() => {}))
@@ -568,7 +571,7 @@ async function updateEvent(req, res, next) {
     }
 
     const fresh = await loadEvent(existing.id, workspaceId)
-    emitTo(`workspace:${workspaceId}`, 'calendar:event:updated', { event: formatEvent(fresh) })
+    emitTo(`workspace:${workspaceId}`, 'calendar:event:updated', { id: fresh.id })
     setImmediate(() => googleCalendarSync.updateEvent(existing.id).catch(() => {}))
     res.json(formatEvent(fresh))
   } catch (err) { next(err) }
@@ -700,8 +703,7 @@ async function updateEventSeries(req, res, next, existing) {
         if (organizerParticipant) await syncTaskFields(organizerParticipant, current, { tz: req.workspace.timezone })
       }
 
-      const fresh = await loadEvent(occId, workspaceId)
-      emitTo(`workspace:${workspaceId}`, 'calendar:event:updated', { event: formatEvent(fresh) })
+      emitTo(`workspace:${workspaceId}`, 'calendar:event:updated', { id: occId })
     }
     // UN solo cambio en el evento recurrente de Google (no uno por ocurrencia, que
     // le mandaba a cada invitado un mail por fecha).
@@ -855,7 +857,7 @@ async function respondEvent(req, res, next) {
     await notifyOne(existing, existing.organizerId, userId, `${verb} tu invitación a "${existing.title}"`)
 
     const fresh = await loadEvent(existing.id, workspaceId)
-    emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { event: formatEvent(fresh) })
+    emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { id: fresh.id })
     res.json(formatEvent(fresh))
   } catch (err) { next(err) }
 }
@@ -896,7 +898,7 @@ async function respondEventAcceptSeries(req, res, next, existing) {
       const freshOcc = await loadEvent(occId, workspaceId)
       const freshP = freshOcc.participants.find(pp => pp.userId === userId)
       await createTaskForParticipant(freshOcc, freshP, { tz })
-      emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { event: formatEvent(freshOcc) })
+      emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { id: freshOcc.id })
     }
 
     await notifyOne(existing, existing.organizerId, userId, `aceptó tu invitación a "${existing.title}" (y todas las siguientes de la serie)`)
@@ -938,8 +940,7 @@ async function respondEventDeclineSeries(req, res, next, existing) {
       if (!p) continue
       await prisma.calendarEventParticipant.update({ where: { id: p.id }, data: { status: 'declined', respondedAt: new Date() } })
       await removeTaskIfPending(p)
-      const freshOcc = await loadEvent(occId, workspaceId)
-      emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { event: formatEvent(freshOcc) })
+      emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { id: occId })
     }
 
     await notifyOne(existing, existing.organizerId, userId, `rechazó tu invitación a "${existing.title}" (y las siguientes de la serie)`)
@@ -986,7 +987,7 @@ async function startMeetingCore(existing, { requesterId, workspaceId, tz }) {
   await prisma.calendarEvent.update({ where: { id: existing.id }, data: { realMeetingId: meeting.id } })
 
   const freshEvent = await loadEvent(existing.id, workspaceId)
-  emitTo(`workspace:${workspaceId}`, 'calendar:event:updated', { event: formatEvent(freshEvent) })
+  emitTo(`workspace:${workspaceId}`, 'calendar:event:updated', { id: freshEvent.id })
   return { meeting, freshEvent }
 }
 

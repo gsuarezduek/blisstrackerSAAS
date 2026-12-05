@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma')
 const { emitTo } = require('../lib/socket')
 const { nextOccurrenceOnOrAfter, addDaysYMD, buildRecurrenceParams } = require('./recurrence.service')
-const { EVENT_INCLUDE, formatEvent, notifyInvitees, filterActiveMembers } = require('../lib/calendarEvents')
+const { EVENT_INCLUDE, notifyInvitees, filterActiveMembers } = require('../lib/calendarEvents')
 const { createTaskForParticipant } = require('../lib/calendarEventTasks')
 const googleCalendarSync = require('./googleCalendarSync.service')
 
@@ -82,7 +82,7 @@ async function materializeOccurrence(rec, date, tz) {
 
   const pendingInviteeIds = inviteeIds.filter(id => !autoAccept.has(id))
   await notifyInvitees(event, pendingInviteeIds, rec.organizerId)
-  emitTo(`workspace:${rec.workspaceId}`, 'calendar:event:created', { event: formatEvent(event) })
+  emitTo(`workspace:${rec.workspaceId}`, 'calendar:event:created', { id: event.id })
   // Nunca como evento suelto: la primera ocurrencia crea el evento RECURRENTE en
   // Google (una invitación) y las demás solo se vinculan a su instancia — ver
   // googleCalendarSync.service.js. Empujarlas sueltas mandaba un mail por fecha.
