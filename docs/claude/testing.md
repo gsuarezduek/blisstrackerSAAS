@@ -83,6 +83,7 @@ backend/
       announcements.controller.test.js
       backlog.test.js
       projectLinks.test.js
+      projectTeam.test.js                 # PUT /projects/:id/team: un miembro del equipo suma personas y agentes (aviso a quien entra, nunca a uno mismo), no miembro → 403, admin sigue pudiendo, agente ajeno/revocado y persona inactiva se descartan, proyecto privado de afuera → 403, un miembro no saca a otra persona (403) pero sí sale él y saca agentes
       projectModules.test.js              # Marketing/Contenido por proyecto: el gate de las dos secciones (404, no 403, ni para un admin), que el gate de privacidad corre primero, el endpoint que los prende/apaga (una clave ausente no pisa la otra) y las piezas que dejan de aparecer en el buscador global
       projectTasksShape.test.js           # la pestaña Tareas del proyecto re-mapea la fila con un `shape()`: fija que lleve `userId`/`createdById` (el detalle los usa para mostrar Completar y editar) y el `_count.files` filtrado del badge 📎
       projectAccess.test.js               # accesos del proyecto: editar sin revelar el secreto (clave ausente = sin cambios), no inventar cambios al reescribir el mismo valor, y el historial (alta/edición/baja/reveal) sin valores
@@ -140,6 +141,7 @@ frontend/
       finanzasInvestment.test.jsx       # cuenta sin saldo inicial; el tipo "Cuenta de inversión" sugiere Inversión + fondos; cualquier cuenta pasa a Inversión; Saldos muestra "Inversión en USD" aparte y las cuentas en dos bloques
       finanzasCharts.test.jsx           # gráficos de Finanzas: `niceScale`/`fmtCompactMoney`, tooltip y tabla de facturado vs. cobrado, tramos de antigüedad que filtran Clientes, evolución del disponible plegada que se pide al abrir, selector de entidad de Resumen (`none`)
       taskCommentsModalComplete.test.jsx # "Completar" en el detalle de la tarea: la pendiente pide duración opcional, en curso/pausada en un click, no aparece en ajenas/bloqueadas/completadas
+      projectTeamModal.test.jsx         # TeamModal del proyecto: un no admin no ve la X de otra persona pero sí puede salir él y sacar agentes, un admin ve todas, y el error del backend se muestra
       projectAccesos.test.jsx           # la fila de un acceso: quién lo cargó y quién lo editó, y que un acceso viejo sin autor no se lo invente
       monthlyTrendChart.test.jsx        # gráfico de 12 meses de Web → Analytics: un mes sin dato es "s/d" y no una barra en cero, el tooltip con visitas/eventos/variación, el aviso del mes en curso, y el espejo del catálogo GA4 (formato de tasa/duración y valores crudos como "202611")
       laterTabs.test.jsx                # punto de alerta de las pestañas del Dashboard: rojo (true), naranja ('orange') con su texto accesible, y sin punto

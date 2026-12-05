@@ -123,7 +123,8 @@ GET    /api/mcp-tokens/wake-config       # { configured, model, defaultModel, ap
 PUT    /api/mcp-tokens/wake-config       # admin/owner. body { apiKey?, model?, apiUrl? } — apiKey '' borra la guardada (se guarda cifrada); apiUrl '' vuelve al default (xAI) y se valida con assertPublicUrl (sale del servidor con la API key en el header)
 
 GET    /api/projects                     # todos los proyectos activos del workspace (incluye starred del usuario)
-PUT    /api/projects/:id                 # admin: editar nombre, websiteUrl, connections, serviceIds, memberIds, agentIds (agentes de IA del equipo; reemplazo completo, como memberIds)
+PUT    /api/projects/:id                 # admin: editar nombre, websiteUrl, connections, serviceIds, memberIds, agentIds (lista completa del equipo, aplicada como diff vía projectTeam.service.js)
+PUT    /api/projects/:id/team            # { memberIds?, agentIds? } — admin/owner o miembro del equipo; un miembro no saca a otras personas (403 TEAM_REMOVE_FORBIDDEN)
 PATCH  /api/projects/:id/star            # toggle destacado del proyecto para el usuario actual (preferencia personal)
 GET    /api/projects/:id/members
 GET    /api/projects/:id/tasks           # { project, byUser, byAgent, activeCount, activeLimit } — las tareas de agente van en byAgent, NO dentro de byUser

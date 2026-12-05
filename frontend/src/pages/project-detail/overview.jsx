@@ -280,6 +280,8 @@ export default function OverviewTab({ data, encodedId, authUser, onOpenComments,
   // Agentes del proyecto (ProjectAgent). Van en la misma tarjeta que las personas pero
   // en su propio bloque: son parte del equipo, no son personas.
   const agents  = (project.agents ?? []).map(pa => pa.agent)
+  // El equipo lo edita un admin o cualquiera que ya sea del equipo (PUT /:id/team).
+  const canEditTeam = authUser?.isAdmin || members.some(u => u.id === authUser?.id)
   const links = project.linksEnabled !== false ? (project.links ?? []) : []
   const services = (project.services ?? []).map(ps => ps.service)
   // Tiempo que todavía no se registró (se registra al completar), partido en las dos
@@ -364,7 +366,7 @@ export default function OverviewTab({ data, encodedId, authUser, onOpenComments,
           <CardHeader
             title="Equipo"
             count={(members.length + agents.length) || null}
-            action={authUser?.isAdmin ? <TextButton onClick={onOpenTeamEdit}>Editar</TextButton> : null}
+            action={canEditTeam ? <TextButton onClick={onOpenTeamEdit}>Editar</TextButton> : null}
           />
           {members.length === 0 && agents.length === 0 ? (
             <EmptyNote>Sin equipo asignado. Cualquiera del workspace puede igual sumar tareas acá.</EmptyNote>

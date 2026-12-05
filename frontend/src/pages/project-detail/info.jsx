@@ -118,7 +118,7 @@ export default function InfoTab({
           <p className="text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wide">
             Equipo{(data.project.members?.length ?? 0) > 0 ? ` · ${data.project.members.length} persona${data.project.members.length !== 1 ? 's' : ''}` : ''}
           </p>
-          {authUser?.isAdmin && (
+          {canEditProject && (
             <button
               onClick={onOpenTeamEdit}
               className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium"
@@ -176,9 +176,18 @@ export default function InfoTab({
 }
 
 export function TeamModal({
-  data, allUsers, allAgents, teamQuery, setTeamQuery, syncTeam, syncAgents, teamSaving, onClose,
+  data, allUsers, allAgents, teamQuery, setTeamQuery, syncTeam, syncAgents, teamSaving, teamError, authUser, onClose,
 }) {
   const projectAgents = data.project.agents ?? []
+  // Un admin saca a cualquiera; alguien del equipo puede sacar agentes y salir él, pero
+  // no sacar a otra persona (el backend lo rechaza igual con TEAM_REMOVE_FORBIDDEN).
+  const canRemovePerson = userId => authUser?.isAdmin || userId === authUser?.id
+  function removePerson(userId) {
+    // Salir de un proyecto privado deja sin acceso a la ficha: se confirma.
+    if (userId === authUser?.id && !authUser?.isAdmin && data.project.isPrivate
+      && !window.confirm('Es un proyecto privado: si salís del equipo dejás de verlo. ¿Salir igual?')) return
+    syncTeam(data.project.members.filter(m => m.user.id !== userId).map(m => m.user))
+  }
   const agentIds = projectAgents.map(pa => pa.agent.id)
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
@@ -198,6 +207,12 @@ export function TeamModal({
         </div>
 
         <div className="flex flex-col gap-4 p-5 overflow-y-auto">
+
+          {teamError && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-xl px-3 py-2">
+              {teamError}
+            </p>
+          )}
 
           {/* Buscador */}
           <div className="relative">
@@ -268,16 +283,16 @@ export function TeamModal({
                       <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{pm.user.name}</p>
                       <RoleBadge role={pm.user.teamRole || pm.user.role} userId={pm.user.id} className="inline-block mt-0.5" />
                     </div>
-                    <button
-                      onClick={() => syncTeam(data.project.members.filter(m => m.user.id !== pm.user.id).map(m => m.user))}
+                    {canRemovePerson(pm.user.id) && <button
+                      onClick={() => removePerson(pm.user.id)}
                       disabled={teamSaving}
-                      title="Quitar del proyecto"
+                      title={pm.user.id === authUser?.id ? 'Salir del proyecto' : 'Quitar del proyecto'}
                       className="text-gray-300 dark:text-gray-600 hover:text-red-500 transition-colors disabled:opacity-50 ml-3 flex-shrink-0"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
                         <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
                       </svg>
-                    </button>
+                    </button>}
                   </div>
                 ))}
               </div>

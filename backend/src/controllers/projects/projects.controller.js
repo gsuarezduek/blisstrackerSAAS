@@ -2,6 +2,7 @@ const prisma = require('../../lib/prisma')
 const { DEFAULT_TZ } = require('../../utils/dates')
 const { monthStringInTz } = require('../../lib/timeMetrics')
 const { createProject } = require('../../services/projects.service')
+const { planTeamChange, teamWrites, notifyAddedMembers } = require('../../services/projectTeam.service')
 const { isAdmin, canWrite } = require('../../lib/projectAccess')
 const { resolveProjectId, includeDetails } = require('./_shared')
 const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
@@ -255,65 +256,83 @@ async function update(req, res, next) {
       await prisma.projectService.deleteMany({ where: { projectId } })
       data.services = { create: serviceIds.map(serviceId => ({ serviceId: Number(serviceId) })) }
     }
-    let newMemberIds = []
-    if (memberIds !== undefined) {
-      const existing = await prisma.projectMember.findMany({
-        where: { projectId },
-        select: { userId: true },
-      })
-      const existingIds = new Set(existing.map(m => m.userId))
-      newMemberIds = memberIds.map(Number).filter(uid => !existingIds.has(uid))
+    // Equipo (personas y agentes): mismo criterio que PUT /:id/team, en
+    // services/projectTeam.service.js. Acá quien llama siempre es admin/owner.
+    const teamPlan = (memberIds !== undefined || agentIds !== undefined)
+      ? await planTeamChange({
+          projectId, workspaceId, actorId: req.user.userId, actorIsAdmin: true, memberIds, agentIds,
+        })
+      : null
+    const teamOps = teamPlan ? teamWrites(projectId, teamPlan) : []
 
-      await prisma.projectMember.deleteMany({ where: { projectId } })
-      data.members = { create: memberIds.map(userId => ({ userId: Number(userId) })) }
-    }
-
-    // Agentes del equipo: mismo patrón de reemplazo completo que `memberIds` (la lista
-    // que llega ES el equipo, no un delta). Sin notificación de "te agregaron al
-    // proyecto": un agente no tiene campana — se entera por whoami, que le dice cuáles
-    // son sus proyectos la próxima vez que se conecte.
-    if (agentIds !== undefined) {
-      // Se valida que cada agente sea de ESTE workspace y no esté revocado: el id viene
-      // del body y un id de otro workspace crearía una fila que después aparece en el
-      // equipo del proyecto.
-      // Entero POSITIVO, no solo entero: Number(null) es 0 y se colaba como id.
-      const ids = [...new Set((agentIds ?? []).map(Number).filter(n => Number.isInteger(n) && n > 0))]
-      const valid = ids.length
-        ? await prisma.mcpToken.findMany({
-            where: { id: { in: ids }, workspaceId, revokedAt: null },
-            select: { id: true },
-          })
-        : []
-      await prisma.projectAgent.deleteMany({ where: { projectId } })
-      data.agents = { create: valid.map(a => ({ agentId: a.id })) }
-    }
-
+    // Las escrituras del equipo van ANTES del update para que el include del proyecto
+    // devuelto ya las refleje.
     const projectUpdate = prisma.project.update({
       where: { id: projectId },
       data,
       include: includeDetails,
     })
     const extraWrites = [monthlyHoursLogWrite, chatChannelWrite].filter(Boolean)
-    const project = extraWrites.length > 0
-      ? (await prisma.$transaction([projectUpdate, ...extraWrites]))[0]
+    const project = (teamOps.length + extraWrites.length) > 0
+      ? (await prisma.$transaction([...teamOps, projectUpdate, ...extraWrites]))[teamOps.length]
       : await projectUpdate
 
-    if (newMemberIds.length > 0) {
-      await prisma.notification.createMany({
-        data: newMemberIds.map(uid => ({
-          userId:      uid,
-          actorId:     req.user.userId,
-          workspaceId,
-          projectId,
-          type:        'ADDED_TO_PROJECT',
-          message:     `te agregó al proyecto "${project.name}"`,
-        })),
-      })
+    if (teamPlan) {
+      await notifyAddedMembers({ plan: teamPlan, actorId: req.user.userId, workspaceId, projectId, projectName: project.name })
     }
 
     res.json(project)
   } catch (err) {
     if (err.code === 'P2025') return res.status(404).json({ error: 'Proyecto no encontrado' })
+    next(err)
+  }
+}
+
+/**
+ * PUT /api/projects/:id/team — body { memberIds?, agentIds? }, cada uno la lista
+ * completa (la que llega ES el equipo). A diferencia del PUT /:id, que es solo de
+ * admin, esto lo puede hacer también cualquiera que ya sea del equipo del proyecto:
+ * sumar personas y agentes, sacar agentes y salir uno mismo. Sacar a otra persona
+ * sigue siendo de admin/owner (403 TEAM_REMOVE_FORBIDDEN, ver projectTeam.service.js).
+ *
+ * En un proyecto privado, alguien de afuera ya recibe 403 en el router.param de
+ * projects.routes.js; el chequeo de acá cubre a los proyectos no privados, donde
+ * cualquiera del workspace pasa ese gate.
+ */
+async function updateTeam(req, res, next) {
+  try {
+    const workspaceId = req.workspace.id
+    const projectId = req.project?.id ?? await resolveProjectId(req.params.id, workspaceId)
+    if (!projectId) return res.status(404).json({ error: 'Proyecto no encontrado' })
+    if (!(await canWrite(req, projectId))) {
+      return res.status(403).json({
+        error: 'Solo quienes ya son del equipo del proyecto (o un admin) pueden sumar personas o agentes.',
+        code:  'TEAM_EDIT_FORBIDDEN',
+      })
+    }
+
+    const { memberIds, agentIds } = req.body ?? {}
+    if (memberIds === undefined && agentIds === undefined) {
+      return res.status(400).json({ error: 'Mandá memberIds y/o agentIds' })
+    }
+    if ((memberIds !== undefined && !Array.isArray(memberIds)) || (agentIds !== undefined && !Array.isArray(agentIds))) {
+      return res.status(400).json({ error: 'memberIds y agentIds tienen que ser listas de ids' })
+    }
+
+    const actorId = req.user.userId
+    const plan = await planTeamChange({
+      projectId, workspaceId, actorId, actorIsAdmin: isAdmin(req), memberIds, agentIds,
+    })
+    const ops = teamWrites(projectId, plan)
+    if (ops.length) await prisma.$transaction(ops)
+
+    const project = await prisma.project.findUnique({ where: { id: projectId }, include: includeDetails })
+    if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })
+
+    await notifyAddedMembers({ plan, actorId, workspaceId, projectId, projectName: project.name })
+    res.json(project)
+  } catch (err) {
+    if (err.status === 403) return res.status(403).json({ error: err.message, code: err.code })
     next(err)
   }
 }
@@ -434,4 +453,4 @@ async function setPrivacy(req, res, next) {
   }
 }
 
-module.exports = { list, listAll, create, update, remove, getMembers, toggleStar, setPrivacy }
+module.exports = { list, listAll, create, update, updateTeam, remove, getMembers, toggleStar, setPrivacy }

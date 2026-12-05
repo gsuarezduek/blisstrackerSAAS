@@ -1,20 +1,21 @@
 /**
- * Agentes IA en el equipo de un proyecto (ProjectAgent).
+ * Agentes IA en el equipo de un proyecto (ProjectAgent), por el PUT /:id de admin.
  *
- * ProjectAgent espeja ProjectMember: la lista que llega en el body ES el equipo, no un
- * delta, y se reemplaza entera. Lo que no espeja es la validación — los ids vienen del
- * body, así que un agente de otro workspace o ya revocado tiene que quedar afuera: una
- * fila así después aparece en el equipo del proyecto como si nada.
+ * La lista que llega en el body ES el equipo, pero se aplica como diff (ver
+ * services/projectTeam.service.js): se borra solo lo que salió y se crea solo lo que
+ * entró. Y se valida lo que entra: los ids vienen del body, así que un agente de otro
+ * workspace o ya revocado tiene que quedar afuera.
  */
 jest.mock('../../src/lib/prisma', () => ({
   project:       { findFirst: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
   task:          { findMany: jest.fn(), count: jest.fn() },
-  projectMember: { findMany: jest.fn(), deleteMany: jest.fn() },
-  projectAgent:  { deleteMany: jest.fn() },
+  projectMember: { findMany: jest.fn(), deleteMany: jest.fn(), createMany: jest.fn() },
+  projectAgent:  { findMany: jest.fn(), deleteMany: jest.fn(), createMany: jest.fn() },
   projectService:{ deleteMany: jest.fn() },
+  workspaceMember: { findMany: jest.fn() },
   mcpToken:      { findMany: jest.fn() },
   notification:  { createMany: jest.fn() },
-  $transaction:  jest.fn(),
+  $transaction:  jest.fn(ops => Promise.all(ops)),
 }))
 
 const prisma = require('../../src/lib/prisma')
@@ -39,24 +40,36 @@ beforeEach(() => {
   jest.clearAllMocks()
   prisma.project.findFirst.mockResolvedValue({ id: 3 })
   prisma.project.update.mockResolvedValue({ id: 3, name: 'Bliss', agents: [] })
+  prisma.projectAgent.findMany.mockResolvedValue([])
+  prisma.projectMember.findMany.mockResolvedValue([])
 })
 
-// `data.agents` tal como se lo pasa a prisma.project.update
-const agentsWrite = () => prisma.project.update.mock.calls[0][0].data.agents
-
-it('reemplaza la lista completa de agentes, no la suma', async () => {
-  prisma.mcpToken.findMany.mockResolvedValue([{ id: 2 }, { id: 5 }])
+it('aplica la lista como diff: borra lo que salió y crea solo lo nuevo', async () => {
+  prisma.projectAgent.findMany.mockResolvedValue([{ agentId: 2 }, { agentId: 8 }])
+  prisma.mcpToken.findMany.mockResolvedValue([{ id: 5 }])
   await update(mkReq({ agentIds: [2, 5] }), mkRes(), next)
 
-  expect(prisma.projectAgent.deleteMany).toHaveBeenCalledWith({ where: { projectId: 3 } })
-  expect(agentsWrite()).toEqual({ create: [{ agentId: 2 }, { agentId: 5 }] })
+  expect(prisma.projectAgent.deleteMany).toHaveBeenCalledWith({ where: { projectId: 3, agentId: { in: [8] } } })
+  expect(prisma.projectAgent.createMany).toHaveBeenCalledWith({
+    data: [{ projectId: 3, agentId: 5 }], skipDuplicates: true,
+  })
+  // El 2 ya estaba: ni se valida de nuevo ni se recrea.
+  expect(prisma.mcpToken.findMany.mock.calls[0][0].where.id).toEqual({ in: [5] })
+  // Las escrituras del equipo van antes del update, en la misma transacción.
+  expect(prisma.$transaction).toHaveBeenCalled()
 })
 
-it('un array vacío deja al proyecto sin agentes', async () => {
+it('el "equipo actual" que se compara son los agentes vivos: los revocados no se borran', async () => {
   await update(mkReq({ agentIds: [] }), mkRes(), next)
-  expect(prisma.projectAgent.deleteMany).toHaveBeenCalledWith({ where: { projectId: 3 } })
-  expect(agentsWrite()).toEqual({ create: [] })
-  // Sin ids no hace falta ir a buscar nada a la base.
+  expect(prisma.projectAgent.findMany.mock.calls[0][0].where).toEqual({ projectId: 3, agent: { revokedAt: null } })
+})
+
+it('un array vacío saca a todos los agentes vivos', async () => {
+  prisma.projectAgent.findMany.mockResolvedValue([{ agentId: 2 }])
+  await update(mkReq({ agentIds: [] }), mkRes(), next)
+  expect(prisma.projectAgent.deleteMany).toHaveBeenCalledWith({ where: { projectId: 3, agentId: { in: [2] } } })
+  expect(prisma.projectAgent.createMany).not.toHaveBeenCalled()
+  // Sin ids nuevos no hace falta ir a buscar nada a la base.
   expect(prisma.mcpToken.findMany).not.toHaveBeenCalled()
 })
 
@@ -68,7 +81,9 @@ it('descarta los ids que no son agentes vivos de ESTE workspace', async () => {
   expect(prisma.mcpToken.findMany.mock.calls[0][0].where).toEqual({
     id: { in: [2, 4, 9999] }, workspaceId: 1, revokedAt: null,
   })
-  expect(agentsWrite()).toEqual({ create: [{ agentId: 2 }] })
+  expect(prisma.projectAgent.createMany).toHaveBeenCalledWith({
+    data: [{ projectId: 3, agentId: 2 }], skipDuplicates: true,
+  })
 })
 
 it('deduplica y descarta basura del body', async () => {
@@ -80,8 +95,9 @@ it('deduplica y descarta basura del body', async () => {
 it('sin agentIds en el body no toca los agentes del proyecto', async () => {
   // Una clave ausente significa "no la toques", igual que el resto del endpoint.
   await update(mkReq({ name: 'Otro nombre' }), mkRes(), next)
+  expect(prisma.projectAgent.findMany).not.toHaveBeenCalled()
   expect(prisma.projectAgent.deleteMany).not.toHaveBeenCalled()
-  expect(prisma.project.update.mock.calls[0][0].data.agents).toBeUndefined()
+  expect(prisma.projectAgent.createMany).not.toHaveBeenCalled()
 })
 
 it('no notifica a nadie por sumar un agente', async () => {

@@ -67,6 +67,7 @@ export default function ProjectDetail() {
   const [allAgents,      setAllAgents]      = useState(null)
   const [teamQuery,      setTeamQuery]      = useState('')
   const [teamSaving,     setTeamSaving]     = useState(false)
+  const [teamError,      setTeamError]      = useState('')
 
   // Admin: edición de servicios
   const [editingServices, setEditingServices] = useState(false)
@@ -237,8 +238,10 @@ export default function ProjectDetail() {
   }
 
   async function openTeamEdit() {
+    // El listado de miembros del workspace, no `/users`: ese está gateado por RRHH
+    // (trae datos personales) y el editor del equipo ya no es solo de admin.
     if (!allUsers) {
-      const { data: users } = await api.get('/users')
+      const { data: users } = await api.get('/workspaces/current/members')
       setAllUsers(users.filter(u => u.active))
     }
     // Los agentes del workspace entero (no solo los míos): el equipo de un proyecto
@@ -248,32 +251,33 @@ export default function ProjectDetail() {
       setAllAgents(agents)
     }
     setTeamQuery('')
+    setTeamError('')
     setShowTeamModal(true)
   }
 
-  // Personas y agentes se guardan por separado para no pisarse: el PUT reemplaza la
+  // Personas y agentes se guardan por separado para no pisarse: el endpoint toma la
   // lista COMPLETA de la clave que recibe, así que mandar las dos juntas obligaría a
-  // recalcular ambas en cada click.
-  async function syncTeam(nextUsers) {
+  // recalcular ambas en cada click. Va por PUT /:id/team y no por el PUT /:id porque
+  // el equipo lo edita también cualquiera que ya sea del equipo, no solo un admin.
+  async function saveTeam(body, pick) {
     setTeamSaving(true)
+    setTeamError('')
     try {
-      const { data: updated } = await api.put(`/projects/${data.project.id}`, {
-        memberIds: nextUsers.map(u => u.id),
-      })
-      setData(prev => ({ ...prev, project: { ...prev.project, members: updated.members } }))
+      const { data: updated } = await api.put(`/projects/${data.project.id}/team`, body)
+      setData(prev => ({ ...prev, project: { ...prev.project, ...pick(updated) } }))
+    } catch (err) {
+      setTeamError(err.response?.data?.error || 'No se pudo guardar el equipo')
     } finally {
       setTeamSaving(false)
     }
   }
 
-  async function syncAgents(nextAgentIds) {
-    setTeamSaving(true)
-    try {
-      const { data: updated } = await api.put(`/projects/${data.project.id}`, { agentIds: nextAgentIds })
-      setData(prev => ({ ...prev, project: { ...prev.project, agents: updated.agents } }))
-    } finally {
-      setTeamSaving(false)
-    }
+  function syncTeam(nextUsers) {
+    return saveTeam({ memberIds: nextUsers.map(u => u.id) }, u => ({ members: u.members }))
+  }
+
+  function syncAgents(nextAgentIds) {
+    return saveTeam({ agentIds: nextAgentIds }, u => ({ agents: u.agents }))
   }
 
   async function openServicesEdit() {
@@ -622,6 +626,8 @@ export default function ProjectDetail() {
           syncTeam={syncTeam}
           syncAgents={syncAgents}
           teamSaving={teamSaving}
+          teamError={teamError}
+          authUser={authUser}
           onClose={() => setShowTeamModal(false)}
         />
       )}

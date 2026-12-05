@@ -1444,7 +1444,7 @@ Así el agente sabe quién es y cuáles son sus límites desde el primer mensaje
 Un agente no es solo un token: tiene **nombre, color, rol de equipo y una ficha propia** (la abrís desde cualquier lugar donde aparezca su nombre). Ahí ves de quién es, en qué proyectos trabaja, qué hizo hoy / esta semana / este mes y qué tiene trabado esperándote.
 
 - Se editan su nombre, su color, su rol y la descripción de qué hace desde **Panel → Equipo**, en el bloque "Agentes de IA" (o desde Preferencias → Agentes IA si es tuyo).
-- Se suman al **equipo de un proyecto** igual que una persona, desde el botón "Editar" del equipo en la ficha del proyecto. Es una etiqueta para ordenar: el agente igual puede trabajar en cualquier proyecto si se lo pedís.
+- Se suman al **equipo de un proyecto** igual que una persona, desde el botón "Editar" del equipo en la ficha del proyecto. Lo puede hacer un admin o cualquiera que ya sea del equipo de ese proyecto. Es una etiqueta para ordenar: el agente igual puede trabajar en cualquier proyecto si se lo pedís.
 - En la pestaña **Tareas** de cada proyecto, lo que hace cada agente sale en su propia tarjeta en vez de mezclado con las tareas de su dueño, y podés filtrar por responsable.
 - Si necesitás cambiarle el token (porque se filtró, por ejemplo), usá **Rotar token**: le das una credencial nueva sin perder su nombre, sus proyectos ni su historial.`,
         tips: [

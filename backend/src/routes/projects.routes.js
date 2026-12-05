@@ -71,6 +71,9 @@ router.get('/:id/tasks',                   projectTasks.projectTasks)
 router.get('/:id/completed',               projectTasks.projectCompletedHistory)
 router.post('/',                           workspaceAdminOnly, projects.create)
 router.put('/:id',                         workspaceAdminOnly, projects.update)
+// Equipo del proyecto: admin/owner o cualquiera que ya sea del equipo (el gate está
+// en el controller). El resto de la ficha sigue siendo del PUT /:id, solo de admin.
+router.put('/:id/team',                    projects.updateTeam)
 router.delete('/:id',                      workspaceAdminOnly, projects.remove)
 router.patch('/:id/star',                  projects.toggleStar)
 router.patch('/:id/privacy',               projects.setPrivacy)
