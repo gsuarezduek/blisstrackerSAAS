@@ -151,6 +151,17 @@ const loginLimiter = rateLimit({
 // afuera 15 minutos. El tope por intento ya lo pone el desafío (5 por mfaToken,
 // lib/mfaChallenge.js); esto sólo corta el otro ángulo: muchos desafíos nuevos
 // desde una misma IP.
+// Registro de workspace (POST /api/workspaces): mismo tope que el login y con
+// instancia propia por la misma razón que mfaVerifyLimiter. Antes solo tenía el
+// global (1000 cada 15 min) y, cuando aceptaba la contraseña de una cuenta
+// existente, servía para probar contraseñas sin el límite del login.
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: { error: 'Demasiados intentos. Intentá de nuevo en 15 minutos.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+})
 const mfaVerifyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
@@ -225,6 +236,8 @@ const joinLimiter = rateLimit({
   legacyHeaders: false,
 })
 app.use('/api/workspaces/join', joinLimiter)
+// app.post y no app.use: app.use('/api/workspaces') limitaría todas las rutas del workspace.
+app.post('/api/workspaces', registerLimiter)
 app.use('/api/insights/refresh', aiLimiter)
 app.use('/api/marketing/geo/audit', aiLimiter)
 app.use('/api/landing/contact', contactLimiter)

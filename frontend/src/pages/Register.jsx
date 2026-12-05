@@ -165,7 +165,15 @@ export default function Register() {
       // (<slug>.localhost en local, <slug>.blisstracker.app en producción).
       window.location.assign(await handoffUrl(slug, data.token))
     } catch (err) {
-      setError(err.response?.data?.error || 'Error al crear el workspace')
+      // Email con cuenta (si el chequeo previo no llegó a avisar): mismo aviso de
+      // "iniciá sesión" que muestra el chequeo, en vez de un error suelto. El registro
+      // no acepta la contraseña de una cuenta existente (saltearía el 2FA del login).
+      if (err.response?.data?.code === 'ACCOUNT_EXISTS') {
+        setEmailExists(true)
+        setError('')
+      } else {
+        setError(err.response?.data?.error || 'Error al crear el workspace')
+      }
     } finally {
       setLoading(false)
     }

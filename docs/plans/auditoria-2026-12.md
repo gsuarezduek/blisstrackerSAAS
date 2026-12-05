@@ -98,11 +98,15 @@ Las fases 1 a 3 van primero y en ese orden. Desde la 4, se pueden reordenar seg�
 
 ### 1.3 Crear un workspace saltea el 2FA y el límite de intentos
 - **Evidencia:** `controllers/workspace/registration.controller.js:113-120` valida la contraseña de una cuenta existente con `bcrypt.compare`, y `247-259` emite un JWT de sesión de 12 h (con `isSuperAdmin`) sin pasar por el 2FA. Solo aplica el límite global (1000 cada 15 min), no el del login (15).
-- [ ] Si el email ya existe, no aceptar la contraseña en el registro: exigir una sesión válida (el usuario inicia sesión con el flujo normal, que ya pide 2FA) y crear el workspace para el usuario autenticado. Ajustar la pantalla de registro para que ofrezca "Iniciá sesión para crear otro workspace".
-- [ ] Aplicar al registro el mismo rate limiter que al login.
-- [ ] Revisar que el mensaje de error no sea más revelador que el del login.
-- [ ] Tests: con cuenta con TOTP, el registro sin sesión no devuelve token; un usuario autenticado sí puede crear su workspace; el límite corta a los 15 intentos.
-- [ ] Actualizar `docs/claude/auth.md` y `docs/claude/plataforma.md`.
+- [x] Si el email ya existe, no aceptar la contraseña en el registro: exigir una sesión válida (el usuario inicia sesión con el flujo normal, que ya pide 2FA) y crear el workspace para el usuario autenticado. Ajustar la pantalla de registro para que ofrezca "Iniciá sesión para crear otro workspace".
+  - *Hecho.* 409 `ACCOUNT_EXISTS` sin comparar la contraseña ni cargar el hash. La pantalla ya consultaba `/auth/check-email` y mandaba al login; ahora también reacciona al 409.
+- [x] Aplicar al registro el mismo rate limiter que al login.
+  - *Hecho* (`registerLimiter`, 15 cada 15 min, instancia propia, solo en `POST /api/workspaces`).
+- [x] Revisar que el mensaje de error no sea más revelador que el del login.
+  - *Hecho.* El 409 dice que el email existe, algo que el registro no puede evitar y que ya exponía `/auth/check-email`. Lo que se fue es la confirmación de la contraseña. Mismo cuerpo con cualquier contraseña (test).
+- [x] Tests: con cuenta con TOTP, el registro sin sesión no devuelve token; un usuario autenticado sí puede crear su workspace; el límite corta a los 15 intentos.
+  - *Hecho* (`tests/integration/workspaceRegistration.test.js`, `frontend/src/tests/pages/registerAccountExists.test.jsx`). El registro no tenía ningún test.
+- [x] Actualizar `docs/claude/auth.md` y `docs/claude/plataforma.md`.
 
 **Listo cuando:** los tres caminos tienen test que los cubre y está desplegado.
 

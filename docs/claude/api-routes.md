@@ -35,7 +35,7 @@ POST   /api/profile/mfa/disable           # { password, code } — pide los dos 
 POST   /api/profile/mfa/recovery-codes    # { password } → regenera los 10, invalida los anteriores
 
 # Workspace
-POST   /api/workspaces                    # crear workspace (registro público)
+POST   /api/workspaces                    # crear workspace: registro público SOLO de cuenta nueva (email existente → 409 ACCOUNT_EXISTS), o adicional con sesión; rate limit 15/15 min
 GET    /api/workspaces/info               # info pública (no auth, usa X-Workspace header)
 GET    /api/workspaces/mine              # workspaces del usuario autenticado
 GET    /api/workspaces/current

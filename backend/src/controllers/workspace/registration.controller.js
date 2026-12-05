@@ -1,7 +1,6 @@
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const prisma = require('../../lib/prisma')
-const { WITH_SECRETS, checkPassword } = require('../../lib/userSecrets')
 const stripe  = require('../../lib/stripe')
 const { sendPlatformNotification, platformCard } = require('../../services/email.service')
 const { getSetting } = require('../../lib/platformSettings')
@@ -52,6 +51,7 @@ async function getMine(req, res, next) {
  * POST /api/workspaces
  * Crear un nuevo workspace. Dos casos, mismo endpoint (usa `optionalAuth`):
  *  - Registro público (sin sesión): Body { workspaceName, slug, ownerName, ownerEmail, ownerPassword }
+ *    — solo para una cuenta NUEVA; con un email ya registrado responde 409 ACCOUNT_EXISTS.
  *  - Usuario ya logueado crea un workspace ADICIONAL (req.user presente): Body { workspaceName, slug }
  *    — reutiliza la cuenta de la sesión, sin pedir contraseña de nuevo.
  */
@@ -108,23 +108,26 @@ async function createWorkspace(req, res, next) {
         return res.status(401).json({ error: 'Tu sesión no es válida. Volvé a iniciar sesión.' })
       }
     } else {
-      // Registro público: si el email ya tiene cuenta, verificar que la contraseña sea correcta
-      // (autenticación, no alta — no se le aplica la política de largo mínimo de una contraseña nueva).
+      // Registro público: SOLO cuentas nuevas. Si el email ya tiene cuenta, el registro no
+      // acepta su contraseña: hay que iniciar sesión (el login pide el 2FA) y crear el
+      // workspace con la sesión. Antes la validaba acá con bcrypt y emitía un JWT de sesión
+      // sin pasar por el segundo factor, con el rate limit global en vez del del login.
+      // Que el email exista ya lo dice GET /auth/check-email (la pantalla lo consulta);
+      // lo que deja de haber es un oráculo para probar contraseñas.
       // Case-insensitive: el email de una cuenta existente puede tener otro casing (ver normalizeEmail).
-      existingOwner = await prisma.user.findFirst({
-        where: { email: { equals: ownerEmail, mode: 'insensitive' } },
-        omit:  WITH_SECRETS,
+      const taken = await prisma.user.findFirst({
+        where:  { email: { equals: ownerEmail, mode: 'insensitive' } },
+        select: { id: true },
       })
-      if (existingOwner) {
-        const valid = await checkPassword(existingOwner, ownerPassword)
-        if (!valid) {
-          return res.status(401).json({ error: 'Ya existe una cuenta con ese email. La contraseña ingresada es incorrecta.' })
-        }
-      } else {
-        const pwErr = validatePassword(ownerPassword)
-        if (pwErr) return res.status(400).json({ error: pwErr })
-        hashed = await bcrypt.hash(ownerPassword, 10)
+      if (taken) {
+        return res.status(409).json({
+          error: 'Ya existe una cuenta con ese email. Iniciá sesión para crear otro workspace.',
+          code:  'ACCOUNT_EXISTS',
+        })
       }
+      const pwErr = validatePassword(ownerPassword)
+      if (pwErr) return res.status(400).json({ error: pwErr })
+      hashed = await bcrypt.hash(ownerPassword, 10)
     }
 
     const result = await prisma.$transaction(async (tx) => {
