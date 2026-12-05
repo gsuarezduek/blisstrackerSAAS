@@ -46,6 +46,12 @@ export function VoiceCallProvider({ children }) {
   const speakingMonitorsRef = useRef(new Map()) // 'self' | socketId -> { stop() }
   const restartAttemptedRef = useRef(new Set()) // socketId — para no encadenar restartIce() en loop
   const audioElsRef = useRef(new Map()) // socketId -> HTMLAudioElement, para poder aplicarles setSinkId
+  // socketId de quienes están en MI llamada según el servidor (voice:roster +
+  // voice:peer-joined − voice:peer-left). Un ref y no `activeCall.participants`
+  // porque la oferta de quien se une puede llegar antes de que React re-renderice.
+  // Una señal de alguien que no está acá se ignora: sin esto, cualquier socket
+  // que llegara a mandarnos un offer recibía una respuesta con nuestro micrófono.
+  const knownPeersRef = useRef(new Set())
 
   useEffect(() => { activeCallRef.current = activeCall }, [activeCall])
 
@@ -102,6 +108,7 @@ export function VoiceCallProvider({ children }) {
   // (onConnect más abajo), donde los peers viejos quedan huérfanos igual.
   const cleanupAllPeers = useCallback(() => {
     for (const socketId of peersRef.current.keys()) cleanupPeer(socketId)
+    knownPeersRef.current.clear()
   }, [cleanupPeer])
 
   const cleanupCall = useCallback(() => {
@@ -274,6 +281,7 @@ export function VoiceCallProvider({ children }) {
     // a cada uno — regla fija para evitar glare (dos ofertas cruzándose) en un mesh.
     async function onRoster({ channelId, participants } = {}) {
       if (activeCallRef.current?.channelId !== channelId) return
+      knownPeersRef.current = new Set(participants.map(p => p.socketId))
       setActiveCall(prev => (prev ? { ...prev, participants: participants.map(p => ({ ...p })) } : prev))
       for (const p of participants) {
         const pc = getOrCreatePeer(p.socketId)
@@ -285,6 +293,7 @@ export function VoiceCallProvider({ children }) {
 
     function onPeerJoined(p) {
       if (!activeCallRef.current) return
+      if (p?.socketId) knownPeersRef.current.add(p.socketId)
       // No crea la RTCPeerConnection acá — la crea quien se une (onRoster de ese
       // peer), yo solo espero su offer.
       setActiveCall(prev => (prev ? { ...prev, participants: [...prev.participants, p] } : prev))
@@ -292,6 +301,7 @@ export function VoiceCallProvider({ children }) {
 
     async function onSignal({ from, signal } = {}) {
       if (!activeCallRef.current || !signal) return
+      if (!knownPeersRef.current.has(from)) return
       const pc = getOrCreatePeer(from)
       if (signal.type === 'offer') {
         await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp))
@@ -312,6 +322,7 @@ export function VoiceCallProvider({ children }) {
     }
 
     function onPeerLeft({ socketId } = {}) {
+      knownPeersRef.current.delete(socketId)
       cleanupPeer(socketId)
       setActiveCall(prev => (prev ? { ...prev, participants: prev.participants.filter(p => p.socketId !== socketId) } : prev))
     }
