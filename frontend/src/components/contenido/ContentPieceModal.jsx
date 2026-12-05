@@ -55,13 +55,14 @@ export default function ContentPieceModal({ piece, members = [], clientContacts 
   const [activeAssetId, setActiveAssetId] = useState(null)
 
   const { events, loading: historyLoading, error: historyError } = useContentHistory(piece.projectId, piece.id)
-  const { comments, addComment, removeComment, applyRemoteAdd, applyRemoteDelete } = useContentComments(piece.projectId, piece.id)
+  const { comments, addComment, removeComment, refreshComments, applyRemoteDelete } = useContentComments(piece.projectId, piece.id)
 
   // El socket viaja por proyecto (no hay room por pieza) — acá se filtra por
   // pieceId antes de tocar el estado del hilo, para no mezclar comentarios de
-  // otra pieza del mismo proyecto mientras este modal está abierto.
+  // otra pieza del mismo proyecto mientras este modal está abierto. El evento
+  // trae solo el id del comentario: el hilo se vuelve a pedir.
   useContentSocket(piece.projectId, {
-    onCommentNew:     (pieceId, comment) => { if (pieceId === piece.id) applyRemoteAdd(comment) },
+    onCommentNew:     (pieceId) => { if (pieceId === piece.id) refreshComments() },
     onCommentDeleted: (pieceId, id)      => { if (pieceId === piece.id) applyRemoteDelete(id) },
   })
 

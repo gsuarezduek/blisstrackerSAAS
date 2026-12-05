@@ -105,7 +105,7 @@ async function sendToDashboard(req, res, next) {
 
     const fresh = await loadPiece(piece.id, projectId, workspaceId)
     const formatted = formatPiece(fresh)
-    emitPieceUpdated(workspaceId, projectId, formatted)
+    emitPieceUpdated(workspaceId, projectId, formatted.id)
     res.status(201).json(formatted)
   } catch (err) { next(err) }
 }

@@ -1,21 +1,16 @@
 const prisma = require('../lib/prisma')
 const objectStorage = require('../services/objectStorage.service')
 const { getEffectiveCategoryLimitMb } = require('../lib/storageBudget')
-const { emitTo } = require('../lib/socket')
 const { validateImageUpload } = require('../lib/imageType')
 const { validateMediaHeader } = require('../lib/mediaType')
 const { safeContentDisposition } = require('../lib/contentDisposition')
-const { resolveCtx, loadPiece, formatPiece, formatAsset } = require('./content/_shared')
+const { resolveCtx, loadPiece, formatAsset, emitPieceUpdated } = require('./content/_shared')
 const { mirrorAssetToArchivos } = require('../services/contentFileMirror.service')
 const { resolveDirectUpload } = require('../lib/directUpload')
 
 // El asset cambió, pero lo que muestran las vistas (Kanban/Tabla/Calendario) es
-// la PIEZA con su array de assets embebido — se recarga y emite completa, mismo
-// evento que usan las mutaciones de content/pieces.controller.js y content/kanban.controller.js.
-async function emitPieceUpdated(workspaceId, projectId, pieceId) {
-  const fresh = await loadPiece(pieceId, projectId, workspaceId)
-  if (fresh) emitTo(`workspace:${workspaceId}`, 'content:piece:updated', { projectId, piece: formatPiece(fresh) })
-}
+// la PIEZA con su array de assets embebido: se avisa con el mismo evento que las
+// mutaciones de la pieza (emitPieceUpdated de content/_shared.js).
 
 const MAX_BYTES = {
   image: 15 * 1024 * 1024,   // 15 MB
@@ -226,7 +221,7 @@ async function confirmAsset(req, res, next) {
       },
     })
 
-    await emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
+    emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
     // Best-effort, nunca lanza — no debe demorar (más allá de lo que tarde) ni
     // romper la confirmación del asset, que ya pasó.
     await mirrorAssetToArchivos({
@@ -327,7 +322,7 @@ async function directAsset(req, res, next) {
       },
     })
 
-    await emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
+    emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
     await mirrorAssetToArchivos({
       workspaceId: ctx.workspaceId, projectId: ctx.projectId, timezone: ctx.timezone,
       pieceId: piece.id, pieceTitle: piece.title, asset, uploaderId: req.user.userId,
@@ -380,7 +375,7 @@ async function uploadAssetFallback(req, res, next) {
       },
     })
 
-    await emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
+    emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
     res.status(201).json(formatAsset(asset))
   } catch (err) { next(err) }
 }
@@ -423,7 +418,7 @@ async function createLinkAsset(req, res, next) {
       },
     })
 
-    await emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
+    emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
     res.status(201).json(formatAsset(asset))
   } catch (err) { next(err) }
 }
@@ -463,7 +458,7 @@ async function reorderAsset(req, res, next) {
     )
 
     const fresh = await prisma.contentAsset.findUnique({ where: { id: asset.id } })
-    await emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
+    emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
     res.json(formatAsset(fresh))
   } catch (err) { next(err) }
 }
@@ -489,7 +484,7 @@ async function deleteAsset(req, res, next) {
     await objectStorage.deleteObjects([asset.objectKey, asset.posterKey].filter(Boolean))
     await prisma.contentAsset.delete({ where: { id: asset.id } })
 
-    await emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
+    emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
     res.json({ deleted: true })
   } catch (err) { next(err) }
 }

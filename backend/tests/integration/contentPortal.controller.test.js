@@ -244,11 +244,10 @@ describe('POST /content/:pid/approve', () => {
     prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
     prisma.clientPortalContact.findUnique.mockResolvedValue(makeContact())
     mockAccessGranted()
-    // 3 llamadas reales a contentPiece.findFirst, en orden: ① chequeo de estado
-    // ② loadPiece (content.controller.js, para el emit interno) ③ refetch público
-    // para la respuesta.
+    // 2 llamadas reales a contentPiece.findFirst, en orden: ① chequeo de estado
+    // ② refetch público para la respuesta. El aviso al equipo por socket lleva
+    // solo ids, así que no recarga la pieza interna.
     prisma.contentPiece.findFirst
-      .mockResolvedValueOnce({ id: PIECE_ID, title: 'Post de lanzamiento', status: 'aprobacion' })
       .mockResolvedValueOnce({ id: PIECE_ID, title: 'Post de lanzamiento', status: 'aprobacion' })
       .mockResolvedValueOnce(dbPiece({ status: 'aprobado' }))
     prisma.contentPiece.update.mockResolvedValue({})
@@ -284,7 +283,7 @@ describe('POST /content/:pid/approve', () => {
     expect(prisma.notification.createMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.arrayContaining([expect.objectContaining({ userId: 2, actorId: null, type: 'CONTENT_APPROVED' })]),
     }))
-    expect(emitTo).toHaveBeenCalledWith(`workspace:${WORKSPACE_ID}`, 'content:piece:updated', expect.any(Object))
+    expect(emitTo).toHaveBeenCalledWith(`workspace:${WORKSPACE_ID}`, 'content:piece:updated', { projectId: PROJECT_ID, id: PIECE_ID })
   })
 })
 
@@ -306,7 +305,6 @@ describe('POST /content/:pid/request-changes', () => {
     mockAccessGranted()
     prisma.contentPiece.findFirst
       .mockResolvedValueOnce({ id: PIECE_ID, title: 'Post de lanzamiento', status: 'aprobacion' })
-      .mockResolvedValueOnce({ id: PIECE_ID, title: 'Post de lanzamiento', status: 'aprobacion' }) // loadPiece
       .mockResolvedValueOnce(dbPiece({ status: 'cambios' })) // refetch público
     prisma.contentPiece.update.mockResolvedValue({})
     prisma.contentStatusEvent.create.mockResolvedValue({})
@@ -427,10 +425,10 @@ describe('PATCH /content/:pid/copy', () => {
     prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
     prisma.clientPortalContact.findUnique.mockResolvedValue(makeContact())
     mockAccessGranted()
-    // ① chequeo de estado ② loadPiece (para el emit interno) ③ refetch público para la respuesta
+    // ① chequeo de estado ② refetch público para la respuesta. El aviso al equipo
+    // por socket lleva solo ids, así que no hace falta recargar la pieza interna.
     prisma.contentPiece.findFirst
       .mockResolvedValueOnce({ id: PIECE_ID, title: 'Post de lanzamiento', status: 'aprobacion', copy: 'Copy viejo' })
-      .mockResolvedValueOnce({ id: PIECE_ID, title: 'Post de lanzamiento', status: 'aprobacion' })
       .mockResolvedValueOnce(dbPiece({ copy: 'Copy nuevo del cliente' }))
     prisma.contentPiece.update.mockResolvedValue({})
     prisma.contentStatusEvent.create.mockResolvedValue({})
@@ -451,7 +449,7 @@ describe('PATCH /content/:pid/copy', () => {
         action: 'copy_edited', actorContactId: 1, comment: expect.stringContaining('Copy viejo'),
       }),
     })
-    expect(emitTo).toHaveBeenCalledWith(`workspace:${WORKSPACE_ID}`, 'content:piece:updated', expect.any(Object))
+    expect(emitTo).toHaveBeenCalledWith(`workspace:${WORKSPACE_ID}`, 'content:piece:updated', { projectId: PROJECT_ID, id: PIECE_ID })
   })
 
   it('no-op si el copy enviado es igual al actual: no actualiza ni deja evento', async () => {

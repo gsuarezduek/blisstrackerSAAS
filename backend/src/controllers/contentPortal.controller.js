@@ -10,7 +10,7 @@ const {
   CLIENT_CHANGES_TO,
   statusMeta,
 } = require('../lib/contentCatalog')
-const { formatAsset, formatPiece, loadPiece } = require('./content/_shared')
+const { formatAsset } = require('./content/_shared')
 const { SYSTEM_TYPES, postProjectSystemMessage } = require('../lib/chatSystemMessage')
 
 const MAX_COMMENT = 2000
@@ -289,8 +289,7 @@ async function approvePiece(req, res, next) {
 
     setImmediate(() => notifyTeamOfDecision(portal, piece, contact, 'approved', comment))
 
-    const freshInternal = await loadPiece(piece.id, portal.projectId, portal.workspaceId)
-    emitTo(`workspace:${portal.workspaceId}`, 'content:piece:updated', { projectId: portal.projectId, piece: formatPiece(freshInternal) })
+    emitTo(`workspace:${portal.workspaceId}`, 'content:piece:updated', { projectId: portal.projectId, id: piece.id })
 
     const fresh = await prisma.contentPiece.findFirst({ where: { id: piece.id }, select: PUBLIC_PIECE_SELECT })
     res.json(formatPiecePublic(fresh))
@@ -348,8 +347,7 @@ async function requestChanges(req, res, next) {
 
     setImmediate(() => notifyTeamOfDecision(portal, piece, contact, 'changes', comment))
 
-    const freshInternal = await loadPiece(piece.id, portal.projectId, portal.workspaceId)
-    emitTo(`workspace:${portal.workspaceId}`, 'content:piece:updated', { projectId: portal.projectId, piece: formatPiece(freshInternal) })
+    emitTo(`workspace:${portal.workspaceId}`, 'content:piece:updated', { projectId: portal.projectId, id: piece.id })
 
     const fresh = await prisma.contentPiece.findFirst({ where: { id: piece.id }, select: PUBLIC_PIECE_SELECT })
     res.json(formatPiecePublic(fresh))
@@ -391,7 +389,7 @@ async function addPortalComment(req, res, next) {
     })
 
     const formatted = formatCommentPublic(comment)
-    emitTo(`workspace:${portal.workspaceId}`, 'content:comment:new', { projectId: portal.projectId, pieceId: piece.id, comment: formatted })
+    emitTo(`workspace:${portal.workspaceId}`, 'content:comment:new', { projectId: portal.projectId, pieceId: piece.id, id: comment.id })
 
     res.status(201).json(formatted)
   } catch (err) { next(err) }
@@ -443,8 +441,7 @@ async function updatePortalCopy(req, res, next) {
 
       setImmediate(() => notifyTeamOfCopyEdit(portal, piece, contact))
 
-      const freshInternal = await loadPiece(piece.id, portal.projectId, portal.workspaceId)
-      emitTo(`workspace:${portal.workspaceId}`, 'content:piece:updated', { projectId: portal.projectId, piece: formatPiece(freshInternal) })
+      emitTo(`workspace:${portal.workspaceId}`, 'content:piece:updated', { projectId: portal.projectId, id: piece.id })
     }
 
     const fresh = await prisma.contentPiece.findFirst({ where: { id: piece.id }, select: PUBLIC_PIECE_SELECT })

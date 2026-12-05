@@ -104,7 +104,7 @@ async function addComment(req, res, next) {
     }
 
     const formatted = formatComment(comment)
-    emitTo(`workspace:${ctx.workspaceId}`, 'content:comment:new', { projectId: ctx.projectId, pieceId: piece.id, comment: formatted })
+    emitTo(`workspace:${ctx.workspaceId}`, 'content:comment:new', { projectId: ctx.projectId, pieceId: piece.id, id: comment.id })
 
     res.status(201).json(formatted)
   } catch (err) { next(err) }

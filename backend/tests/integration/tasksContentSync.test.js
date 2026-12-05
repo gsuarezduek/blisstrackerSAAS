@@ -101,7 +101,7 @@ describe('PATCH /tasks/:id/complete — sync con ContentPiece', () => {
     }))
     expect(emitTo).toHaveBeenCalledWith(
       `workspace:${WORKSPACE_ID}`, 'content:piece:updated',
-      expect.objectContaining({ projectId: 7 }),
+      { projectId: 7, id: PIECE_ID },
     )
   })
 
@@ -119,7 +119,7 @@ describe('PATCH /tasks/:id/complete — sync con ContentPiece', () => {
     expect(prisma.contentStatusEvent.create).not.toHaveBeenCalled()
     expect(emitTo).toHaveBeenCalledWith(
       `workspace:${WORKSPACE_ID}`, 'content:piece:updated',
-      expect.objectContaining({ projectId: 7 }),
+      { projectId: 7, id: PIECE_ID },
     )
   })
 
@@ -172,7 +172,7 @@ describe('PATCH /tasks/:id/start y /pause — reemiten la pieza vinculada (indic
     expect(res.status).toBe(200)
     expect(emitTo).toHaveBeenCalledWith(
       `workspace:${WORKSPACE_ID}`, 'content:piece:updated',
-      expect.objectContaining({ projectId: 7 }),
+      { projectId: 7, id: PIECE_ID },
     )
   })
 
@@ -187,7 +187,7 @@ describe('PATCH /tasks/:id/start y /pause — reemiten la pieza vinculada (indic
     expect(res.status).toBe(200)
     expect(emitTo).toHaveBeenCalledWith(
       `workspace:${WORKSPACE_ID}`, 'content:piece:updated',
-      expect.objectContaining({ projectId: 7 }),
+      { projectId: 7, id: PIECE_ID },
     )
   })
 

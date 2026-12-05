@@ -116,7 +116,7 @@ async function createPiece(req, res, next) {
 
     const fresh = await loadPiece(piece.id, projectId, workspaceId)
     const formatted = formatPiece(fresh)
-    emitTo(`workspace:${workspaceId}`, 'content:piece:created', { projectId, piece: formatted })
+    emitTo(`workspace:${workspaceId}`, 'content:piece:created', { projectId, id: formatted.id })
     res.status(201).json(formatted)
   } catch (err) { next(err) }
 }
@@ -171,7 +171,7 @@ async function updatePiece(req, res, next) {
 
     const fresh = await loadPiece(existing.id, projectId, workspaceId)
     const formatted = formatPiece(fresh)
-    emitPieceUpdated(workspaceId, projectId, formatted)
+    emitPieceUpdated(workspaceId, projectId, formatted.id)
     announceIfPublished(projectId, workspaceId, statusChanged, formatted, req)
     res.json(formatted)
   } catch (err) { next(err) }

@@ -68,7 +68,7 @@ async function movePiece(req, res, next) {
 
     const fresh = await loadPiece(existing.id, projectId, workspaceId)
     const formatted = formatPiece(fresh)
-    emitPieceUpdated(workspaceId, projectId, formatted)
+    emitPieceUpdated(workspaceId, projectId, formatted.id)
     announceIfPublished(projectId, workspaceId, statusChanged ? status : null, formatted, req)
     res.json(formatted)
   } catch (err) { next(err) }
@@ -111,7 +111,7 @@ async function starPiece(req, res, next) {
 
     const fresh = await loadPiece(existing.id, projectId, workspaceId)
     const formatted = formatPiece(fresh)
-    emitPieceUpdated(workspaceId, projectId, formatted)
+    emitPieceUpdated(workspaceId, projectId, formatted.id)
     res.json(formatted)
   } catch (err) { next(err) }
 }

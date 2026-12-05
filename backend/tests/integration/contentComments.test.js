@@ -115,7 +115,7 @@ describe('POST /comments', () => {
     }))
     expect(emitTo).toHaveBeenCalledWith(
       `workspace:${WORKSPACE_ID}`, 'content:comment:new',
-      expect.objectContaining({ projectId: PROJECT_ID, pieceId: PIECE_ID }),
+      { projectId: PROJECT_ID, pieceId: PIECE_ID, id: res.body.id },
     )
   })
 

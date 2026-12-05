@@ -60,7 +60,7 @@ function workspaceEmits() {
 }
 
 // Todavía mandan el registro entero; cada corrección los saca de acá.
-const PENDING = new Set(['content:piece:created', 'content:piece:updated', 'content:comment:new', 'whatsapp:message'])
+const PENDING = new Set(['whatsapp:message'])
 
 const emits = workspaceEmits()
 

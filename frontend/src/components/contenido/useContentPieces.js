@@ -183,9 +183,11 @@ export function useContentHistory(projectId, pieceId) {
 /**
  * Comentarios (internos + hilo con el cliente) de una pieza. Trae TODO el hilo
  * de una — el filtrado por `visibility` para separar "Comentarios" de "Feedback
- * del cliente" lo hace ContentCommentThread, no esta llamada. `applyRemoteAdd`/
- * `applyRemoteDelete` reconcilian eventos de socket (otro usuario comentó o
- * borró mientras el modal está abierto) sin pisar un envío propio en vuelo.
+ * del cliente" lo hace ContentCommentThread, no esta llamada. `refreshComments`
+ * y `applyRemoteDelete` reconcilian eventos de socket (otro usuario comentó o
+ * borró mientras el modal está abierto). El evento de un comentario nuevo trae
+ * solo su id, así que `refreshComments` vuelve a pedir el hilo sin pasar por
+ * `loading` (no parpadea) y conserva un envío propio que todavía no volvió.
  */
 export function useContentComments(projectId, pieceId) {
   const [comments, setComments] = useState([])
@@ -215,15 +217,24 @@ export function useContentComments(projectId, pieceId) {
     setComments(prev => prev.filter(c => c.id !== id))
   }, [projectId, pieceId])
 
-  const applyRemoteAdd = useCallback((comment) => {
-    setComments(prev => (prev.some(c => c.id === comment.id) ? prev : [...prev, comment]))
-  }, [])
+  const refreshComments = useCallback(() => {
+    if (!projectId || !pieceId) return
+    api.get(`/contenido/projects/${projectId}/pieces/${pieceId}/comments`)
+      .then(r => {
+        const fresh = r.data.comments ?? []
+        setComments(prev => {
+          const ids = new Set(fresh.map(c => c.id))
+          return [...fresh, ...prev.filter(c => !ids.has(c.id) && c.id > (fresh.at(-1)?.id ?? 0))]
+        })
+      })
+      .catch(() => {})
+  }, [projectId, pieceId])
 
   const applyRemoteDelete = useCallback((id) => {
     setComments(prev => prev.filter(c => c.id !== id))
   }, [])
 
-  return { comments, loading, error, reload, addComment, removeComment, applyRemoteAdd, applyRemoteDelete }
+  return { comments, loading, error, reload, addComment, removeComment, refreshComments, applyRemoteDelete }
 }
 
 export default useContentPieces

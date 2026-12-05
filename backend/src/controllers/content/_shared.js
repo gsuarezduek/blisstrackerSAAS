@@ -27,12 +27,13 @@ const OPEN_STATUS_KEYS = OPEN_STATUSES.map(s => s.key)
 // (pieces/trash/kanban/history/dashboard/approval, y reusados por
 // contentAssets/contentComments/contentFiles/contentPortal/clientPortal) ────
 
-// Todas las mutaciones de una pieza emiten a workspace:<id> con la pieza ya
-// formateada — así el Kanban/Tabla/Calendario de otra pestaña se actualiza sin
-// que el visitante tenga que refrescar. No hace falta una room por proyecto:
-// en este repo cualquier miembro activo ya puede leer cualquier proyecto.
-function emitPieceUpdated(workspaceId, projectId, piece) {
-  emitTo(`workspace:${workspaceId}`, 'content:piece:updated', { projectId, piece })
+// Todas las mutaciones de una pieza avisan a workspace:<id> para que el
+// Kanban/Tabla/Calendario de otra pestaña se recargue sin refrescar. Solo viajan
+// los ids: la sala es de todo el workspace y la pieza puede ser de un proyecto
+// privado. El cliente vuelve a pedir por HTTP, que valida el acceso (ver
+// docs/claude/chat.md, "Qué viaja por el socket").
+function emitPieceUpdated(workspaceId, projectId, pieceId) {
+  emitTo(`workspace:${workspaceId}`, 'content:piece:updated', { projectId, id: pieceId })
 }
 
 function networkLabel(key) {

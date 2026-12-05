@@ -10,7 +10,7 @@ const { nextOnTaskDone } = require('../../lib/contentCatalog')
 const { maybeAutoFinishMeeting } = require('../../lib/projectMeetingLifecycle')
 const { loadEvent } = require('../../lib/calendarEvents')
 const { startMeetingCore } = require('../calendar.controller')
-const { statusSideEffects, logEvent, loadPiece, formatPiece, emitPieceUpdated } = require('../content/_shared')
+const { statusSideEffects, logEvent, emitPieceUpdated } = require('../content/_shared')
 const { taskInclude, assertNoActiveTask, handleActiveTaskConflict, requestAgentId, requestAgentName, assertOwnAgent } = require('./_shared')
 const { parseChecklistInput, checklistCreateData } = require('../../lib/taskChecklist')
 const { formatAgentName } = require('../../lib/agentTasks')
@@ -84,8 +84,7 @@ async function taskStartedRecipients(task, actorId) {
 async function notifyContentPieceTaskChange(task, workspaceId) {
   if (!task.contentPiece) return
   try {
-    const fresh = await loadPiece(task.contentPiece.id, task.projectId, workspaceId)
-    if (fresh) emitPieceUpdated(workspaceId, task.projectId, formatPiece(fresh))
+    emitPieceUpdated(workspaceId, task.projectId, task.contentPiece.id)
   } catch (err) { console.error('[contenido] notifyContentPieceTaskChange error:', err.message) }
 }
 
@@ -672,8 +671,7 @@ async function completeTask(req, res, next) {
         // Se reemite siempre, avance o no la pieza de estado: `piece.currentTask.status`
         // pasó a COMPLETED y la Tabla/Kanban/Calendario necesitan enterarse para
         // dejar de mostrar "en curso".
-        const freshPiece = await loadPiece(linkedPiece.id, linkedPiece.projectId, linkedPiece.workspaceId)
-        emitPieceUpdated(linkedPiece.workspaceId, linkedPiece.projectId, formatPiece(freshPiece))
+        emitPieceUpdated(linkedPiece.workspaceId, linkedPiece.projectId, linkedPiece.id)
       }
     }
 

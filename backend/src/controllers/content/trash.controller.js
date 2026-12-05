@@ -65,7 +65,7 @@ async function restorePiece(req, res, next) {
 
     const fresh = await loadPiece(existing.id, projectId, workspaceId)
     const formatted = formatPiece(fresh)
-    emitPieceUpdated(workspaceId, projectId, formatted)
+    emitPieceUpdated(workspaceId, projectId, formatted.id)
     res.json(formatted)
   } catch (err) { next(err) }
 }

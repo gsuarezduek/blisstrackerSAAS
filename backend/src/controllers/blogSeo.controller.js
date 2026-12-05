@@ -392,10 +392,9 @@ async function importFromSite(req, res, next) {
 
     // Una importación crea piezas de Contenido: el mismo evento que ya escucha
     // el calendario alcanza para que se recargue solo en las pestañas abiertas.
-    // Sin `piece` porque son muchas — los handlers lo usan sólo como disparador
-    // de un reload (ver useContentSocket.js), no mergean el payload.
+    // Sin id porque son muchas: la página recarga la lista entera igual.
     if (!result.dryRun && result.created.length > 0) {
-      emitTo(`workspace:${ctx.workspaceId}`, 'content:piece:created', { projectId: ctx.projectId, piece: null })
+      emitTo(`workspace:${ctx.workspaceId}`, 'content:piece:created', { projectId: ctx.projectId, id: null })
     }
     res.json(result)
   } catch (err) {
