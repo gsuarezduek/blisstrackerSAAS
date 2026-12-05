@@ -1,4 +1,5 @@
 const prisma = require('../../lib/prisma')
+const { disconnectUserSockets } = require('../../lib/socket')
 
 /**
  * GET /api/superadmin/users
@@ -116,6 +117,7 @@ async function toggleUserActive(req, res, next) {
       where: { userId },
       data:  { active },
     })
+    if (!active) disconnectUserSockets(userId)
 
     res.json({ userId, active, affectedMemberships: result.count })
   } catch (err) { next(err) }

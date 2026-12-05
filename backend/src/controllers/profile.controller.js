@@ -11,6 +11,7 @@ const { countUnusedRecoveryCodes } = require('../lib/mfa')
 const { validateImageUpload } = require('../lib/imageType')
 const objectStorage = require('../services/objectStorage.service')
 const { normalizeEmail } = require('../lib/normalizeEmail')
+const { disconnectUserSockets } = require('../lib/socket')
 
 // Mismo mapeo mime→extensión que objectStorage.service.js (no exportado ahí, así
 // que se replica acá para nombrar el archivo cuando cae al fallback de DB).
@@ -332,6 +333,9 @@ async function changePassword(req, res, next) {
       { expiresIn: '12h' },
     )
     res.json({ message: 'Contraseña actualizada correctamente', token })
+    // Después de responder: esta pestaña ya guardó el token nuevo cuando su socket
+    // reconecta; los de otros dispositivos quedan afuera en el handshake.
+    disconnectUserSockets(req.user.userId)
   } catch (err) { next(err) }
 }
 

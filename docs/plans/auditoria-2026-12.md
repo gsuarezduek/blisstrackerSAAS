@@ -121,9 +121,9 @@ Leer antes `docs/claude/chat.md` y `docs/claude/proyectos.md`. El criterio de ac
 
 ### 2.1 Señalización de voz
 - **Evidencia:** `lib/socket.js:187-190` hace `io.to(to).emit('voice:signal', ...)` con un `to` arbitrario, incluso salas `workspace:<id>` o `user:<id>` de otra empresa. En `frontend/src/context/VoiceCallContext.jsx`, `onSignal` y `getOrCreatePeer` crean el peer, agregan el micrófono y responden solos.
-- [ ] Servidor: reenviar `voice:signal` solo si quien envía y quien recibe están en la misma sala de voz y en el mismo workspace. Si no, descartar y loguear.
-- [ ] Cliente: ignorar señales de quien no figure en la lista de participantes de la llamada actual.
-- [ ] Tests unitarios del handler con sockets falsos.
+- [x] Servidor: reenviar `voice:signal` solo si quien envía y quien recibe están en la misma sala de voz y en el mismo workspace. Si no, descartar y loguear. *Hecho: `canRelayVoiceSignal` en `lib/socket.js`.*
+- [x] Cliente: ignorar señales de quien no figure en la lista de participantes de la llamada actual. *Hecho: `knownPeersRef` en `VoiceCallContext.jsx` (un ref, porque la oferta puede llegar antes del re-render).*
+- [x] Tests unitarios del handler con sockets falsos. *Hecho: `tests/unit/socketRealtime.test.js` y `frontend/src/tests/context/voiceCallSignalFilter.test.jsx`.*
 
 ### 2.2 Difusión de contenido restringido
 - **Evidencia:** `webhooks/whatsapp.webhook.js:130,303` emite el mensaje completo a `workspace:<id>`, aunque por HTTP exige acceso a Ventas. `controllers/content/_shared.js:35` emite piezas completas, incluso de proyectos privados (el comentario de esa línea quedó desactualizado). Calendario hace lo mismo (`calendar.controller.js:413,571,704` y otros).
@@ -133,12 +133,12 @@ Leer antes `docs/claude/chat.md` y `docs/claude/proyectos.md`. El criterio de ac
 
 ### 2.3 Handshake y bajas
 - **Evidencia:** `lib/socket.js:80-120,151` usa el rol del JWT y no vuelve a validar la membresía. No existe ningún `disconnectSockets`.
-- [ ] En el handshake, leer de la base la membresía activa, el rol y el estado del workspace (igual que `resolveWorkspace`).
-- [ ] Desconectar los sockets del usuario en ese workspace al desactivarlo, cambiarle el rol, cambiar la contraseña o revocar sesiones. Usar una sala por usuario y workspace para no cortar otras empresas.
-- [ ] Tests de cada disparador.
+- [x] En el handshake, leer de la base la membresía activa, el rol y el estado del workspace (igual que `resolveWorkspace`). *Hecho: `authenticateSocket`.*
+- [x] Desconectar los sockets del usuario en ese workspace al desactivarlo, cambiarle el rol, cambiar la contraseña o revocar sesiones. Usar una sala por usuario y workspace para no cortar otras empresas. *Hecho: sala `member:<ws>:<user>`. Rol y baja cortan ese workspace; contraseña, reset y baja global de SuperAdmin cortan todo. El cliente reintenta una vez ante `io server disconnect`. Queda pendiente el editor colaborativo (`/collab`): lee la membresía al conectar pero no corta conexiones abiertas.*
+- [x] Tests de cada disparador. *Hecho: `tests/unit/socketDisconnectTriggers.test.js` y `frontend/src/tests/lib/socketServerDisconnect.test.js`.*
 
 ### 2.4 Proyectos privados por otros caminos
-- [ ] `join-channel` (`lib/socket.js:109-120`): además de `channel.isPrivate`, validar el acceso al proyecto del canal.
+- [x] `join-channel` (`lib/socket.js:109-120`): además de `channel.isPrivate`, validar el acceso al proyecto del canal. *Hecho: criterio único `lib/chatChannelAccess.js`, compartido por HTTP, `join-channel` y `voice:join`. `chat:typing` exige estar en la sala.*
 - [ ] `controllers/tasks/following.controller.js:8` `findTaskInWorkspace`: sumar el chequeo de privacidad.
 - [ ] `controllers/tasks/lifecycle.controller.js` ~895 `editTask`: verificar y corregir.
 - [ ] Endpoints de Marketing entre proyectos: según la decisión del dueño.

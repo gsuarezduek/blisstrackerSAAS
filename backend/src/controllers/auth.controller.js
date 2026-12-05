@@ -16,6 +16,7 @@ const { normalizeEmail } = require('../lib/normalizeEmail')
 const { hasMfa, verifySecondFactor, countUnusedRecoveryCodes } = require('../lib/mfa')
 const { signChallenge, verifyChallenge, assertNotExhausted, registerFailure, consumeChallenge } = require('../lib/mfaChallenge')
 const { verifyToken, isImpersonation } = require('../lib/jwt')
+const { disconnectUserSockets } = require('../lib/socket')
 const { createHandoff, consumeHandoff } = require('../lib/authHandoff')
 
 /**
@@ -381,6 +382,8 @@ async function resetPassword(req, res, next) {
       }),
       prisma.passwordResetToken.update({ where: { id: resetToken.id }, data: { used: true } }),
     ])
+    // La contraseña cambió: ningún socket abierto con la sesión vieja sigue recibiendo.
+    disconnectUserSockets(resetToken.userId)
 
     if (usedRecoveryCode) {
       const remaining = await countUnusedRecoveryCodes(user.id)

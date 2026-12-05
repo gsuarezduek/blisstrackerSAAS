@@ -4,6 +4,7 @@ const { reconcileWorkspaceTier } = require('../../services/billingTier.service')
 const { assertValidMemberRoleAssignment } = require('./_shared')
 const { listEosOwnership, reassignEosOwnership } = require('../../lib/eosOwnership')
 const { releaseCalendarConnection } = require('../../services/googleCalendarRetention.service')
+const { disconnectMemberSockets } = require('../../lib/socket')
 
 const MEMBER_SELECT = {
   userId: true,
@@ -136,6 +137,12 @@ async function updateMember(req, res, next) {
         })
       }
     })
+
+    // Cambió el rol de permisos: sus sockets en este workspace se reconectan para que
+    // el handshake lea el rol nuevo (un ex admin no sigue en los canales privados).
+    if (memberUpdates.role !== undefined && memberUpdates.role !== target.role) {
+      disconnectMemberSockets(workspaceId, userId)
+    }
 
     const [user, member] = await Promise.all([
       prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, avatar: true } }),
@@ -348,6 +355,8 @@ async function toggleMemberActive(req, res, next) {
     // cuenta no sigue conectada en otro lado. Fuera de la transacción porque puede
     // llamar a Google; un fallo no frena la baja.
     if (!newActive) {
+      // Fuera del tiempo real de este workspace ya: el handshake de la reconexión la rechaza.
+      disconnectMemberSockets(workspaceId, userId)
       await releaseCalendarConnection({ userId, workspaceId })
         .catch(err => console.error('[Workspace] No se pudo soltar el Google Calendar del miembro desactivado:', err.message))
     }

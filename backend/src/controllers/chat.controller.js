@@ -4,7 +4,7 @@ const { resolveMentions } = require('../lib/mentions')
 const { slugify } = require('../lib/slugify')
 const { emitTo } = require('../lib/socket')
 const { channelLabel, uniqueSlug, materializeChannels } = require('../lib/chatChannels')
-const { canWrite } = require('../lib/projectAccess')
+const { channelAccessError, isAdminMember } = require('../lib/chatChannelAccess')
 const { MESSAGE_INCLUDE } = require('../lib/chatMessageInclude')
 const { sendPushToUser } = require('../services/pushNotification.service')
 const objectStorage = require('../services/objectStorage.service')
@@ -41,30 +41,14 @@ async function assertAttachmentQuota(workspaceId, extraBytes) {
   return null
 }
 
-// Canal privado (ChatChannel.isPrivate): solo lo ven/usan admin/owner del workspace —
-// mismo criterio que workspaceAdminOnly, pero evaluado por canal en vez de por ruta
-// entera (listChannels/listMessages/sendMessage/markRead siguen abiertos a cualquier
-// miembro salvo que el canal puntual sea privado).
-function isAdminMember(req) {
-  return req.workspaceMember?.role === 'admin' || req.workspaceMember?.role === 'owner'
-}
-
-// Caso nuevo (ver concepto "Proyectos privados"): el canal de un proyecto privado
-// NO sigue el criterio de arriba ("privado" = solo admin) — lo ve el equipo del
-// proyecto (ProjectMember) + admin/owner, igual que el resto de su ficha. No hace
-// falta un campo nuevo en ChatChannel: alcanza con mirar `channel.projectId` contra
-// `Project.isPrivate` (reusa `canWrite`, que ya es "admin o ProjectMember").
+// Acceso a un canal (privado = solo admin/owner; canal de proyecto privado = admin/owner
+// o equipo del proyecto): el criterio vive en lib/chatChannelAccess.js, compartido con
+// el socket (join-channel / voice:join) para que el tiempo real no abra lo que acá se cierra.
 async function assertChannelAccess(req, res, channel) {
-  if (channel.isPrivate && !isAdminMember(req)) {
-    res.status(403).json({ error: 'Este canal es privado — solo lo ven los administradores', code: 'CHANNEL_PRIVATE' })
+  const denied = await channelAccessError(req, channel)
+  if (denied) {
+    res.status(denied.status).json({ error: denied.error, code: denied.code })
     return false
-  }
-  if (channel.kind === 'project' && channel.projectId && !isAdminMember(req)) {
-    const project = await prisma.project.findUnique({ where: { id: channel.projectId }, select: { isPrivate: true } })
-    if (project?.isPrivate && !(await canWrite(req, channel.projectId))) {
-      res.status(403).json({ error: 'El proyecto de este canal es privado — solo lo ve su equipo', code: 'PROJECT_PRIVATE' })
-      return false
-    }
   }
   return true
 }

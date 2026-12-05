@@ -31,11 +31,28 @@ export function connectSocket() {
   const token = localStorage.getItem('token')
   if (!token) return null
   socket = io(import.meta.env.VITE_API_URL, {
-    auth: { token },
+    // Función y no objeto: se lee en cada intento de conexión, así una reconexión
+    // usa el token vigente (cambiar la contraseña emite uno nuevo).
+    auth: (cb) => cb({ token: localStorage.getItem('token') }),
     withCredentials: true,
   })
+  socket.on('disconnect', onServerDisconnect)
   ensureVisibilityReconnect()
   return socket
+}
+
+// El servidor corta los sockets de una persona cuando cambia su rol, la desactivan
+// o cambia la contraseña (backend/src/lib/socket.js `disconnectMemberSockets`). Ante
+// ese corte socket.io-client NO reconecta solo; acá se reintenta una vez y el
+// handshake decide: entra con el rol nuevo o queda afuera (`connect_error`, sin
+// más reintentos automáticos).
+export const SERVER_DISCONNECT_RETRY_MS = 1500
+function onServerDisconnect(reason) {
+  if (reason !== 'io server disconnect') return
+  const current = socket
+  setTimeout(() => {
+    if (socket === current && socket && !socket.connected) socket.connect()
+  }, SERVER_DISCONNECT_RETRY_MS)
 }
 
 export function disconnectSocket() {
