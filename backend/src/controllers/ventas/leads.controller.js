@@ -1,4 +1,5 @@
 const prisma = require('../../lib/prisma')
+const { privateTaskError } = require('../../lib/projectAccess')
 const { isValidStatus, isValidOrigin, statusMeta } = require('../../lib/salesCatalog')
 const { assertActiveMember } = require('../../lib/assertActiveMember')
 const { normalizePhone } = require('../../lib/phone')
@@ -326,7 +327,7 @@ async function archiveLead(req, res, next) {
 // La descripción lleva el nombre de la empresa (`lead.company.name`): fuera de la vista
 // de Ventas (ej. el Dashboard normal, donde el proyecto suele ser el genérico de tareas
 // de Ventas y no dice a qué cliente corresponde) es la única pista de a quién se refiere.
-async function createTaskForAction({ workspaceId, tz, lead, action, requesterId }) {
+async function createTaskForAction({ req, workspaceId, tz, lead, action, requesterId }) {
   if (!action.dueAt || !action.ownerId) return null
 
   let projectId = lead.convertedProjectId
@@ -337,13 +338,16 @@ async function createTaskForAction({ workspaceId, tz, lead, action, requesterId 
   if (!projectId) return null
 
   const [project, member] = await Promise.all([
-    prisma.project.findFirst({ where: { id: projectId, workspaceId, active: true }, select: { id: true } }),
+    prisma.project.findFirst({ where: { id: projectId, workspaceId, active: true }, select: { id: true, isPrivate: true } }),
     prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId: action.ownerId } },
       select: { active: true },
     }),
   ])
   if (!project || !member?.active) return null
+  // Proyecto privado: misma barrera que POST /api/tasks. Acá la tarea es opcional, así
+  // que no corta el alta: la acción queda guardada sin tarea vinculada.
+  if (await privateTaskError(req, project, action.ownerId)) return null
 
   const today = todayString(tz)
   const dueStr = action.dueAt.toLocaleDateString('en-CA', { timeZone: tz })
@@ -405,7 +409,7 @@ async function addAction(req, res, next) {
 
     let task = null
     try {
-      task = await createTaskForAction({ workspaceId, tz, lead, action, requesterId: userId })
+      task = await createTaskForAction({ req, workspaceId, tz, lead, action, requesterId: userId })
     } catch (err) {
       console.error('[ventas] createTaskForAction error:', err.message)
     }

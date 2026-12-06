@@ -61,4 +61,39 @@ function visibleProjectWhere(req) {
   return { OR: [{ isPrivate: false }, { members: { some: { userId: req.user.userId } } }] }
 }
 
-module.exports = { isAdmin, canWrite, isProjectMember, filterVisibleTasks, visibleProjectWhere }
+// Quien RECIBE una tarea de un proyecto privado tiene que poder abrirlo: equipo del
+// proyecto o admin/owner del workspace. Lo usan privateTaskError y los caminos del
+// sistema sin `req` (cierre automático de una reunión).
+async function canOpenPrivateProject(workspaceId, projectId, userId) {
+  const [member, wsMember] = await Promise.all([
+    prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } }),
+    prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId } }, select: { role: true } }),
+  ])
+  return !!member || wsMember?.role === 'admin' || wsMember?.role === 'owner'
+}
+
+// Barrera única para crear o asignar una tarea en un proyecto privado (ver concepto
+// "Proyectos privados"). La usan POST /api/tasks, la edición de una tarea, las
+// reuniones del proyecto (participantes y to-dos), "Enviar al dashboard" de Contenido,
+// los to-dos de EOS y las acciones de Ventas. Antes solo la tenía `create` y los demás
+// caminos le dejaban a alguien de afuera del equipo una tarea que no podía abrir.
+//
+// - Quien hace el pedido, si no es admin/owner, tiene que ser del equipo → 403.
+// - Quien la recibe, si es otra persona, tiene que poder abrir el proyecto → 400.
+// `project` necesita `{ id, isPrivate }`. Devuelve null o `{ status, error, code }`.
+async function privateTaskError(req, project, assigneeId = null) {
+  if (!project?.isPrivate || isAdmin(req)) return null
+  const requesterId = req.user.userId
+  if (!(await isProjectMember(project.id, requesterId))) {
+    return { status: 403, error: 'Este proyecto es privado: no formás parte del equipo', code: 'PROJECT_PRIVATE' }
+  }
+  if (assigneeId != null && assigneeId !== requesterId && !(await canOpenPrivateProject(req.workspace.id, project.id, assigneeId))) {
+    return { status: 400, error: 'Este proyecto es privado: la persona asignada debe ser del equipo del proyecto', code: 'ASSIGNEE_NOT_IN_TEAM' }
+  }
+  return null
+}
+
+module.exports = {
+  isAdmin, canWrite, isProjectMember, filterVisibleTasks, visibleProjectWhere,
+  canOpenPrivateProject, privateTaskError,
+}

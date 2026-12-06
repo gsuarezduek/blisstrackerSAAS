@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma')
 const { todayString } = require('../utils/dates')
-const { isAdmin, canWrite } = require('../lib/projectAccess')
+const { isAdmin, canWrite, privateTaskError } = require('../lib/projectAccess')
 const { closeMeeting, ensureWorkDay, createDashboardTaskForTodo, startMeetingParticipants } = require('../lib/projectMeetingLifecycle')
 const { getTranscriptionStatus, transcribeAudio } = require('../services/transcription.service')
 const { createMessage } = require('../lib/claude')
@@ -40,6 +40,14 @@ async function getMembers(workspaceId, projectId) {
     id: m.user.id, name: m.user.name, avatar: m.user.avatar, role: m.role,
     inTeam: teamIds.has(m.user.id),
   }))
+}
+
+// Participantes y responsables de to-dos reciben una tarea del proyecto (al iniciar o
+// al cerrar la reunión): en uno privado pasan por la misma barrera que POST /api/tasks.
+// Se valida al asignar, que es cuando todavía se puede avisar con un error.
+async function assigneeError(req, projectId, userId) {
+  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, isPrivate: true } })
+  return privateTaskError(req, project, userId)
 }
 
 async function isActiveMember(workspaceId, userId) {
@@ -294,6 +302,8 @@ async function addParticipant(req, res, next) {
       select: { active: true },
     })
     if (!member || !member.active) return res.status(400).json({ error: 'No es un miembro activo del workspace' })
+    const privateErr = await assigneeError(req, projectId, userId)
+    if (privateErr) return res.status(privateErr.status).json({ error: privateErr.error, code: privateErr.code })
 
     try {
       await prisma.projectMeetingParticipant.create({ data: { meetingId: meeting.id, workspaceId, userId } })
@@ -339,6 +349,10 @@ async function createTodo(req, res, next) {
 
     const { title, ownerId } = req.body
     if (!title?.trim()) return res.status(400).json({ error: 'title es requerido' })
+    if (ownerId) {
+      const privateErr = await assigneeError(req, projectId, Number(ownerId))
+      if (privateErr) return res.status(privateErr.status).json({ error: privateErr.error, code: privateErr.code })
+    }
 
     const count = await prisma.projectMeetingTodo.count({ where: { meetingId: meeting.id } })
     let todo = await prisma.projectMeetingTodo.create({
@@ -390,6 +404,10 @@ async function updateTodo(req, res, next) {
     if (ownerId !== undefined) {
       newOwnerId = ownerId ? Number(ownerId) : null
       if (newOwnerId !== existing.ownerId) { data.ownerId = newOwnerId; ownerChanged = true }
+    }
+    if (ownerChanged && newOwnerId) {
+      const privateErr = await assigneeError(req, projectId, newOwnerId)
+      if (privateErr) return res.status(privateErr.status).json({ error: privateErr.error, code: privateErr.code })
     }
 
     let todo = await prisma.projectMeetingTodo.update({ where: { id: existing.id }, data, include: TODO_INCLUDE })

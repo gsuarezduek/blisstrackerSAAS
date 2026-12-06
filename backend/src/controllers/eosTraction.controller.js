@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { privateTaskError } = require('../lib/projectAccess')
 const { todayString } = require('../utils/dates')
 const { assertActiveMember } = require('../lib/assertActiveMember')
 const { buildRecurrenceParams, firstScheduledDate, spawnInstance } = require('../services/recurrence.service')
@@ -410,7 +411,7 @@ async function sendTodoToDashboard(req, res, next) {
     if (todo.taskId)   return res.status(409).json({ error: 'Este To-Do ya tiene una tarea vinculada' })
 
     const [project, member] = await Promise.all([
-      prisma.project.findFirst({ where: { id: projectId, workspaceId, active: true }, select: { id: true } }),
+      prisma.project.findFirst({ where: { id: projectId, workspaceId, active: true }, select: { id: true, isPrivate: true } }),
       prisma.workspaceMember.findUnique({
         where:  { workspaceId_userId: { workspaceId, userId: todo.ownerId } },
         select: { active: true },
@@ -418,6 +419,9 @@ async function sendTodoToDashboard(req, res, next) {
     ])
     if (!project)               return res.status(400).json({ error: 'Proyecto inválido' })
     if (!member || !member.active) return res.status(400).json({ error: 'El responsable no es un miembro activo del workspace' })
+    // Proyecto privado: misma barrera que POST /api/tasks (lib/projectAccess.js).
+    const privateErr = await privateTaskError(req, project, todo.ownerId)
+    if (privateErr) return res.status(privateErr.status).json({ error: privateErr.error, code: privateErr.code })
 
     // WorkDay de hoy del responsable (crear si falta — mismo patrón que tasks.create).
     const workDay = await ensureWorkDay(todo.ownerId, workspaceId, today)

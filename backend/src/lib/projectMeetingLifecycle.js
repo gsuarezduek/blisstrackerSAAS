@@ -1,6 +1,7 @@
 const prisma = require('./prisma')
 const { todayString } = require('../utils/dates')
 const { SYSTEM_TYPES, postProjectSystemMessage } = require('./chatSystemMessage')
+const { canOpenPrivateProject } = require('./projectAccess')
 
 // "45 min" o "1h 20min" — para el mensaje de sistema del chat al cerrar una reunión.
 function durationLabel(mins) {
@@ -70,18 +71,23 @@ async function sendOwnedTodosToDashboard(meeting) {
   const pending = (meeting.todos || []).filter(t => t.ownerId && !t.taskId)
   if (!pending.length) return
 
-  const [workspace, activeMembers] = await Promise.all([
+  const [workspace, activeMembers, project] = await Promise.all([
     prisma.workspace.findUnique({ where: { id: meeting.workspaceId }, select: { timezone: true } }),
     prisma.workspaceMember.findMany({
       where:  { workspaceId: meeting.workspaceId, userId: { in: [...new Set(pending.map(t => t.ownerId))] }, active: true },
       select: { userId: true },
     }),
+    prisma.project.findUnique({ where: { id: meeting.projectId }, select: { isPrivate: true } }),
   ])
   const activeIds = new Set(activeMembers.map(m => m.userId))
   const tz = workspace?.timezone
 
   for (const todo of pending) {
     if (!activeIds.has(todo.ownerId)) continue
+    // El responsable se validó al asignarlo, pero el equipo de un proyecto privado
+    // pudo cambiar después: quien ya no puede abrirlo no recibe la tarea (el to-do
+    // queda sin enviar, como con un responsable desactivado).
+    if (project?.isPrivate && !(await canOpenPrivateProject(meeting.workspaceId, meeting.projectId, todo.ownerId))) continue
     try {
       await createDashboardTaskForTodo(todo, { projectId: meeting.projectId, workspaceId: meeting.workspaceId, tz, requesterId: null })
     } catch (e) {

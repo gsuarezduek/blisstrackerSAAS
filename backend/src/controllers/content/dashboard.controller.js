@@ -1,4 +1,5 @@
 const prisma = require('../../lib/prisma')
+const { privateTaskError } = require('../../lib/projectAccess')
 const { todayString } = require('../../utils/dates')
 const { emitPieceUpdated, formatPiece, loadPiece, resolveCtx } = require('./_shared')
 
@@ -47,6 +48,10 @@ async function sendToDashboard(req, res, next) {
       select: { active: true },
     })
     if (!member || !member.active) return res.status(400).json({ error: 'El responsable no es un miembro activo del workspace' })
+    // Proyecto privado: misma barrera que POST /api/tasks (lib/projectAccess.js).
+    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, isPrivate: true } })
+    const privateErr = await privateTaskError(req, project, piece.ownerId)
+    if (privateErr) return res.status(privateErr.status).json({ error: privateErr.error, code: privateErr.code })
 
     // El tramo anterior quedó sin cerrar (nunca se empezó, o se pausó/bloqueó):
     // se completa solo al hacer el handoff — no debe quedar colgado en el

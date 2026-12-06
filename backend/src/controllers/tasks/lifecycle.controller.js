@@ -3,7 +3,7 @@ const { todayString } = require('../../utils/dates')
 const {
   buildRecurrenceParams, firstScheduledDate, spawnInstance,
 } = require('../../services/recurrence.service')
-const { isAdmin, canWrite, isProjectMember } = require('../../lib/projectAccess')
+const { isAdmin, canWrite, privateTaskError } = require('../../lib/projectAccess')
 const { resolveMentions } = require('../../lib/mentions')
 const { emitTo } = require('../../lib/socket')
 const { nextOnTaskDone } = require('../../lib/contentCatalog')
@@ -188,14 +188,9 @@ async function create(req, res, next) {
     // el destinatario vería en su dashboard una tarea de un proyecto al que no puede
     // entrar, o alguien de afuera podría crear tareas "a ciegas" en un proyecto cuyo
     // contenido no puede ver).
-    if (project.isPrivate && !isAdmin(req)) {
-      if (!(await isProjectMember(project.id, requesterId))) {
-        return res.status(403).json({ error: 'Este proyecto es privado: no formás parte del equipo', code: 'PROJECT_PRIVATE' })
-      }
-      if (userId !== requesterId && !(await isProjectMember(project.id, userId))) {
-        return res.status(400).json({ error: 'Este proyecto es privado: la persona asignada debe ser del equipo del proyecto' })
-      }
-    }
+    // Criterio único en lib/projectAccess.js (privateTaskError).
+    const privateErr = await privateTaskError(req, project, userId)
+    if (privateErr) return res.status(privateErr.status).json({ error: privateErr.error, code: privateErr.code })
 
     // ── Agentes IA ───────────────────────────────────────────────────────────
     // createdByAgentId: lo setea solo el backend si la request viene por MCP.
@@ -908,14 +903,9 @@ async function editTask(req, res, next) {
     const effectiveProject = targetProject
       ?? await prisma.project.findUnique({ where: { id: task.projectId }, select: { id: true, isPrivate: true } })
     const reassignTo = targetUserId != null && Number(targetUserId) !== task.userId ? Number(targetUserId) : null
-    if ((data.projectId != null || reassignTo != null) && effectiveProject?.isPrivate && !isAdmin(req)) {
-      if (!(await isProjectMember(effectiveProject.id, requesterId))) {
-        return res.status(403).json({ error: 'Este proyecto es privado: no formás parte del equipo', code: 'PROJECT_PRIVATE' })
-      }
-      const assigneeId = reassignTo ?? task.userId
-      if (assigneeId !== requesterId && !(await isProjectMember(effectiveProject.id, assigneeId))) {
-        return res.status(400).json({ error: 'Este proyecto es privado: la persona asignada debe ser del equipo del proyecto' })
-      }
+    if (data.projectId != null || reassignTo != null) {
+      const privateErr = await privateTaskError(req, effectiveProject, reassignTo ?? task.userId)
+      if (privateErr) return res.status(privateErr.status).json({ error: privateErr.error, code: privateErr.code })
     }
 
     // ── Responsable ── (debe ser miembro activo del workspace; se re-engancha al

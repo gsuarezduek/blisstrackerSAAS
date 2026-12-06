@@ -7,6 +7,8 @@ jest.mock('../../src/lib/prisma', () => ({
   workDay:            { findUnique: jest.fn(), create: jest.fn() },
   projectMeetingTodo: { update: jest.fn(), findUnique: jest.fn() },
   notification:       { create: jest.fn() },
+  project:            { findUnique: jest.fn().mockResolvedValue({ isPrivate: false }) },
+  projectMember:      { findUnique: jest.fn() },
 }))
 jest.mock('../../src/lib/chatSystemMessage', () => ({
   SYSTEM_TYPES: { MEETING_HELD: 'MEETING_HELD' },
@@ -83,6 +85,19 @@ describe('projectMeetingLifecycle.closeMeeting', () => {
     const meeting = makeMeeting({ todos: [{ id: 1, title: 'X', ownerId: 5, taskId: null }] })
     prisma.workspace.findUnique.mockResolvedValue({ timezone: 'UTC' })
     prisma.workspaceMember.findMany.mockResolvedValue([]) // nadie activo
+
+    await closeMeeting(meeting)
+
+    expect(prisma.task.create).not.toHaveBeenCalled()
+  })
+
+  it('proyecto privado: no envía el to-do de quien ya no es del equipo (ni admin)', async () => {
+    const meeting = makeMeeting({ todos: [{ id: 1, title: 'X', ownerId: 5, taskId: null }] })
+    prisma.workspace.findUnique.mockResolvedValue({ timezone: 'UTC' })
+    prisma.workspaceMember.findMany.mockResolvedValue([{ userId: 5 }])
+    prisma.project.findUnique.mockResolvedValueOnce({ isPrivate: true })
+    prisma.projectMember.findUnique.mockResolvedValue(null)
+    prisma.workspaceMember.findUnique.mockResolvedValue({ role: 'member' })
 
     await closeMeeting(meeting)
 
