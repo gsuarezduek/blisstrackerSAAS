@@ -3,6 +3,7 @@ import api from '../../api/client'
 import { useFeatureFlag } from '../../hooks/useFeatureFlag'
 import useMembers from '../../hooks/useMembers'
 import { connectSocket } from '../../lib/socket'
+import { fetchLatestMessages, mergeMessages } from '../../lib/whatsappRealtime'
 import WhatsappMessageList from './WhatsappMessageList'
 import WhatsappMessageInput from './WhatsappMessageInput'
 import WhatsappBotToggle from './WhatsappBotToggle'
@@ -136,9 +137,14 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
     const socket = connectSocket()
     if (!socket) return
 
-    function onMessage({ conversationId, message }) {
+    // El evento trae solo ids (ver lib/whatsappRealtime.js): el mensaje se pide.
+    function onMessage({ conversationId }) {
       if (conversationId !== conversationIdRef.current) return
-      setMessages(prev => (prev.some(m => m.id === message.id) ? prev : [...prev, message]))
+      fetchLatestMessages(conversationId)
+        .then(latest => {
+          if (conversationId === conversationIdRef.current) setMessages(prev => mergeMessages(prev, latest))
+        })
+        .catch(() => {})
       // El leído es de todo el equipo: si nadie mira esta pestaña, no se marca.
       if (document.visibilityState === 'visible') {
         api.post(`/whatsapp/conversations/${conversationId}/read`).catch(() => {})

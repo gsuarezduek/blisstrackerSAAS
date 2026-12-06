@@ -1,0 +1,25 @@
+import api from '../api/client'
+
+/**
+ * `whatsapp:message` llega a todo el workspace con solo `{ conversationId, messageId }`:
+ * los chats son de Ventas y la sala no distingue quién tiene acceso. Quien tiene el
+ * chat abierto pide la última página por HTTP (que valida el acceso) y la mezcla
+ * con lo que ya muestra. Lo usan WhatsappTab y WhatsappLeadCard.
+ */
+
+// Corta a propósito: solo hace falta lo que llegó desde el último render.
+const LATEST_LIMIT = 20
+
+export async function fetchLatestMessages(conversationId) {
+  const { data } = await api.get(`/whatsapp/conversations/${conversationId}/messages`, { params: { limit: LATEST_LIMIT } })
+  return data.messages ?? []
+}
+
+// Suma los que faltan, en orden de id. No pisa los que ya están: un `whatsapp:status`
+// pudo haberles actualizado la tilde después de que salió el pedido.
+export function mergeMessages(prev, incoming) {
+  const known = new Set(prev.map(m => m.id))
+  const added = incoming.filter(m => !known.has(m.id))
+  if (!added.length) return prev
+  return [...prev, ...added].sort((a, b) => a.id - b.id)
+}

@@ -68,6 +68,9 @@ describe('sendMessage vía agente', () => {
     expect(prisma.whatsappMessage.create.mock.calls[0][0].data).toMatchObject({ senderType: 'user', senderUserId: 2, senderAgentId: AGENT.id })
     expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toMatchObject({ botEnabled: false, agentControlId: AGENT.id, botReplyDueAt: null })
     expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:bot', { conversationId: 3, botEnabled: false, agentControl: AGENT, agentControlName: null })
+    // El mensaje no viaja por el socket (la sala es de todo el workspace, no solo
+    // de quien tiene Ventas): solo los ids, y el cliente lo pide por HTTP.
+    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:message', { conversationId: 3, messageId: 50 })
     // No marca leída la conversación para el dueño
     expect(markConversationRead).not.toHaveBeenCalled()
     expect(logLeadEvent.mock.calls[0][0].content).toContain('vía su agente «Grok ventas»')

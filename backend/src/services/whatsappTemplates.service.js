@@ -137,7 +137,7 @@ async function sendTemplateToConversation({ workspaceId, conversation, account, 
   // El motor de reglas (senderUserId null) no: nadie del equipo la miró.
   if (senderUserId) await markConversationRead(conversation.id, message.id)
 
-  emitTo(`workspace:${workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, message })
+  emitTo(`workspace:${workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
   return { message, content }
 }
 

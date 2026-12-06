@@ -421,7 +421,7 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
   })
 
   await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
-  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, message })
+  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
 
   if (result.escalate) {
     await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { botEnabled: false } })

@@ -120,14 +120,10 @@ async function handleInboundMessage(account, event) {
     }
   }
 
-  const fullMessage = !isReaction && event.mediaId
-    ? await prisma.whatsappMessage.findUnique({
-        where: { id: message.id },
-        include: { media: true, reactionTo: { select: { id: true, content: true, direction: true } } },
-      })
-    : message
-
-  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, message: fullMessage })
+  // Solo ids: la sala es de todo el workspace y los chats de WhatsApp son de Ventas.
+  // Quien tiene el chat abierto pide los mensajes nuevos por HTTP, que valida el
+  // acceso (ver docs/claude/chat.md, "Qué viaja por el socket").
+  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
 
   // Conversación marcada como spam (ver toggleBlock en conversations.controller.js):
   // el mensaje se sigue guardando como evidencia, pero no genera ruido — ni
@@ -293,14 +289,7 @@ async function handleOutboundEcho(account, event) {
     }
   }
 
-  const fullMessage = !isReaction && event.mediaId
-    ? await prisma.whatsappMessage.findUnique({
-        where: { id: message.id },
-        include: { media: true, reactionTo: { select: { id: true, content: true, direction: true } } },
-      })
-    : message
-
-  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, message: fullMessage })
+  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
 }
 
 async function handleStatusUpdate(account, event) {

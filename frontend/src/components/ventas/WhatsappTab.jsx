@@ -4,6 +4,7 @@ import api from '../../api/client'
 import { notifyNavCountsChanged } from '../../hooks/useNavCounts'
 import { useAuth } from '../../context/AuthContext'
 import { connectSocket } from '../../lib/socket'
+import { fetchLatestMessages, mergeMessages } from '../../lib/whatsappRealtime'
 import LoadingSpinner from '../LoadingSpinner'
 import WhatsappConnectForm from './WhatsappConnectForm'
 import WhatsappConversationList, { CONVERSATION_FILTERS } from './WhatsappConversationList'
@@ -240,9 +241,14 @@ export default function WhatsappTab({ onOpenLead }) {
     const socket = connectSocket()
     if (!socket) return
 
-    function onMessage({ conversationId, message }) {
+    // El evento trae solo ids (ver lib/whatsappRealtime.js): el mensaje se pide.
+    function onMessage({ conversationId }) {
       if (conversationId === activeIdRef.current) {
-        setMessages(prev => (prev.some(m => m.id === message.id) ? prev : [...prev, message]))
+        fetchLatestMessages(conversationId)
+          .then(latest => {
+            if (conversationId === activeIdRef.current) setMessages(prev => mergeMessages(prev, latest))
+          })
+          .catch(() => {})
         // El leído es de todo el equipo: un chat abierto en una pestaña que nadie
         // está mirando no puede marcarles leído lo que entra (ver onVisible).
         if (document.visibilityState === 'visible') {

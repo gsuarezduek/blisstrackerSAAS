@@ -285,7 +285,7 @@ async function sendMessage(req, res, next) {
     // agente haya respondido no significa que una persona la haya leído.
     if (!agentId) await markConversationRead(conversation.id, message.id)
 
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, message })
+    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
     if (agentId) {
       emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: conversation.id, botEnabled: false, agentControl: message.senderAgent, agentControlName: message.senderAgentName })
     }
@@ -418,7 +418,7 @@ async function sendMedia(req, res, next) {
     await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date(), botReplyDueAt: null } })
     await markConversationRead(conversation.id, message.id)
 
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, message })
+    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
 
     if (conversation.contactId) {
       const lead = await prisma.lead.findFirst({

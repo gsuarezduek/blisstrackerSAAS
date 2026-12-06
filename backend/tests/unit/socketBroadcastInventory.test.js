@@ -59,9 +59,6 @@ function workspaceEmits() {
   return out
 }
 
-// Todavía mandan el registro entero; cada corrección los saca de acá.
-const PENDING = new Set(['whatsapp:message'])
-
 const emits = workspaceEmits()
 
 test('el inventario encuentra las emisiones', () => {
@@ -78,6 +75,6 @@ test('ningún evento a todo el workspace queda sin revisar', () => {
 })
 
 test('los payloads llevan identificadores, no el registro entero', () => {
-  const leaky = emits.filter(e => !PENDING.has(e.event) && LEAKY.test(e.payload)).map(e => `${e.where} ${e.event} ${e.payload}`)
+  const leaky = emits.filter(e => LEAKY.test(e.payload)).map(e => `${e.where} ${e.event} ${e.payload}`)
   expect(leaky).toEqual([])
 })
