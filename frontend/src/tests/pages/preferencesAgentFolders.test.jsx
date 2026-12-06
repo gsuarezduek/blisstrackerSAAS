@@ -23,6 +23,7 @@ const tokens = [
   { id: 10, label: 'Redactor', description: 'Escribe notas', folderId: 1, lastUsedAt: '2026-12-01', workReminderMins: 30, authFailures: [] },
   { id: 11, label: 'Reportes', folderId: 2, lastUsedAt: '2026-12-01', webhookUrl: 'https://h.example.com', authFailures: [] },
   { id: 12, label: 'Suelto', folderId: null, lastUsedAt: null, authFailures: [] },
+  { id: 13, label: 'Viejo', folderId: null, lastUsedAt: '2026-01-10', authFailures: [] },
 ]
 const projects = [
   { id: 3, name: 'Cliente X', active: true, members: [{ user: { id: 7 } }] },
@@ -73,7 +74,7 @@ describe('Preferencias → Agentes IA con carpetas', () => {
     renderPage()
     await screen.findByText('Redactor')
     const headers = screen.getAllByRole('button', { expanded: true }).map(b => b.textContent)
-    expect(headers.filter(t => /Contenido|Cliente X|Sin carpeta/.test(t))).toEqual(['Contenido1', 'Cliente X1', 'Sin carpeta1'])
+    expect(headers.filter(t => /Contenido|Cliente X|Sin carpeta/.test(t))).toEqual(['Contenido1', 'Cliente X1', 'Sin carpeta2'])
     expect(screen.getByRole('link', { name: 'Proyecto' })).toHaveAttribute('href', '/proyectos/3')
   })
 
@@ -162,5 +163,56 @@ describe('Preferencias → Agentes IA con carpetas', () => {
     expect(screen.getByText(/de Ana · Cliente X/)).toBeInTheDocument()
     expect(screen.queryByText('Ajeno')).toBeNull()
     expect(screen.getByRole('link', { name: /Agregar a mi cuenta/ })).toHaveAttribute('href', 'https://grok.com/share/a')
+  })
+
+  it('duplicar: copia con nombre y carpeta, y revela el token nuevo', async () => {
+    api.post.mockResolvedValue({ data: { id: 20, label: 'Redactor B', token: 'tok_nuevo' } })
+    renderPage()
+    await screen.findByText('Redactor')
+    fireEvent.click(within(screen.getByTestId('agent-row-10')).getByRole('button', { name: 'Más acciones' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicar…' }))
+    const dialog = screen.getByRole('dialog')
+    // Por default: "(copia)" y la misma carpeta que el original.
+    expect(within(dialog).getByLabelText('Nombre')).toHaveValue('Redactor (copia)')
+    expect(within(dialog).getByLabelText('Carpeta')).toHaveValue('1')
+    fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: 'Redactor B' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Duplicar' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/mcp-tokens/10/duplicate', { label: 'Redactor B', folderId: 1 }))
+    expect(await screen.findByText('tok_nuevo')).toBeInTheDocument()
+  })
+
+  it('dormidos: el filtro deja solo los que no se usan hace más de 30 días', async () => {
+    renderPage()
+    await screen.findByText('Viejo')
+    // "Suelto" nunca se conectó pero no sabemos cuándo se creó: no cuenta.
+    const toggle = screen.getByRole('button', { name: /Dormidos · 1/ })
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Viejo')).toBeInTheDocument()
+    expect(screen.getByText('Dormido')).toBeInTheDocument()
+    expect(screen.queryByText('Redactor')).toBeNull()
+  })
+
+  it('seleccionar varios: revocar y mover en bloque solo lo visible', async () => {
+    const confirmSpy = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirmSpy)
+    renderPage()
+    await screen.findByText('Redactor')
+    fireEvent.click(screen.getByRole('button', { name: 'Seleccionar varios' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Redactor' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Suelto' }))
+    // Tildar no despliega la fila.
+    expect(screen.queryByText(/Recordarle registrar/)).toBeNull()
+    expect(screen.getByText('2 seleccionados')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Mover a'), { target: { value: 'none' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Mover' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/mcp-tokens/bulk-move', { agentIds: [10, 12], folderId: null }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Seleccionar varios' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar Reportes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Revocar' }))
+    expect(confirmSpy.mock.calls.at(-1)[0]).toMatch(/Revocar 1 agente\?/)
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/mcp-tokens/bulk-revoke', { agentIds: [11] }))
   })
 })

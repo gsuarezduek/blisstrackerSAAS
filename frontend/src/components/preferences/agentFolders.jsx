@@ -140,3 +140,47 @@ export function MoveToDialog({ token, folders, onPick, onClose, busy }) {
     </div>
   )
 }
+
+/**
+ * Duplicar un agente: nombre (por default "<nombre> (copia)") y carpeta (por default la
+ * del original). El backend copia descripción, rol, color, recordatorio, canales y si es
+ * compartible; el secret del webhook es nuevo y el link para compartir no se copia.
+ */
+export function DuplicateAgentDialog({ token, folders, onSubmit, onClose, busy }) {
+  const active = folders.filter(f => !f.archivedAt)
+  const [label, setLabel] = useState(`${token.label || `Agente #${token.id}`} (copia)`)
+  const [folderId, setFolderId] = useState(active.some(f => f.id === token.folderId) ? String(token.folderId) : '')
+  const submit = () => onSubmit({ label: label.trim(), folderId: folderId ? Number(folderId) : null })
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm p-4" onClick={e => e.stopPropagation()}
+        role="dialog" aria-label={`Duplicar ${token.label || 'agente'}`}>
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Duplicar «{token.label || '(sin nombre)'}»</h3>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-3">
+          Se copian la descripción, el rol, el color, el recordatorio y los avisos. El agente nuevo tiene su propio token
+          (lo vas a ver una sola vez) y, si es compartible, le falta cargar su propio link.
+        </p>
+        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1" htmlFor="dup-label">Nombre</label>
+        <input id="dup-label" autoFocus value={label} onChange={e => setLabel(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && label.trim() && !busy) submit() }}
+          className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white mb-3" />
+        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1" htmlFor="dup-folder">Carpeta</label>
+        <select id="dup-folder" value={folderId} onChange={e => setFolderId(e.target.value)}
+          className="w-full px-2 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
+          <option value="">Sin carpeta</option>
+          {active.map(f => <option key={f.id} value={f.id}>{folderDisplayName(f)}</option>)}
+        </select>
+        <div className="flex gap-2 mt-4">
+          <button type="button" onClick={onClose}
+            className="flex-1 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-xl py-2">
+            Cancelar
+          </button>
+          <button type="button" disabled={busy || !label.trim()} onClick={submit}
+            className="flex-1 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-sm font-medium rounded-xl py-2">
+            {busy ? 'Duplicando…' : 'Duplicar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

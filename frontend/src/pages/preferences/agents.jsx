@@ -4,9 +4,10 @@ import { useAuth } from '../../context/AuthContext'
 import { invalidateMyAgents } from '../../hooks/useMyAgents'
 import { WakeConfigCard } from '../../components/preferences/agentChannels'
 import { AgentRow, TokenAlert, fmtDate } from '../../components/preferences/agentRow'
-import { FolderNameInput, FolderHeader, MoveToDialog } from '../../components/preferences/agentFolders'
+import { FolderNameInput, FolderHeader, MoveToDialog, DuplicateAgentDialog } from '../../components/preferences/agentFolders'
 import {
   groupAgents, linkableProjects, folderDisplayName, teamExitWarning, loadCollapsed, saveCollapsed, teamShareableAgents,
+  isDormant, DORMANT_DAYS,
 } from '../../lib/agentFolders'
 import useAgentRoster from '../../hooks/useAgentRoster'
 import AgentAvatar from '../../components/ui/AgentAvatar'
@@ -67,6 +68,15 @@ export default function AgentsTab() {
   const [showRevoked,  setShowRevoked]  = useState(false)
   const [showArchived, setShowArchived] = useState(false)
 
+  // Limpieza: filtro de dormidos y selección múltiple para revocar o mover varios.
+  const [dormantOnly,   setDormantOnly]   = useState(false)
+  const [selectMode,    setSelectMode]    = useState(false)
+  const [selected,      setSelected]      = useState(() => new Set())
+  const [bulkFolderId,  setBulkFolderId]  = useState('')
+  const [bulkBusy,      setBulkBusy]      = useState(false)
+  const [duplicating,   setDuplicating]   = useState(null) // token
+  const [dupBusy,       setDupBusy]       = useState(false)
+
   function load() {
     return Promise.all([api.get('/mcp-tokens'), api.get('/agent-folders')])
       .then(([t, f]) => { setTokens(t.data); setFolders(f.data) })
@@ -91,11 +101,18 @@ export default function AgentsTab() {
     projects: projects ?? [], folders, userId: authUser?.id, isAdmin: !!authUser?.isAdmin, query: q, excludeFolderId,
   })
 
+  const dormantCount = tokens.filter(t => isDormant(t)).length
+  // Si ya no quedan dormidos (se revocaron), el filtro se apaga solo: su botón desaparece.
+  const onlyDormant = dormantOnly && dormantCount > 0
   const { sections, archived, revoked: revocados } = useMemo(
-    () => groupAgents({ tokens, folders, query }), [tokens, folders, query],
+    () => groupAgents({ tokens, folders, query, dormantOnly: onlyDormant }), [tokens, folders, query, onlyDormant],
   )
   const activeFolders = folders.filter(f => !f.archivedAt)
-  const searching = !!query.trim()
+  const searching = !!query.trim() || onlyDormant
+  // Las acciones en bloque actúan solo sobre lo seleccionado que está a la vista: un
+  // filtro o una búsqueda no dejan agentes "seleccionados a ciegas".
+  const visibleIds = [...sections, ...(showArchived ? archived : [])].flatMap(sec => sec.agents.map(t => t.id))
+  const selectedVisible = visibleIds.filter(id => selected.has(id))
 
   function fail(err, fallback) {
     setError(err.response?.data?.error || fallback)
@@ -279,6 +296,59 @@ export default function AgentsTab() {
     }
   }
 
+  // ─── Limpieza: selección múltiple ────────────────────────────────────────────
+  function toggleSelected(id) {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }
+
+  function exitSelect() {
+    setSelectMode(false)
+    setSelected(new Set())
+    setBulkFolderId('')
+  }
+
+  async function bulkCall(fn, fallback) {
+    setBulkBusy(true)
+    setError('')
+    try { await fn(); exitSelect(); await load() }
+    catch (err) { fail(err, fallback) }
+    finally { setBulkBusy(false) }
+  }
+
+  function bulkRevoke() {
+    const n = selectedVisible.length
+    if (!confirm(`¿Revocar ${n} ${n === 1 ? 'agente' : 'agentes'}? Dejan de funcionar de inmediato.`)) return
+    bulkCall(async () => {
+      await api.post('/mcp-tokens/bulk-revoke', { agentIds: selectedVisible })
+      invalidateMyAgents()
+    }, 'No se pudieron revocar.')
+  }
+
+  function bulkMove() {
+    const folderId = bulkFolderId === 'none' ? null : Number(bulkFolderId)
+    bulkCall(() => api.post('/mcp-tokens/bulk-move', { agentIds: selectedVisible, folderId }), 'No se pudieron mover.')
+  }
+
+  async function handleDuplicate({ label, folderId }) {
+    setDupBusy(true)
+    setError('')
+    try {
+      const { data } = await api.post(`/mcp-tokens/${duplicating.id}/duplicate`, { label, folderId })
+      invalidateMyAgents()
+      setDuplicating(null)
+      setRevealed({ token: data.token, label: data.label })
+      load()
+    } catch (err) {
+      fail(err, 'No se pudo duplicar el agente.')
+    } finally {
+      setDupBusy(false)
+    }
+  }
+
   // Arrastrar y soltar (solo computadora): cada sección activa es un destino. En el
   // celular el camino es "Mover a…" del menú de la fila.
   function dropProps(section) {
@@ -340,13 +410,18 @@ export default function AgentsTab() {
                 expanded={expandedId === t.id}
                 onToggle={() => setExpandedId(id => (id === t.id ? null : t.id))}
                 onMove={() => setMoving(t)}
+                onDuplicate={() => setDuplicating(t)}
+                selectable={selectMode}
+                selected={selected.has(t.id)}
+                onSelect={() => toggleSelected(t.id)}
+                dormant={isDormant(t)}
                 onRotate={() => handleRotate(t)}
                 onRevoke={() => handleRevoke(t)}
                 onReminderChange={mins => handleReminderChange(t.id, mins)}
                 onSaved={updated => setTokens(prev => prev.map(x => (x.id === updated.id ? { ...x, ...updated } : x)))}
                 busy={busyId === t.id}
                 savingReminder={savingId === t.id}
-                draggable
+                draggable={!selectMode}
                 onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = 'move' }}
               />
             ))}
@@ -412,6 +487,51 @@ export default function AgentsTab() {
           </button>
         </div>
 
+        {(dormantCount > 0 || hasLive) && (
+          <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
+            {dormantCount > 0 && (
+              <button type="button" aria-pressed={onlyDormant} onClick={() => setDormantOnly(!onlyDormant)}
+                title={`Sin uso hace más de ${DORMANT_DAYS} días`}
+                className={`rounded-full px-2.5 py-1 font-medium border transition-colors ${onlyDormant
+                  ? 'bg-gray-700 text-white border-gray-700 dark:bg-gray-200 dark:text-gray-900'
+                  : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
+                Dormidos · {dormantCount}
+              </button>
+            )}
+            {hasLive && (
+              <button type="button" onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
+                className="rounded-full px-2.5 py-1 font-medium border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                {selectMode ? 'Cancelar selección' : 'Seleccionar varios'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {selectMode && (
+          <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 mb-3 rounded-xl border border-primary-200 dark:border-primary-800 bg-primary-50 dark:bg-primary-900/30 p-2 text-sm">
+            <span className="font-medium text-gray-700 dark:text-gray-200">{selectedVisible.length} {selectedVisible.length === 1 ? 'seleccionado' : 'seleccionados'}</span>
+            <button type="button" className="text-xs text-primary-700 dark:text-primary-400 hover:underline"
+              onClick={() => setSelected(new Set(visibleIds))}>
+              Todos los visibles
+            </button>
+            <span className="flex-1" />
+            <select value={bulkFolderId} onChange={e => setBulkFolderId(e.target.value)} aria-label="Mover a"
+              className="px-2 py-1.5 text-xs border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white max-w-[11rem]">
+              <option value="">Mover a…</option>
+              {activeFolders.map(f => <option key={f.id} value={f.id}>{folderDisplayName(f)}</option>)}
+              <option value="none">Sin carpeta</option>
+            </select>
+            <button type="button" disabled={bulkBusy || !selectedVisible.length || !bulkFolderId} onClick={bulkMove}
+              className="text-xs px-3 py-1.5 rounded-lg font-medium bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 disabled:opacity-50">
+              Mover
+            </button>
+            <button type="button" disabled={bulkBusy || !selectedVisible.length} onClick={bulkRevoke}
+              className="text-xs px-3 py-1.5 rounded-lg font-medium bg-red-600 hover:bg-red-700 text-white disabled:opacity-50">
+              Revocar
+            </button>
+          </div>
+        )}
+
         {newFolderOpen && (
           <div className="mb-3">
             <FolderNameInput
@@ -465,7 +585,9 @@ export default function AgentsTab() {
               </p>
             )}
             {searching && sections.length === 0 && archived.length === 0 && revocados.length === 0 && (
-              <p className="text-sm text-gray-400 dark:text-gray-500">Ningún agente coincide con «{query.trim()}».</p>
+              <p className="text-sm text-gray-400 dark:text-gray-500">
+                {query.trim() ? `Ningún agente coincide con «${query.trim()}».` : 'No hay agentes dormidos en las carpetas visibles.'}
+              </p>
             )}
 
             {sections.map(renderSection)}
@@ -555,6 +677,16 @@ export default function AgentsTab() {
       </div>
 
       <WakeConfigCard />
+
+      {duplicating && (
+        <DuplicateAgentDialog
+          token={duplicating}
+          folders={folders}
+          busy={dupBusy}
+          onSubmit={handleDuplicate}
+          onClose={() => setDuplicating(null)}
+        />
+      )}
 
       {moving && (
         <MoveToDialog

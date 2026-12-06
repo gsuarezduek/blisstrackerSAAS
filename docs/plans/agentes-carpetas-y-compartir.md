@@ -170,6 +170,11 @@ McpToken.shareUrl   String?
 
 ## Fase 4 (opcional): extras de gestión
 
+> **Estado (6/12/2026): implementada.** Duplicar (`POST /api/mcp-tokens/:id/duplicate`) copia lo que dice el plan
+> salvo el link para compartir, que apunta al agente original (la copia queda compartible sin link). Limpieza:
+> "Dormido" a los 30 días, filtro, selección múltiple con `bulk-revoke` y `bulk-move`, que actúan solo sobre lo
+> seleccionado que está a la vista.
+
 - **Duplicar agente:** crea "SEO – Proyecto B" copiando descripción, rol, color, recordatorio, canales (sin el secreto del webhook: generar uno nuevo) y `shareable` de otro agente, con un token nuevo revelado una vez, y permite elegir la carpeta.
 - **Limpieza:** marcar agentes "dormidos" (sin uso hace más de 30 días), y revocar o mover varios a la vez con selección múltiple.
 

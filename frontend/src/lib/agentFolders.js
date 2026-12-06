@@ -9,6 +9,18 @@ export function folderDisplayName(folder) {
   return folder?.project?.name || folder?.name || ''
 }
 
+// "Dormido": sin uso hace más de 30 días (o creado hace más de 30 y nunca conectado).
+// Es una marca para la limpieza, no un estado: el agente sigue andando igual.
+export const DORMANT_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export function isDormant(token, now = Date.now()) {
+  if (!token || token.revokedAt) return false
+  const ref = token.lastUsedAt || token.createdAt
+  if (!ref) return false
+  return now - new Date(ref).getTime() > DORMANT_DAYS * DAY_MS
+}
+
 function matchesAgent(token, query) {
   if (!query?.trim()) return true
   return matchesAnyField([token.label, token.description], query)
@@ -22,10 +34,11 @@ function matchesAgent(token, query) {
  * Con búsqueda, solo quedan las secciones con algún agente que coincida; sin búsqueda
  * se muestran también las carpetas vacías (para poder mover agentes ahí).
  */
-export function groupAgents({ tokens, folders, query = '' }) {
-  const searching = !!query.trim()
-  const live = tokens.filter(t => !t.revokedAt)
-  const revoked = tokens.filter(t => t.revokedAt).filter(t => matchesAgent(t, query))
+export function groupAgents({ tokens, folders, query = '', dormantOnly = false, now = Date.now() }) {
+  // "Solo dormidos" filtra como una búsqueda: quedan solo las secciones con alguno.
+  const searching = !!query.trim() || dormantOnly
+  const live = tokens.filter(t => !t.revokedAt && (!dormantOnly || isDormant(t, now)))
+  const revoked = dormantOnly ? [] : tokens.filter(t => t.revokedAt).filter(t => matchesAgent(t, query))
 
   const active = folders.filter(f => !f.archivedAt)
   const archivedFolders = folders.filter(f => f.archivedAt)

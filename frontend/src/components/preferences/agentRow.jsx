@@ -95,8 +95,9 @@ function StatusIcons({ token }) {
  * React suben por el árbol de componentes aunque el menú se dibuje en un portal.
  */
 export function AgentRow({
-  token, expanded, onToggle, onMove, onRotate, onRevoke, onReminderChange, onSaved,
+  token, expanded, onToggle, onMove, onDuplicate, onRotate, onRevoke, onReminderChange, onSaved,
   busy, savingReminder, draggable = false, onDragStart,
+  selectable = false, selected = false, onSelect, dormant = false,
 }) {
   return (
     <div
@@ -113,12 +114,29 @@ export function AgentRow({
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
         className="flex items-center gap-2.5 px-3 py-2 cursor-pointer"
       >
+        {selectable && (
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onSelect?.()}
+            onClick={e => e.stopPropagation()}
+            onKeyDown={e => e.stopPropagation()}
+            aria-label={`Seleccionar ${token.label || 'agente'}`}
+            className="rounded border-gray-300 text-primary-600 focus:ring-primary-500 flex-shrink-0"
+          />
+        )}
         <Icon as={ChevronRight} size={14} className={`text-gray-400 flex-shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`} />
         <AgentAvatar agent={token} size="sm" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{token.label || '(sin nombre)'}</span>
             {token.teamRole && <RoleBadge role={token.teamRole} linkToRole={false} className="flex-shrink-0" />}
+            {dormant && (
+              <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-gray-200 dark:bg-gray-600 text-gray-600 dark:text-gray-300 flex-shrink-0"
+                title="Sin uso hace más de 30 días">
+                Dormido
+              </span>
+            )}
           </div>
           <p className="text-xs text-gray-400 dark:text-gray-500 truncate">
             {token.description ? `${token.description} · ` : ''}Último uso: {timeAgo(token.lastUsedAt)}
@@ -128,6 +146,7 @@ export function AgentRow({
         <div onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
           <OverflowMenu items={busy ? [] : [
             { label: 'Mover a…', onClick: onMove },
+            { label: 'Duplicar…', onClick: onDuplicate },
             { label: 'Rotar token', onClick: onRotate },
             { label: 'Revocar', onClick: onRevoke, danger: true },
           ]} />

@@ -1460,7 +1460,12 @@ En **Preferencias → Agentes IA** podés agrupar tus agentes en carpetas (son t
 
 Si armaste un agente en Grok que le sirve a otros, abrí su fila en **Preferencias → Agentes IA**, encendé **"¿Es un agente que podés compartir con el equipo?"** y pegá su link para compartir. Tus compañeros de proyecto lo van a ver marcado como **Compartido**, con el botón **Agregar a mi cuenta** (en el equipo del proyecto, en su ficha y en Preferencias → "Agentes del equipo que podés agregar"). Apagarlo lo deja de mostrar, pero el link queda guardado.
 
-Para que trabaje en BlissTracker, cada persona lo conecta con **su propio token**: lo que haga queda a nombre de quien lo usa.`,
+Para que trabaje en BlissTracker, cada persona lo conecta con **su propio token**: lo que haga queda a nombre de quien lo usa.
+
+## Duplicar y limpiar
+
+- **Duplicar…** (menú "⋯" del agente) arma uno nuevo igual a otro —descripción, rol, color, recordatorio y avisos— con su propio token. Útil para "SEO – Cliente B" a partir de "SEO – Cliente A". Si el original era compartible, a la copia le falta cargar su propio link.
+- Los agentes que no se usan hace más de 30 días aparecen como **Dormido**. Con **Dormidos** ves solo esos, y con **Seleccionar varios** podés revocarlos o moverlos de carpeta de una sola vez.`,
         tips: [
           'Si el agente no parece conocer las reglas, pedile: "leé bliss_guide y whoami antes de seguir".',
           'Un token por agente o dispositivo: así podés revocar uno sin cortar los demás, y cada uno aparece con su propio nombre y color en todo BlissTracker.',

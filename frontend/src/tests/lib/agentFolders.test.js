@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupAgents, linkableProjects, teamExitWarning, folderDisplayName } from '../../lib/agentFolders'
+import { groupAgents, linkableProjects, teamExitWarning, folderDisplayName, isDormant } from '../../lib/agentFolders'
 
 const folders = [
   { id: 1, name: 'SEO', projectId: null, project: null, archivedAt: null },
@@ -72,5 +72,32 @@ describe('textos', () => {
     expect(teamExitWarning(folders[1])).toBe('2 agentes dejan el equipo de «Cliente X» (los que sumó esta carpeta).')
     expect(teamExitWarning(folders[0])).toBe('')
     expect(teamExitWarning({ ...folders[1], viaFolderCount: 0 })).toBe('')
+  })
+})
+
+describe('dormidos (limpieza)', () => {
+  const now = new Date('2026-12-06T12:00:00Z').getTime()
+  const daysAgo = n => new Date(now - n * 24 * 60 * 60 * 1000).toISOString()
+
+  it('sin uso hace más de 30 días, o creado hace más de 30 y nunca conectado', () => {
+    expect(isDormant({ lastUsedAt: daysAgo(31) }, now)).toBe(true)
+    expect(isDormant({ lastUsedAt: daysAgo(29) }, now)).toBe(false)
+    expect(isDormant({ lastUsedAt: null, createdAt: daysAgo(40) }, now)).toBe(true)
+    expect(isDormant({ lastUsedAt: null, createdAt: daysAgo(3) }, now)).toBe(false)
+    // Un revocado no es "dormido": ya está dado de baja.
+    expect(isDormant({ lastUsedAt: daysAgo(90), revokedAt: daysAgo(1) }, now)).toBe(false)
+  })
+
+  it('"solo dormidos" deja solo las secciones con alguno y esconde los revocados', () => {
+    const toks = [
+      { id: 1, folderId: 1, lastUsedAt: daysAgo(60) },
+      { id: 2, folderId: 2, lastUsedAt: daysAgo(1) },
+      { id: 3, folderId: null, lastUsedAt: daysAgo(1) },
+      { id: 4, folderId: 1, revokedAt: daysAgo(2) },
+    ]
+    const { sections, revoked } = groupAgents({ tokens: toks, folders, dormantOnly: true, now })
+    expect(sections.map(s => s.key)).toEqual(['f1'])
+    expect(sections[0].agents.map(t => t.id)).toEqual([1])
+    expect(revoked).toEqual([])
   })
 })

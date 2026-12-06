@@ -88,6 +88,7 @@ backend/
       backlog.test.js
       projectLinks.test.js
       agentFolders.test.js                # /agent-folders y el folderId de /mcp-tokens: solo mis carpetas con viaFolderCount, vincular a un proyecto donde no estoy → 403, nombre repetido → 409, carpeta o agente ajeno → 404, el token nace en la carpeta y mover suma al equipo del proyecto vinculado
+      mcpTokensManage.test.js             # duplicar un agente (copia config con secret de webhook nuevo, sin shareUrl, "(copia)" por default, nace en la carpeta elegida; ajeno → 404, revocado → 400) y la limpieza en bloque (bulk-revoke todo o nada, bulk-move con salida del equipo)
       projectTeam.test.js                 # PUT /projects/:id/team: un miembro del equipo suma personas y agentes (aviso a quien entra, nunca a uno mismo), no miembro → 403, admin sigue pudiendo, agente ajeno/revocado y persona inactiva se descartan, proyecto privado de afuera → 403, un miembro no saca a otra persona (403) pero sí sale él y saca agentes
       projectModules.test.js              # Marketing/Contenido por proyecto: el gate de las dos secciones (404, no 403, ni para un admin), que el gate de privacidad corre primero, el endpoint que los prende/apaga (una clave ausente no pisa la otra) y las piezas que dejan de aparecer en el buscador global
       projectTasksShape.test.js           # la pestaña Tareas del proyecto re-mapea la fila con un `shape()`: fija que lleve `userId`/`createdById` (el detalle los usa para mostrar Completar y editar) y el `_count.files` filtrado del badge 📎

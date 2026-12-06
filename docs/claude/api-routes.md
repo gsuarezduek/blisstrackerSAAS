@@ -116,6 +116,9 @@ POST   /api/agents/:id/rotate            # solo el dueño: credencial nueva en l
 # Agentes IA — la CREDENCIAL y sus canales (self-service, cada uno gestiona SOLO los propios)
 GET    /api/mcp-tokens
 POST   /api/mcp-tokens                   # body { label?, folderId? } — devuelve el token en claro UNA sola vez; con folderId nace en esa carpeta (y en el equipo de su proyecto)
+POST   /api/mcp-tokens/:id/duplicate     # { label?, folderId? } — solo el dueño, agente vivo: copia config (secret de webhook nuevo, sin shareUrl ni proyectos); devuelve el token en claro UNA vez
+POST   /api/mcp-tokens/bulk-revoke       # { agentIds } — revoca varios propios; todo o nada (un ajeno → 404)
+POST   /api/mcp-tokens/bulk-move         # { agentIds, folderId: number|null } — mueve varios propios con las reglas de equipo de las carpetas
 PATCH  /api/mcp-tokens/:id/revoke        # soft-revoke: la fila queda (conserva el historial)
 DELETE /api/mcp-tokens/:id               # borra la fila. SOLO si ya está revocado (400 si está activo). No borra su trabajo: las FKs son SetNull → queda como "Agente eliminado". GET / devuelve `historyCount` para poder avisarlo antes
 PATCH  /api/mcp-tokens/:id               # body { workReminderMins? , webhookUrl? , wakeEnabled? , folderId? (null = Sin carpeta) } — campos independientes; webhookUrl '' saca el webhook y su secret

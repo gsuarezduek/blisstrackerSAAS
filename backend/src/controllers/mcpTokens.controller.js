@@ -196,6 +196,109 @@ async function updateMine(req, res, next) {
   }
 }
 
+// POST /api/mcp-tokens/:id/duplicate  { label?, folderId? } — un agente nuevo armado
+// como otro ("SEO – Cliente B" a partir de "SEO – Cliente A"). Solo el dueño, sobre un
+// agente propio y vivo. Copia lo que es configuración: descripción, rol, color,
+// recordatorio, canales y si es compartible. Lo que NO copia, a propósito:
+//   - el secret del webhook: se genera uno nuevo (es otro receptor que firmar);
+//   - el link para compartir: apunta al agente original en Grok, la copia todavía no
+//     tiene el suyo (queda compartible pero sin link, y la UI lo avisa);
+//   - los proyectos: los pone la carpeta elegida (si está vinculada), no el original;
+//   - historial, salud y uso: es un agente nuevo.
+// El token nuevo se devuelve en claro UNA sola vez, igual que al crear.
+async function duplicateMine(req, res, next) {
+  try {
+    const id = Number(req.params.id)
+    const workspaceId = req.workspace.id
+    const userId = req.user.userId
+    const src = await prisma.mcpToken.findUnique({ where: { id } })
+    if (!src || src.userId !== userId || src.workspaceId !== workspaceId) {
+      return res.status(404).json({ error: 'Token no encontrado' })
+    }
+    if (src.revokedAt) return res.status(400).json({ error: 'No se puede duplicar un agente revocado' })
+
+    const rawLabel = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 120) : ''
+    const label = rawLabel || `${src.label || `Agente #${src.id}`} (copia)`.slice(0, 120)
+
+    // Por default, en la misma carpeta que el original. `null` explícito = "Sin carpeta".
+    const folderId = req.body?.folderId !== undefined ? req.body.folderId : src.folderId
+    if (folderId !== null && folderId !== undefined) {
+      const folder = await getOwnFolder({ workspaceId, userId, folderId })
+      if (folder.archivedAt) return res.status(400).json({ error: 'La carpeta está archivada' })
+    }
+
+    const { token, tokenHash } = generateToken()
+    const created = await prisma.mcpToken.create({
+      data: {
+        workspaceId, userId, tokenHash, label,
+        description: src.description,
+        teamRole: src.teamRole,
+        color: src.color,
+        workReminderMins: src.workReminderMins,
+        webhookUrl: src.webhookUrl,
+        webhookSecret: src.webhookUrl ? crypto.randomBytes(32).toString('hex') : null,
+        wakeEnabled: src.wakeEnabled,
+        shareable: src.shareable,
+      },
+      select: { id: true },
+    })
+    if (folderId !== null && folderId !== undefined) {
+      await moveAgents({ workspaceId, userId, agentIds: [created.id], folderId })
+    }
+    const row = await prisma.mcpToken.findUnique({ where: { id: created.id }, select: TOKEN_SELECT })
+    res.status(201).json({ ...row, token })
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message })
+    next(err)
+  }
+}
+
+// ─── Acciones en bloque (limpieza) ───────────────────────────────────────────
+// Ids del body: enteros positivos, sin repetir, con un tope para que un body enorme no
+// arme una consulta enorme.
+const BULK_MAX = 200
+function bulkIds(raw) {
+  if (!Array.isArray(raw)) return []
+  return [...new Set(raw.map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, BULK_MAX)
+}
+
+// POST /api/mcp-tokens/bulk-revoke  { agentIds } — revoca varios agentes propios. Todo
+// o nada: si alguno no es del usuario, 404 y no se revoca ninguno.
+async function bulkRevokeMine(req, res, next) {
+  try {
+    const ids = bulkIds(req.body?.agentIds)
+    if (!ids.length) return res.status(400).json({ error: 'No hay agentes para revocar' })
+    const owned = await prisma.mcpToken.findMany({
+      where: { id: { in: ids }, userId: req.user.userId, workspaceId: req.workspace.id },
+      select: { id: true },
+    })
+    if (owned.length !== ids.length) return res.status(404).json({ error: 'Token no encontrado' })
+    const { count } = await prisma.mcpToken.updateMany({
+      where: { id: { in: ids }, revokedAt: null },
+      data: { revokedAt: new Date() },
+    })
+    res.json({ ok: true, revoked: count })
+  } catch (err) { next(err) }
+}
+
+// POST /api/mcp-tokens/bulk-move  { agentIds, folderId: number|null } — mueve varios
+// agentes propios a una carpeta o a "Sin carpeta", con las reglas de equipo de siempre.
+async function bulkMoveMine(req, res, next) {
+  try {
+    if (req.body?.folderId === undefined) return res.status(400).json({ error: 'Falta folderId (null = Sin carpeta)' })
+    const result = await moveAgents({
+      workspaceId: req.workspace.id,
+      userId: req.user.userId,
+      agentIds: bulkIds(req.body?.agentIds),
+      folderId: req.body.folderId,
+    })
+    res.json(result)
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message })
+    next(err)
+  }
+}
+
 // ─── Despertador: config del workspace ───────────────────────────────────────
 // La API key del proveedor (hoy xAI) la paga el workspace, así que vive en Workspace y
 // la toca solo un admin/owner — a diferencia del resto de esta pantalla, que es
@@ -258,4 +361,7 @@ async function saveWakeConfig(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { listMine, createMine, revokeMine, destroyMine, updateMine, getWakeConfig, saveWakeConfig, WORK_REMINDER_OPTIONS }
+module.exports = {
+  listMine, createMine, revokeMine, destroyMine, updateMine, duplicateMine, bulkRevokeMine, bulkMoveMine,
+  getWakeConfig, saveWakeConfig, WORK_REMINDER_OPTIONS,
+}
