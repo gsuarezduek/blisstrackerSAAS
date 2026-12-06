@@ -2,7 +2,7 @@ const axios = require('axios')
 const prisma = require('../lib/prisma')
 const { resolveMentions } = require('../lib/mentions')
 const { slugify } = require('../lib/slugify')
-const { emitTo } = require('../lib/socket')
+const { emitTo, revalidateChannelRooms } = require('../lib/socket')
 const { channelLabel, uniqueSlug, materializeChannels } = require('../lib/chatChannels')
 const { channelAccessError, isAdminMember } = require('../lib/chatChannelAccess')
 const { MESSAGE_INCLUDE } = require('../lib/chatMessageInclude')
@@ -192,6 +192,8 @@ async function updateChannelPrivacy(req, res, next) {
     if (!channel) return res.status(404).json({ error: 'Canal no encontrado' })
 
     const updated = await prisma.chatChannel.update({ where: { id: channelId }, data: { isPrivate } })
+    // Quien ya tenía el canal abierto sale de la sala si dejó de poder verlo.
+    if (isPrivate) revalidateChannelRooms({ id: channelId }).catch(err => console.error('[socket] revalidateChannelRooms:', err.message))
     res.json(updated)
   } catch (err) { next(err) }
 }

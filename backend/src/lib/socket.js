@@ -70,6 +70,9 @@ async function authenticateSocket(socket) {
   }
   socket.user = { ...decoded, workspaceId: workspace.id, role: member.role }
   socket.member = member
+  // Copia en `data`: es lo único que `fetchSockets()` expone de cada socket, y lo
+  // necesita revalidateChannelRooms para decidir sin volver a leer el token.
+  socket.data.access = { userId: decoded.userId, member }
 }
 
 // `req` mínimo para reusar los criterios de permiso de las rutas HTTP.
@@ -271,6 +274,24 @@ function disconnectMemberSockets(workspaceId, userId) {
   io?.in(memberRoom(workspaceId, userId)).disconnectSockets(true)
 }
 
+// Saca de `channel:<id>` a los sockets que ya no pasan channelAccessError: el
+// permiso se mira al unirse (join-channel), así que cuando cambia después —un canal
+// o un proyecto que pasa a privado, alguien que sale del equipo— quien ya estaba
+// adentro seguía recibiendo los mensajes en vivo. `where` es el de chatChannel
+// (por ejemplo `{ id }` o `{ projectId }`). Best-effort: quien llama no espera.
+async function revalidateChannelRooms(where) {
+  if (!io) return
+  const channels = await prisma.chatChannel.findMany({ where, select: { id: true, isPrivate: true, projectId: true } })
+  for (const channel of channels) {
+    const room = `channel:${channel.id}`
+    for (const s of await io.in(room).fetchSockets()) {
+      const access = s.data?.access
+      const req = access ? { user: { userId: access.userId }, workspaceMember: access.member } : null
+      if (!req || await channelAccessError(req, channel)) s.leave(room)
+    }
+  }
+}
+
 // Corta TODOS los sockets de una persona (cambio o reset de contraseña, baja global
 // desde SuperAdmin): la sesión cambió en todas sus empresas.
 function disconnectUserSockets(userId) {
@@ -284,6 +305,6 @@ const _test = {
 }
 
 module.exports = {
-  initSocket, emitTo, disconnectMemberSockets, disconnectUserSockets,
+  initSocket, emitTo, disconnectMemberSockets, disconnectUserSockets, revalidateChannelRooms,
   authenticateSocket, registerSocketHandlers, canRelayVoiceSignal, memberRoom, _test,
 }

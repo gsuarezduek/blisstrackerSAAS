@@ -4,6 +4,7 @@ const { monthStringInTz } = require('../../lib/timeMetrics')
 const { createProject } = require('../../services/projects.service')
 const { planTeamChange, teamWrites, notifyAddedMembers } = require('../../services/projectTeam.service')
 const { isAdmin, canWrite } = require('../../lib/projectAccess')
+const { revalidateChannelRooms } = require('../../lib/socket')
 const { resolveProjectId, includeDetails } = require('./_shared')
 const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
 const { purgeYouTubeData, hasYouTubeData } = require('../../services/youtubeRetention.service')
@@ -285,6 +286,7 @@ async function update(req, res, next) {
 
     if (teamPlan) {
       await notifyAddedMembers({ plan: teamPlan, actorId: req.user.userId, workspaceId, projectId, projectName: project.name })
+      if (teamPlan.removeMemberIds.length) revalidateChannelRooms({ projectId }).catch(err => console.error('[socket] revalidateChannelRooms:', err.message))
     }
 
     res.json(project)
@@ -336,6 +338,8 @@ async function updateTeam(req, res, next) {
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })
 
     await notifyAddedMembers({ plan, actorId, workspaceId, projectId, projectName: project.name })
+    // Quien salió del equipo de un proyecto privado deja de recibir su canal en vivo.
+    if (plan.removeMemberIds.length) revalidateChannelRooms({ projectId }).catch(err => console.error('[socket] revalidateChannelRooms:', err.message))
     res.json(project)
   } catch (err) {
     if (err.status === 403) return res.status(403).json({ error: err.message, code: err.code })
@@ -452,6 +456,9 @@ async function setPrivacy(req, res, next) {
     }
 
     const project = await prisma.project.update({ where: { id: projectId }, data: { isPrivate }, include: includeDetails })
+    // El canal del proyecto deja de ser de todos: quien lo tenía abierto sin ser del
+    // equipo sale de la sala.
+    if (isPrivate) revalidateChannelRooms({ projectId }).catch(err => console.error('[socket] revalidateChannelRooms:', err.message))
     res.json({ ...project, locked: false, starred: false })
   } catch (err) {
     if (err.code === 'P2025') return res.status(404).json({ error: 'Proyecto no encontrado' })

@@ -12,7 +12,7 @@
 jest.mock('../../src/lib/prisma', () => ({
   user:          { findUnique: jest.fn() },
   workspace:     { findUnique: jest.fn() },
-  chatChannel:   { findFirst: jest.fn() },
+  chatChannel:   { findFirst: jest.fn(), findMany: jest.fn() },
   project:       { findUnique: jest.fn() },
   projectMember: { findUnique: jest.fn() },
 }))
@@ -20,14 +20,19 @@ jest.mock('../../src/lib/prisma', () => ({
 const jwt = require('jsonwebtoken')
 const prisma = require('../../src/lib/prisma')
 const {
-  authenticateSocket, registerSocketHandlers, disconnectMemberSockets, disconnectUserSockets, _test,
+  authenticateSocket, registerSocketHandlers, disconnectMemberSockets, disconnectUserSockets,
+  revalidateChannelRooms, _test,
 } = require('../../src/lib/socket')
 
 let ioEmits
 let disconnected
+let allSockets = []
 const fakeIo = {
   to: (room) => ({ emit: (event, payload) => ioEmits.push({ room, event, payload }) }),
-  in: (room) => ({ disconnectSockets: (close) => disconnected.push({ room, close }) }),
+  in: (room) => ({
+    disconnectSockets: (close) => disconnected.push({ room, close }),
+    fetchSockets: async () => allSockets.filter(s => s.rooms.has(room)),
+  }),
 }
 
 let seq = 0
@@ -49,7 +54,9 @@ function fakeSocket({ userId = 1, workspaceId = 10, role = 'member', name = 'Ana
     to: (room) => ({ emit: (event, payload) => s.relayed.push({ room, event, payload }) }),
     fire: (event, arg) => handlers[event](arg),
   }
+  s.data.access = { userId, member: s.member }
   registerSocketHandlers(s)
+  allSockets.push(s)
   return s
 }
 
@@ -59,6 +66,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   ioEmits = []
   disconnected = []
+  allSockets = []
   _test.voiceRooms.clear()
   _test.setIo(fakeIo)
   jest.spyOn(console, 'warn').mockImplementation(() => {})
@@ -211,7 +219,7 @@ describe('handshake', () => {
     { userId: 5, workspaceId: 10, role: 'admin', isSuperAdmin: false, name: 'Ana', email: 'a@t.com', ...claims },
     process.env.JWT_SECRET,
   )
-  const handshake = (token) => ({ handshake: { auth: { token } } })
+  const handshake = (token) => ({ handshake: { auth: { token } }, data: {} })
   const workspaceRow = (member, status = 'active') => ({ id: 10, status, members: member ? [member] : [] })
 
   beforeEach(() => {
@@ -224,6 +232,8 @@ describe('handshake', () => {
     await authenticateSocket(s)
     expect(s.user.role).toBe('member')
     expect(s.member).toEqual({ role: 'member', active: true })
+    // La misma identidad queda en `data`, que es lo que ve revalidateChannelRooms.
+    expect(s.data.access).toEqual({ userId: 5, member: { role: 'member', active: true } })
     expect(prisma.workspace.findUnique.mock.calls[0][0].select.members.where).toEqual({ userId: 5 })
   })
 
@@ -269,5 +279,52 @@ describe('desconexión', () => {
   test('sin servidor de sockets no hace nada', () => {
     _test.setIo(null)
     expect(() => { disconnectMemberSockets(10, 5); disconnectUserSockets(5) }).not.toThrow()
+  })
+})
+
+describe('revalidateChannelRooms', () => {
+  const room = 'channel:20'
+
+  test('canal que pasa a privado: sale quien no es admin, se queda el admin', async () => {
+    const ana = fakeSocket({ userId: 1, role: 'member' })
+    const admin = fakeSocket({ userId: 2, role: 'admin' })
+    ana.join(room); admin.join(room)
+    prisma.chatChannel.findMany.mockResolvedValue([{ id: 20, isPrivate: true, projectId: null }])
+
+    await revalidateChannelRooms({ id: 20 })
+
+    expect(prisma.chatChannel.findMany.mock.calls[0][0].where).toEqual({ id: 20 })
+    expect(ana.rooms.has(room)).toBe(false)
+    expect(admin.rooms.has(room)).toBe(true)
+  })
+
+  test('canal de un proyecto privado: sale quien dejó el equipo, se queda quien sigue', async () => {
+    const out = fakeSocket({ userId: 1 })
+    const stays = fakeSocket({ userId: 3 })
+    out.join(room); stays.join(room)
+    prisma.chatChannel.findMany.mockResolvedValue([{ id: 20, isPrivate: false, projectId: 5 }])
+    prisma.project.findUnique.mockResolvedValue({ isPrivate: true })
+    prisma.projectMember.findUnique.mockImplementation(({ where }) =>
+      Promise.resolve(where.projectId_userId?.userId === 3 ? { id: 1 } : null))
+
+    await revalidateChannelRooms({ projectId: 5 })
+
+    expect(out.rooms.has(room)).toBe(false)
+    expect(stays.rooms.has(room)).toBe(true)
+  })
+
+  test('un socket sin identidad en data sale', async () => {
+    const s = fakeSocket()
+    delete s.data.access
+    s.join(room)
+    prisma.chatChannel.findMany.mockResolvedValue([{ id: 20, isPrivate: false, projectId: null }])
+    await revalidateChannelRooms({ id: 20 })
+    expect(s.rooms.has(room)).toBe(false)
+  })
+
+  test('sin servidor (tests, arranque) no hace nada', async () => {
+    _test.setIo(null)
+    await expect(revalidateChannelRooms({ id: 20 })).resolves.toBeUndefined()
+    expect(prisma.chatChannel.findMany).not.toHaveBeenCalled()
   })
 })
