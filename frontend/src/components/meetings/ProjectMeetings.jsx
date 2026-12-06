@@ -719,11 +719,17 @@ export default function ProjectMeetings({ projectId, canEdit, deepLinkMeetingId 
   async function handleUpdateTodo(todoId, patch) {
     const meeting = findMeetingOf(todoId)
     if (!meeting) return
+    const previous = meeting.todos.find(t => t.id === todoId)
     patchTodos(meeting.id, todos => todos.map(t => t.id === todoId ? { ...t, ...patch } : t))
     try {
       const { data } = await api.patch(`/projects/${projectId}/meetings/${meeting.id}/todos/${todoId}`, patch)
       patchTodos(meeting.id, todos => todos.map(t => t.id === todoId ? data : t))
-    } catch { setError('No se pudo guardar la tarea') }
+    } catch (e) {
+      // Vuelve atrás: en un proyecto privado, un responsable de afuera del equipo se
+      // rechaza (400) y la pantalla no puede quedar mostrándolo como asignado.
+      patchTodos(meeting.id, todos => todos.map(t => t.id === todoId ? previous : t))
+      setError(e.response?.data?.error || 'No se pudo guardar la tarea')
+    }
   }
 
   async function handleDeleteTodo(todoId) {
