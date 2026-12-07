@@ -17,6 +17,34 @@ async function getAdminEmails(workspaceId) {
   return members.map(m => m.user.email).filter(Boolean)
 }
 
+// El payload de un evento viene en la versión de API del ENDPOINT en Stripe (hoy
+// 2026-03-25.dahlia), no en la que fija el cliente (lib/stripe.js, 2024-04-10). Desde
+// 2025-03-31.basil la factura ya no trae `subscription` (pasó a
+// `parent.subscription_details.subscription`) y la suscripción ya no trae
+// `current_period_start/end` (pasaron a cada item). Leerlos del evento hacía que los
+// handlers de factura cortaran sin hacer nada y que subscription.updated guardara las
+// fechas en null.
+//
+// Por eso del evento solo se toman el tipo y el id: el objeto se vuelve a pedir con el
+// cliente fijado, que siempre responde en la forma que este archivo sabe leer, la
+// cambie quien la cambie en el dashboard. De paso trae el estado ACTUAL, así que un
+// evento que llega tarde o desordenado no pisa uno más nuevo.
+async function freshObject(event) {
+  const obj = event.data.object
+  switch (obj.object) {
+    case 'checkout.session': return stripe.checkout.sessions.retrieve(obj.id)
+    case 'subscription':     return stripe.subscriptions.retrieve(obj.id)
+    case 'invoice':          return stripe.invoices.retrieve(obj.id)
+    default:                 return obj
+  }
+}
+
+// Id de la suscripción de una factura, en la forma vieja o en la de basil en adelante.
+function invoiceSubscriptionId(invoice) {
+  const id = invoice.subscription ?? invoice.parent?.subscription_details?.subscription
+  return id ? String(id?.id ?? id) : null
+}
+
 /**
  * POST /api/billing/webhook
  * Recibe eventos de Stripe. Requiere cuerpo RAW (no JSON parseado).
@@ -44,11 +72,14 @@ async function handleWebhook(req, res) {
   console.log(`[Stripe Webhook] ${event.type}`)
 
   try {
+    const HANDLED = ['checkout.session.completed', 'customer.subscription.updated', 'customer.subscription.deleted', 'invoice.payment_succeeded', 'invoice.payment_failed']
+    const object = HANDLED.includes(event.type) ? await freshObject(event) : null
+
     switch (event.type) {
 
       // ── Usuario completó el checkout ─────────────────────────────────────
       case 'checkout.session.completed': {
-        const session     = event.data.object
+        const session     = object
         const workspaceId = Number(session.metadata?.workspaceId)
         if (!workspaceId) break
 
@@ -111,7 +142,7 @@ async function handleWebhook(req, res) {
 
       // ── Suscripción modificada (upgrade, downgrade, reactivación) ────────
       case 'customer.subscription.updated': {
-        const sub         = event.data.object
+        const sub         = object
         const workspaceId = Number(sub.metadata?.workspaceId)
         if (!workspaceId) break
 
@@ -156,7 +187,7 @@ async function handleWebhook(req, res) {
 
       // ── Suscripción cancelada ────────────────────────────────────────────
       case 'customer.subscription.deleted': {
-        const sub         = event.data.object
+        const sub         = object
         const workspaceId = Number(sub.metadata?.workspaceId)
         if (!workspaceId) break
 
@@ -180,9 +211,10 @@ async function handleWebhook(req, res) {
 
       // ── Pago exitoso ─────────────────────────────────────────────────────
       case 'invoice.payment_succeeded': {
-        const invoice = event.data.object
-        if (!invoice.subscription) break
-        const sub         = await stripe.subscriptions.retrieve(String(invoice.subscription))
+        const invoice = object
+        const subId   = invoiceSubscriptionId(invoice)
+        if (!subId) break
+        const sub         = await stripe.subscriptions.retrieve(subId)
         const workspaceId = Number(sub.metadata?.workspaceId)
         if (!workspaceId) break
 
@@ -207,9 +239,10 @@ async function handleWebhook(req, res) {
 
       // ── Pago fallido ─────────────────────────────────────────────────────
       case 'invoice.payment_failed': {
-        const invoice = event.data.object
-        if (!invoice.subscription) break
-        const sub         = await stripe.subscriptions.retrieve(String(invoice.subscription))
+        const invoice = object
+        const subId   = invoiceSubscriptionId(invoice)
+        if (!subId) break
+        const sub         = await stripe.subscriptions.retrieve(subId)
         const workspaceId = Number(sub.metadata?.workspaceId)
         if (!workspaceId) break
 
@@ -249,4 +282,4 @@ async function handleWebhook(req, res) {
   }
 }
 
-module.exports = { handleWebhook }
+module.exports = { handleWebhook, invoiceSubscriptionId }
