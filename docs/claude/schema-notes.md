@@ -4,6 +4,7 @@
 
 - `WorkspaceMember.role`: `owner` | `admin` | `member` (workspace-level permissions).
 - `WorkspaceMember.teamRole`: plain `String` referencing `UserRole.name` (e.g. `"DESIGNER"`).
+- `StripeEvent`: eventos del webhook de Stripe ya tomados (idempotencia). `id` = `evt_…` de Stripe; `claimedAt` = cuándo empezó el intento vigente; `processedAt` null = en curso o colgado (se retoma a los 5 min). Solo tipos manejados; uno que falla se borra para que el reintento lo tome. Ver `billing-admin.md`.
 - `WorkspaceMember.workStartTime` / `workEndTime`: `String?` formato `"HH:MM"` (horario laboral para tardanzas, ver concepto "Horario laboral y tardanzas").
 - `WorkspaceMember.legajoData`: `Json @default("{}")` — respuestas de los campos **custom** del legajo (los builtin viven en columnas de `User`). Workspace-scoped. Ver concepto "Legajo configurable".
 - `Project.marketingEnabled` / `Project.contenidoEnabled` / `Project.briefsEnabled`: `Boolean @default(true)` — secciones por proyecto (ver concepto "Secciones por proyecto (Marketing, Contenido, Briefs)"). Las dos primeras son un segundo filtro, independiente del feature flag del workspace; `briefsEnabled` ya existía pero se manejaba globalmente y ahora es por proyecto (un proyecto nuevo lo estrena **apagado**, default aplicado en `createProject`, no en el schema). Nunca se filtran a mano: `lib/projectModules.js` es el criterio único.

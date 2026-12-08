@@ -384,6 +384,21 @@ model Subscription {
   updatedAt   DateTime  @updatedAt
 }
 
+// Eventos del webhook de Stripe ya tomados (webhooks/stripe.webhook.js). Stripe entrega
+// "al menos una vez": reintenta y puede mandar el mismo evento dos veces. La fila se
+// crea al empezar a procesar (`claimedAt`) y se cierra al terminar (`processedAt`); un
+// evento con `processedAt` se responde 200 sin repetir, y uno que falló se borra para
+// que el reintento lo vuelva a tomar. Solo se guardan los tipos que el webhook maneja.
+model StripeEvent {
+  id          String    @id // evt_... de Stripe
+  type        String
+  claimedAt   DateTime  @default(now())
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+}
+
 // ─── USER (global — datos personales, no workspace-specific) ─────────────────
 
 model User {

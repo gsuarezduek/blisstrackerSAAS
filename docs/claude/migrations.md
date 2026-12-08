@@ -73,3 +73,6 @@ Marketing → GEO / SEO → Diagnóstico → `GeoCompetitorAudit` (tabla nueva, 
 
 ### `mailing_agent_launch_notice`
 `NotificationType` suma `MAILING_LAUNCHED`: aviso al equipo del proyecto y al dueño del agente cuando un agente (MCP) lanza o programa una campaña de Mailing (ver `mailing.md` → "Agentes (MCP)"). Solo el `ADD VALUE`, sin backfill.
+
+### `stripe_events`
+`StripeEvent` (tabla nueva, sin FKs): idempotencia del webhook de Stripe. `id` es el `evt_…` del evento; `claimedAt` / `processedAt` marcan el intento en curso y el cierre. Índice por `createdAt` para una limpieza futura. Sin backfill. Ver `billing-admin.md`.

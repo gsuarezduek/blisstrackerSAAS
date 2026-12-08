@@ -33,7 +33,7 @@
 - **DNS (Cloudflare):** `A blisstracker.app → Vercel` + `A *.blisstracker.app → Vercel` (wildcard requires Vercel Pro). `www` y `app` entran por el wildcard; lo que decide a qué proyecto va cada uno es la asignación en Vercel, no el DNS.
 - **Orden del cutover:** (1) verificar `app.blisstracker.app` en el proyecto de la app; (2) desplegar el sitio público y revisarlo en su URL de Vercel; (3) asignarle `blisstracker.app` y `www`, **quitando** el redirect apex→www que hoy devuelve 307; (4) desplegar la app y el backend con las env nuevas; (5) reenviar el sitemap en Search Console.
 - **Backend CORS:** `app.js` allows `*.blisstracker.app` via regex — do not hardcode a single origin.
-- **Stripe webhook:** must point to `https://<railway-backend-url>/api/billing/webhook`. Events: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`, `invoice.payment_failed`. Accepts all events — unhandled ones are silently ignored.
+- **Stripe webhook:** must point to `https://<railway-backend-url>/api/billing/webhook`. Events: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`, `invoice.payment_failed`. Accepts all events — unhandled ones are silently ignored. Un evento que falla responde 500 y Stripe lo reintenta: los fallos se ven en el dashboard de Stripe (endpoint → intentos) y en los logs de Railway como `[Stripe Webhook] Error procesando`. Detalle en `billing-admin.md`.
 - **`bliss` workspace:** permanently exempt from billing. Set `status = 'active'` via SuperAdmin → Workspaces. No Stripe subscription ever created; cron and webhooks never affect it.
 
 ## Headers de seguridad de la app (`frontend/vercel.json`)
