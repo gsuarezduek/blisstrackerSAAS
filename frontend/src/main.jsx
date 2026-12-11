@@ -4,6 +4,11 @@ import { HelmetProvider } from 'react-helmet-async'
 import App from './App'
 import './index.css'
 import './lib/domPurifyLinks'
+import { installBackdropClickGuard } from './lib/backdropClickGuard'
+
+// Seleccionar texto en un modal y soltar el mouse sobre el fondo no lo cierra
+// (ver lib/backdropClickGuard.js). Vale para todos los modales de la app.
+installBackdropClickGuard()
 
 // Red de seguridad global: Vite emite `vite:preloadError` cuando falla precargar un
 // módulo (chunk con hash viejo que ya no existe tras un deploy). Recargamos una vez

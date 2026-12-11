@@ -137,6 +137,7 @@ frontend/
       webTabDates.test.js                 # getDateParams, formatDateLabel, currentMonthStr, prevMonthStr
     lib/
       agentFolders.test.js              # Preferencias → Agentes IA: groupAgents (Sin carpeta al final, archivadas y revocados aparte, carpeta desaparecida no esconde al agente, búsqueda), linkableProjects (activos, visibles, donde estoy, sin otra carpeta mía vinculada) y el aviso de salida del equipo
+      backdropClickGuard.test.jsx       # modales: seleccionar texto adentro y soltar sobre el fondo (o al revés) no cierra; un clic normal en el fondo sí; clics dentro del panel, elementos que no son fondo y clics sintéticos pasan intactos; fondo marcado con data-modal-backdrop
       googleDisconnect.test.js          # confirm de desconectar algo de Google: "última conexión" (se revoca en Google) vs. la lista de dónde sigue conectada, la fecha de borrado de YouTube, y solo la pregunta si la cuenta es desconocida
     components/
       teamTabDeactivate.test.jsx        # diálogo de desactivar: directo si no hay tareas ni nada en EOS, se abre con solo EOS y exige destino (o "sin responsable"), y elegir destino de tareas precarga el de EOS
