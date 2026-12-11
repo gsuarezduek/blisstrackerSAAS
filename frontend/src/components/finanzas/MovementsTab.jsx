@@ -33,9 +33,13 @@ export default function MovementsTab({ type, accounts, categories, items, taxes,
   // Suma por moneda (no se mezclan ARS/USD/BTC en un solo total) — la cuenta
   // de cada movimiento ya viaja incluida en la respuesta.
   const totalsByCurrency = {}
+  // Retenciones de los cobros del período: no son ingreso (no entraron a la
+  // cuenta) y por eso van aparte del total, como dato para la liquidación.
+  const withholdingsByCurrency = {}
   for (const m of movements || []) {
     const cur = m.account?.currency || 'ARS'
     totalsByCurrency[cur] = (totalsByCurrency[cur] || 0) + Number(m.amount)
+    if (Number(m.withholdingAmount) > 0) withholdingsByCurrency[cur] = (withholdingsByCurrency[cur] || 0) + Number(m.withholdingAmount)
   }
 
   return (
@@ -52,6 +56,11 @@ export default function MovementsTab({ type, accounts, categories, items, taxes,
               </p>
             ) : (
               <p className="text-xl font-bold text-gray-900 dark:text-white">{movements ? fmtMoney(0, 'ARS') : '—'}</p>
+            )}
+            {Object.keys(withholdingsByCurrency).length > 0 && (
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                Retenciones sufridas: {Object.entries(withholdingsByCurrency).map(([cur, amt]) => fmtMoney(amt, cur)).join(' · ')}
+              </p>
             )}
           </div>
           <p className="text-xs text-gray-400">{movements ? `${movements.length} movimiento${movements.length === 1 ? '' : 's'}` : ''}</p>

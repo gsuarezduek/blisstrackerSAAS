@@ -76,3 +76,6 @@ Marketing → GEO / SEO → Diagnóstico → `GeoCompetitorAudit` (tabla nueva, 
 
 ### `stripe_events`
 `StripeEvent` (tabla nueva, sin FKs): idempotencia del webhook de Stripe. `id` es el `evt_…` del evento; `claimedAt` / `processedAt` marcan el intento en curso y el cierre. Índice por `createdAt` para una limpieza futura. Sin backfill. Ver `billing-admin.md`.
+
+### `finance_movement_withholding`
+`FinanceMovement.withholdingAmount` (`DECIMAL(20,8)`, nullable): retenciones que el cliente le hizo a un cobro. Cancela deuda junto con `amount` pero no entra a la cuenta. Sin backfill (los cobros viejos quedan sin retenciones). Ver `finanzas.md` → "Retenciones de un cobro".

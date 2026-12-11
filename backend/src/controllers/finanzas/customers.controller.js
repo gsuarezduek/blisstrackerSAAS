@@ -1,12 +1,12 @@
 const prisma = require('../../lib/prisma')
-const { Decimal, toDecimal } = require('../../lib/financeMoney')
+const { Decimal, toDecimal, appliedAmount, sumApplied, COLLECTION_SELECT } = require('../../lib/financeMoney')
 const { parseDate, computeInvoiceStatus, todayUTCNoon } = require('./_shared')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
 
 const INVOICE_WITH_COLLECTIONS = {
   where: { deletedAt: null },
   include: {
-    collections: { where: { deletedAt: null }, select: { amount: true } },
+    collections: { where: { deletedAt: null }, select: COLLECTION_SELECT },
     attachments: { where: { deletedAt: null, status: 'ready' }, select: { id: true, name: true } },
   },
   // `id` como segundo criterio: todas las facturas emitidas hoy comparten la
@@ -16,7 +16,7 @@ const INVOICE_WITH_COLLECTIONS = {
 }
 
 function shapeInvoice(inv) {
-  const collected = inv.collections.reduce((s, m) => s.plus(toDecimal(m.amount)), toDecimal(0))
+  const collected = sumApplied(inv.collections)
   const { collections, ...rest } = inv
   return { ...rest, collected: collected.toString(), status: computeInvoiceStatus(inv, collected) }
 }
@@ -39,7 +39,7 @@ function signedAmount(inv) {
 function summarizeCustomer(item) {
   const invoices = item.invoices.map(shapeInvoice)
   const facturado = invoices.reduce((s, i) => s.plus(signedAmount(i)), toDecimal(0))
-  const onAccount = (item.onAccountMovements || []).reduce((s, m) => s.plus(toDecimal(m.amount)), toDecimal(0))
+  const onAccount = sumApplied(item.onAccountMovements)
   const fromInvoices = invoices.reduce((s, i) => s.plus(toDecimal(i.collected)), toDecimal(0))
   const cobrado = fromInvoices.plus(onAccount)
   const saldo = facturado.minus(cobrado)
@@ -71,12 +71,12 @@ async function listCustomers(req, res, next) {
     const onAccountByItem = await prisma.financeMovement.groupBy({
       by: ['itemId'],
       where: { workspaceId, type: 'income', accountApplication: 'on_account', deletedAt: null, itemId: { in: items.map(i => i.id) } },
-      _sum: { amount: true },
+      _sum: { amount: true, withholdingAmount: true },
     })
-    const onAccountMap = new Map(onAccountByItem.map(r => [r.itemId, r._sum.amount]))
+    const onAccountMap = new Map(onAccountByItem.map(r => [r.itemId, r._sum]))
 
     const results = items.map(item => {
-      const summary = summarizeCustomer({ ...item, onAccountMovements: onAccountMap.has(item.id) ? [{ amount: onAccountMap.get(item.id) }] : [] })
+      const summary = summarizeCustomer({ ...item, onAccountMovements: onAccountMap.has(item.id) ? [onAccountMap.get(item.id)] : [] })
       const lastInvoice = item.invoices[0] || null // ya viene ordenado desc por issueDate
       return {
         id: item.id, name: item.name, legalName: item.legalName, email: item.email,
@@ -119,9 +119,9 @@ async function getCustomer(req, res, next) {
 
     const onAccountAgg = await prisma.financeMovement.aggregate({
       where: { workspaceId, itemId: id, type: 'income', accountApplication: 'on_account', deletedAt: null },
-      _sum: { amount: true },
+      _sum: { amount: true, withholdingAmount: true },
     })
-    const summary = summarizeCustomer({ ...item, onAccountMovements: [{ amount: onAccountAgg._sum.amount || 0 }] })
+    const summary = summarizeCustomer({ ...item, onAccountMovements: [onAccountAgg._sum] })
 
     const [invoiceCount, lastPayment] = await Promise.all([
       prisma.financeInvoice.count({ where: { itemId: id, deletedAt: null } }),
@@ -199,7 +199,10 @@ async function getLedger(req, res, next) {
         concept: mv.check ? `Cobro · Cheque N° ${mv.check.number}` : `Cobro · ${mv.account.name}`,
         checkPending: mv.check?.status === 'pending', checkDate: mv.check?.estimatedCollectionDate || null, checkId: mv.check?.id || null,
         appliedTo: mv.invoice?.number || null,
-        facturado: '0', cobrado: mv.amount.toString(),
+        // Cancela la deuda por lo que entró + lo retenido; `withholding` va
+        // aparte para que la fila muestre cuánto fue retención.
+        withholding: mv.withholdingAmount ? mv.withholdingAmount.toString() : null,
+        facturado: '0', cobrado: appliedAmount(mv).toString(),
       })),
     ].sort((a, b) => new Date(a.date) - new Date(b.date))
 
@@ -246,15 +249,15 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * a favor no aparece. Las rechazadas por ARCA no pesan (mismo criterio que
  * `signedAmount`). Lo cobrado incluye cheques pendientes, igual que el saldo.
  *
- * @param {Array} items   clientes con `invoices[{ amount, kind, arcaStatus, currency, dueDate, collections[{amount}] }]`
- * @param {Array} onAccount cobros a cuenta `{ itemId, amount, currency }`
+ * @param {Array} items   clientes con `invoices[{ amount, kind, arcaStatus, currency, dueDate, collections[{amount, withholdingAmount?}] }]`
+ * @param {Array} onAccount cobros a cuenta `{ itemId, amount, withholdingAmount?, currency }`
  * @param {Date} today   hoy a mediodía UTC
  */
 function computeAging(items, onAccount, today) {
   const onAccountByItem = new Map()
   for (const mv of onAccount) {
     const key = `${mv.itemId}|${mv.currency}`
-    onAccountByItem.set(key, (onAccountByItem.get(key) || toDecimal(0)).plus(toDecimal(mv.amount)))
+    onAccountByItem.set(key, (onAccountByItem.get(key) || toDecimal(0)).plus(appliedAmount(mv)))
   }
 
   const byCurrency = new Map()
@@ -277,7 +280,7 @@ function computeAging(items, onAccount, today) {
       const c = slot(inv.currency || 'ARS')
       const amount = toDecimal(inv.amount)
       if (inv.kind === 'credit_note') { c.credit = c.credit.plus(amount); continue }
-      const collected = (inv.collections || []).reduce((t, m) => t.plus(toDecimal(m.amount)), toDecimal(0))
+      const collected = sumApplied(inv.collections)
       const pending = amount.minus(collected)
       if (pending.greaterThan(0)) c.debits.push({ dueDate: new Date(inv.dueDate), pending })
       else c.credit = c.credit.plus(pending.negated())
@@ -331,16 +334,16 @@ async function getAging(req, res, next) {
         id: true, name: true,
         invoices: {
           where: { deletedAt: null },
-          select: { amount: true, kind: true, arcaStatus: true, currency: true, dueDate: true, collections: { where: { deletedAt: null }, select: { amount: true } } },
+          select: { amount: true, kind: true, arcaStatus: true, currency: true, dueDate: true, collections: { where: { deletedAt: null }, select: COLLECTION_SELECT } },
         },
       },
     })
     const onAccount = await prisma.financeMovement.findMany({
       where: { workspaceId, type: 'income', accountApplication: 'on_account', deletedAt: null, itemId: { in: items.map(i => i.id) } },
-      select: { itemId: true, amount: true, account: { select: { currency: true } } },
+      select: { itemId: true, amount: true, withholdingAmount: true, account: { select: { currency: true } } },
     })
     const today = todayUTCNoon()
-    const currencies = computeAging(items, onAccount.map(m => ({ itemId: m.itemId, amount: m.amount, currency: m.account?.currency || 'ARS' })), today)
+    const currencies = computeAging(items, onAccount.map(m => ({ itemId: m.itemId, amount: m.amount, withholdingAmount: m.withholdingAmount, currency: m.account?.currency || 'ARS' })), today)
     res.json({ asOf: today.toISOString().slice(0, 10), currencies })
   } catch (err) { next(err) }
 }

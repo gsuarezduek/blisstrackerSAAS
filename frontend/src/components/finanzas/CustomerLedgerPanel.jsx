@@ -74,6 +74,9 @@ export default function CustomerLedgerPanel({ itemId, currency, refreshKey, onCr
                     )
                   )}
                   {row.kind === 'payment' && row.appliedTo && <span className="ml-1.5 text-xs text-gray-400">→ {row.appliedTo}</span>}
+                  {row.kind === 'payment' && row.withholding && (
+                    <span className="block text-xs text-gray-400">Incluye {fmtMoney(row.withholding, currency)} de retenciones</span>
+                  )}
                 </td>
                 <td className="py-2 pr-2 text-right text-gray-700 dark:text-gray-300">{row.facturado !== '0' ? fmtMoney(row.facturado, currency) : ''}</td>
                 <td className="py-2 pr-2 text-right text-green-600 dark:text-green-400">{row.cobrado !== '0' ? fmtMoney(row.cobrado, currency) : ''}</td>

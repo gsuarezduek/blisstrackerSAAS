@@ -1,5 +1,5 @@
 const prisma = require('../../lib/prisma')
-const { toDecimal } = require('../../lib/financeMoney')
+const { toDecimal, appliedAmount } = require('../../lib/financeMoney')
 const { parseDate } = require('./_shared')
 
 /**
@@ -271,7 +271,8 @@ async function getInvoicing(req, res, next) {
           NOT: { check: { status: 'pending' } },
           account: { currency, ...(issuerId !== undefined ? { issuerId } : {}) },
         },
-        select: { date: true, amount: true },
+        // Lo retenido también salda facturas: cuenta como cobrado.
+        select: { date: true, amount: true, withholdingAmount: true },
       }),
     ])
 
@@ -282,7 +283,7 @@ async function getInvoicing(req, res, next) {
     }
     for (const mv of collections) {
       const e = byMonth.get(mv.date.toISOString().slice(0, 7))
-      if (e) e.collected = e.collected.plus(toDecimal(mv.amount))
+      if (e) e.collected = e.collected.plus(appliedAmount(mv))
     }
 
     let totalInvoiced = toDecimal(0)

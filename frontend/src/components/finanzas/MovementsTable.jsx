@@ -127,7 +127,14 @@ export default function MovementsTable({ movements, onEdit }) {
               </td>
               <td className="py-2 pr-2 text-gray-500 dark:text-gray-400">{m.category?.name}</td>
               <td className="py-2 pr-2 text-gray-500 dark:text-gray-400">{m.account?.name}</td>
-              <td className="py-2 pr-2 text-right font-medium text-gray-900 dark:text-white whitespace-nowrap">{fmtMoney(m.amount, m.account?.currency)}</td>
+              <td className="py-2 pr-2 text-right font-medium text-gray-900 dark:text-white whitespace-nowrap">
+                {fmtMoney(m.amount, m.account?.currency)}
+                {Number(m.withholdingAmount) > 0 && (
+                  <span className="block text-[11px] font-normal text-gray-400" title="Retenido por el cliente: salda la factura pero no entró a la cuenta">
+                    + {fmtMoney(m.withholdingAmount, m.account?.currency)} retenciones
+                  </span>
+                )}
+              </td>
               <td className="py-2 pl-2 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                 <button onClick={() => onEdit(m)} title="Editar" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"><Icon as={Pencil} size={14} /></button>
                 <button onClick={() => onEdit(m)} title="Historial" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"><Icon as={History} size={14} /></button>

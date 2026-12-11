@@ -8,7 +8,7 @@ const { detectImageType } = require('../../lib/imageType')
 const { detectDocumentType } = require('../../lib/documentType')
 const { safeContentDisposition } = require('../../lib/contentDisposition')
 const { logFinanceAudit } = require('../../lib/financeAudit')
-const { toDecimal, roundForCurrency } = require('../../lib/financeMoney')
+const { toDecimal, roundForCurrency, sumApplied, COLLECTION_SELECT } = require('../../lib/financeMoney')
 const { getArcaClient, toMinorUnits, formatVoucherNumber, buildArcaItems } = require('../../lib/arcaClient')
 const { getIssuedVoucher } = require('../../lib/arcaVoucherDocument')
 const { renderInvoicePdf } = require('./invoicePrint.controller')
@@ -31,7 +31,7 @@ const INVOICE_INCLUDE = {
   item: { select: { id: true, name: true, email: true, legalName: true, ivaCondition: true, address: true } },
   issuer: { select: { id: true, name: true, taxCondition: true } },
   attachments: { where: { deletedAt: null, status: 'ready' }, orderBy: { createdAt: 'asc' } },
-  collections: { where: { deletedAt: null }, select: { amount: true } },
+  collections: { where: { deletedAt: null }, select: COLLECTION_SELECT },
   relatedInvoice: { select: { id: true, number: true } },
   corrections: { where: { deletedAt: null }, select: { id: true, kind: true, number: true, arcaStatus: true } },
 }
@@ -61,7 +61,7 @@ function resolveIvaAmounts(amountDecimal, ivaRate, appliesVat, ivaMode) {
 }
 
 function shapeInvoice(inv) {
-  const collected = inv.collections.reduce((s, m) => s.plus(toDecimal(m.amount)), toDecimal(0))
+  const collected = sumApplied(inv.collections)
   const { collections, ...rest } = inv
   return { ...rest, collected: collected.toString(), status: computeInvoiceStatus(inv, collected) }
 }
@@ -373,7 +373,7 @@ async function updateInvoice(req, res, next) {
     const id = Number(req.params.id)
     const existing = await prisma.financeInvoice.findFirst({
       where: { id, workspaceId },
-      include: { item: { select: { name: true } }, collections: { where: { deletedAt: null }, select: { amount: true } } },
+      include: { item: { select: { name: true } }, collections: { where: { deletedAt: null }, select: COLLECTION_SELECT } },
     })
     if (!existing) return res.status(404).json({ error: 'Factura no encontrada' })
 
@@ -406,7 +406,7 @@ async function updateInvoice(req, res, next) {
       // que `resolveMovementFields` cuida al aplicar un cobro a una factura
       // ("el monto supera el saldo pendiente"): quedaría una factura cobrada de
       // más, con saldo negativo en la cuenta corriente del cliente.
-      const collected = existing.collections.reduce((s, m) => s.plus(toDecimal(m.amount)), toDecimal(0))
+      const collected = sumApplied(existing.collections)
       if (amountDecimal.lessThan(collected)) {
         return res.status(409).json({ error: `Esta factura ya tiene cobros aplicados por $ ${collected.toString()} — el monto no puede quedar por debajo.` })
       }

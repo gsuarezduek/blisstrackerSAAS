@@ -25,6 +25,16 @@ describe('computeAging', () => {
     expect(amounts(computeAging(items, [], TODAY))).toEqual({ current: 110, d1_30: 50, d31_60: 90, d61_90: 130, d90_plus: 80 })
   })
 
+  it('lo retenido por el cliente salda la factura igual que lo cobrado', () => {
+    // Factura de 100 cobrada con 95 + 5 de retenciones: no debe nada.
+    const paid = [{ id: 1, name: 'Pastiza', invoices: [invoice(100, 45, { collections: [{ amount: '95', withholdingAmount: '5' }] })] }]
+    expect(computeAging(paid, [], TODAY)).toEqual([])
+    // A cuenta con retenciones: el crédito es lo recibido + lo retenido.
+    const items = [{ id: 1, name: 'Pastiza', invoices: [invoice(100, 45)] }]
+    const result = computeAging(items, [{ itemId: 1, amount: '50', withholdingAmount: '10', currency: 'ARS' }], TODAY)
+    expect(amounts(result).d31_60).toBe(40)
+  })
+
   it('descuenta lo cobrado de cada factura', () => {
     const items = [{ id: 1, name: 'Pastiza', invoices: [invoice(100, 45, { collections: [{ amount: '60' }] })] }]
     expect(amounts(computeAging(items, [], TODAY)).d31_60).toBe(40)

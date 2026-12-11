@@ -5,6 +5,7 @@ import { ACCOUNT_APPLICATIONS, TRANSFER_REASONS, isFundTransferReason, isCollect
 import ItemPicker from './ItemPicker'
 import TaxesBlock from './TaxesBlock'
 import CardStatementImport from './CardStatementImport'
+import WithholdingField, { useWithholding, suggestWithholding } from './WithholdingField'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
@@ -80,6 +81,13 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
   // Con cheque de un cliente, la aplicación a cuenta se elige dentro del bloque
   // del cheque ("Factura asociada"), no en el selector general.
   const checkForCustomer = isCheck && !!item?.tracksAccount
+  // Retenciones: solo en un cobro que cancela deuda del cliente (factura o a
+  // cuenta). Con una factura elegida, se sugiere lo que falta para saldarla.
+  const canWithhold = isIncome && !!item?.tracksAccount && (accountApplication === 'invoice' || accountApplication === 'on_account')
+  const selectedInvoice = accountApplication === 'invoice' ? pendingInvoices.find(i => String(i.id) === invoiceId) || null : null
+  const headroom = selectedInvoice ? invoiceHeadroom(selectedInvoice) : null
+  const withholding = useWithholding({ suggested: suggestWithholding(headroom, amount) })
+  const sendsWithholding = canWithhold && withholding.amount > 0
 
   // Pasar de Ingreso a Egreso (o al revés) deja el form montado: el item y la
   // categoría elegidos son del otro tipo. El resto de lo cargado se conserva.
@@ -145,6 +153,7 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
     if (!amount || Number(amount) <= 0) { setError('Monto inválido'); return }
     if (isCheck && (!checkNumber.trim() || !checkDate)) { setError('Faltan datos del cheque (número y fecha de cobro)'); return }
     if (isIncome && item.tracksAccount && accountApplication === 'invoice' && !invoiceId) { setError('Elegí a qué factura se aplica'); return }
+    if (canWithhold && withholding.checked && Number(withholding.value) < 0) { setError('Monto de retenciones inválido'); return }
 
     setSaving(true); setError('')
     try {
@@ -158,6 +167,7 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
           body.accountApplication = accountApplication
           if (accountApplication === 'invoice') body.invoiceId = Number(invoiceId)
           if (accountApplication === 'on_account' && extraPaymentId) body.extraPaymentId = Number(extraPaymentId)
+          if (sendsWithholding) body.withholdingAmount = withholding.amount
         }
         if (isCheck) body.check = { number: checkNumber.trim(), estimatedCollectionDate: checkDate, invoiceNumber: !item.tracksAccount ? (checkInvoiceNumber.trim() || undefined) : undefined }
         else body.taxIds = [...taxIds]
@@ -205,9 +215,11 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
       </div>
 
       <div>
-        <label className={label}>Monto</label>
+        <label className={label}>{canWithhold && withholding.checked ? 'Monto recibido' : 'Monto'}</label>
         <input type="number" step="any" className={input} value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" />
       </div>
+
+      {canWithhold && <WithholdingField withholding={withholding} amount={amount} headroom={headroom} currency={selectedInvoice?.currency || 'ARS'} />}
 
       {isIncome && (
         <div>

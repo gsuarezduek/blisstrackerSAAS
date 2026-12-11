@@ -7,6 +7,7 @@ import { Avatar } from '../../pages/project-detail/ui.jsx'
 import ItemPicker from './ItemPicker'
 import TaxesBlock from './TaxesBlock'
 import AuditTimeline from './AuditTimeline'
+import WithholdingField, { useWithholding, suggestWithholding } from './WithholdingField'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
@@ -62,10 +63,17 @@ export default function EditMovementModal({ movement, accounts, categories, item
   // El pendiente de cada factura le devuelve lo que ESTE movimiento ya le
   // aplica, igual que el `excludeMovementId` del backend. La ya elegida queda
   // siempre en la lista, aunque no le quede saldo.
-  const ownAmountFor = inv => (inv.id === movement.invoiceId ? movement.amount : 0)
+  // Lo que este cobro ya le aplica incluye sus retenciones (lo cobrado de la
+  // factura que manda el backend las suma).
+  const ownAmountFor = inv => (inv.id === movement.invoiceId ? Number(movement.amount) + Number(movement.withholdingAmount || 0) : 0)
   const invoiceOptions = customerInvoices
     .filter(inv => (isCollectableInvoice(inv) && invoiceHeadroom(inv, ownAmountFor(inv)) > 0) || String(inv.id) === invoiceId)
     .sort((a, b) => new Date(a.issueDate) - new Date(b.issueDate))
+
+  const canWithhold = isCustomerIncome && (accountApplication === 'invoice' || accountApplication === 'on_account')
+  const selectedInvoice = accountApplication === 'invoice' ? invoiceOptions.find(inv => String(inv.id) === invoiceId) || null : null
+  const headroom = selectedInvoice ? invoiceHeadroom(selectedInvoice, ownAmountFor(selectedInvoice)) : null
+  const withholding = useWithholding({ initial: movement.withholdingAmount, suggested: suggestWithholding(headroom, amount) })
 
   // Al pasar a "Factura" sin ninguna elegida, se preselecciona la más vieja
   // con saldo (es la que se cobra primero).
@@ -84,6 +92,7 @@ export default function EditMovementModal({ movement, accounts, categories, item
   async function handleSave() {
     if (!item || !categoryId || !accountId || !amount || Number(amount) <= 0) { setError('Revisá los campos requeridos'); return }
     if (isCustomerIncome && accountApplication === 'invoice' && !invoiceId) { setError('Elegí a qué factura se aplica'); return }
+    if (canWithhold && withholding.checked && Number(withholding.value) < 0) { setError('Monto de retenciones inválido'); return }
     setSaving(true); setError('')
     try {
       const body = { date, itemId: item.id, categoryId: Number(categoryId), accountId: Number(accountId), amount: Number(amount), note: note.trim() }
@@ -93,6 +102,8 @@ export default function EditMovementModal({ movement, accounts, categories, item
         // aplicación a cuenta que quedó colgada del cliente anterior.
         body.accountApplication = item.tracksAccount ? accountApplication : null
         body.invoiceId = item.tracksAccount && accountApplication === 'invoice' ? Number(invoiceId) : null
+        // Siempre explícito: destildar (o pasar a "no afecta la cuenta") las borra.
+        body.withholdingAmount = canWithhold && withholding.amount > 0 ? withholding.amount : null
       }
       if (!isCheck) body.taxIds = [...taxIds]
       else if (!item.tracksAccount) body.checkInvoiceNumber = checkInvoiceNumber.trim()
@@ -162,9 +173,11 @@ export default function EditMovementModal({ movement, accounts, categories, item
               </div>
 
               <div>
-                <label className={label}>Monto</label>
+                <label className={label}>{canWithhold && withholding.checked ? 'Monto recibido' : 'Monto'}</label>
                 <input type="number" step="any" className={input} value={amount} onChange={e => setAmount(e.target.value)} />
               </div>
+
+              {canWithhold && <WithholdingField withholding={withholding} amount={amount} headroom={headroom} currency={selectedInvoice?.currency || 'ARS'} />}
 
               {isCheck ? (
                 <div className="space-y-2">

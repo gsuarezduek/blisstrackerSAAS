@@ -5807,6 +5807,12 @@ model FinanceMovement {
   accountApplication String? // solo income + item.tracksAccount: 'invoice' | 'on_account' | 'no_effect'
   invoiceId          Int?
   invoice            FinanceInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  // Retenciones que el cliente le hizo a este cobro (solo income con
+  // accountApplication invoice | on_account). `amount` es lo que entró a la
+  // cuenta; lo retenido NO suma al banco ni a Ingresos, pero sí cancela deuda
+  // del cliente: lo cobrado de una factura / cuenta corriente es
+  // amount + withholdingAmount (`appliedAmount` en lib/financeMoney.js).
+  withholdingAmount  Decimal?        @db.Decimal(20, 8)
 
   createdById Int?
   createdBy   User?     @relation("FinanceMovementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)

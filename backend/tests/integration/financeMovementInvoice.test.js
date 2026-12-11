@@ -6,6 +6,7 @@ jest.mock('../../src/lib/prisma', () => {
     financeMovement: {
       findFirst:  jest.fn(),
       findUnique: jest.fn(),
+      create:     jest.fn(),
       update:     jest.fn(),
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
@@ -197,5 +198,118 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
     const logged = prisma.financeAuditLog.create.mock.calls[0][0].data
     expect(logged.summary).toMatch(/Aplicado a/i)
     expect(logged.summary).toMatch(/FC A 0001-00000161/)
+  })
+})
+
+// Retenciones: el cliente paga menos porque retiene impuestos que paga al
+// fisco a nuestro nombre. Lo retenido no entra a la cuenta (`amount` es solo
+// lo recibido) pero cancela la factura junto con lo cobrado.
+describe('Retenciones en un cobro de un cliente', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockAccess()
+    mockRefs()
+    prisma.financeMovement.create.mockResolvedValue({ id: MOVEMENT_ID, date: new Date('2026-11-05T12:00:00Z'), itemId: CUSTOMER_ID })
+  })
+
+  function post(body) {
+    return request(app)
+      .post('/api/finanzas/movements')
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send({
+        type: 'income', date: '2026-11-05', itemId: CUSTOMER_ID, categoryId: 2, accountId: 3,
+        paymentMethod: 'transfer', accountApplication: 'invoice', invoiceId: INVOICE_ID, ...body,
+      })
+  }
+
+  it('guarda lo recibido como monto y lo retenido aparte, saldando la factura', async () => {
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
+    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+
+    const res = await post({ amount: 950000, withholdingAmount: 50000 })
+
+    expect(res.status).toBe(201)
+    expect(prisma.financeMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ amount: '950000', withholdingAmount: '50000', invoiceId: INVOICE_ID }),
+    })
+  })
+
+  it('rechaza si lo recibido más lo retenido supera el pendiente', async () => {
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
+    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+
+    const res = await post({ amount: 950000, withholdingAmount: 60000 })
+
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/retenciones supera el saldo pendiente/i)
+    expect(prisma.financeMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('las retenciones de cobros anteriores también descuentan del pendiente', async () => {
+    // Factura de $1M con un cobro previo de $450k + $50k retenidos: quedan $500k.
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
+    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: '450000', withholdingAmount: '50000' } })
+
+    const over = await post({ amount: 500001 })
+    expect(over.status).toBe(400)
+
+    const exact = await post({ amount: 475000, withholdingAmount: 25000 })
+    expect(exact.status).toBe(201)
+  })
+
+  it('0 retenciones se guarda como sin retenciones', async () => {
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
+    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+
+    const res = await post({ amount: 1000000, withholdingAmount: 0 })
+
+    expect(res.status).toBe(201)
+    expect(prisma.financeMovement.create.mock.calls[0][0].data.withholdingAmount).toBeNull()
+  })
+
+  it('rechaza retenciones negativas', async () => {
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
+    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+
+    const res = await post({ amount: 900000, withholdingAmount: -5 })
+
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/retenciones inv[aá]lido/i)
+  })
+
+  it('no acepta retenciones en un cobro que no afecta la cuenta del cliente', async () => {
+    const res = await post({ amount: 900000, withholdingAmount: 50000, accountApplication: 'no_effect', invoiceId: undefined })
+
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/retenciones solo van/i)
+    expect(prisma.financeMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('acepta retenciones en un cobro a cuenta', async () => {
+    const res = await post({ amount: 900000, withholdingAmount: 50000, accountApplication: 'on_account', invoiceId: undefined })
+
+    expect(res.status).toBe(201)
+    expect(prisma.financeMovement.create.mock.calls[0][0].data.withholdingAmount).toBe('50000')
+  })
+
+  it('editar: conserva las retenciones si no se mandan y las borra con null', async () => {
+    prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome({ withholdingAmount: '5000' }))
+
+    await patch({ amount: 95000 })
+    expect(prisma.financeMovement.update.mock.calls[0][0].data.withholdingAmount).toBe('5000')
+
+    prisma.financeMovement.update.mockClear()
+    await patch({ withholdingAmount: null })
+    expect(prisma.financeMovement.update.mock.calls[0][0].data.withholdingAmount).toBeNull()
+  })
+
+  it('editar: registra el cambio de retenciones en el historial', async () => {
+    prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome())
+
+    await patch({ withholdingAmount: 5000 })
+
+    const logged = prisma.financeAuditLog.create.mock.calls[0][0].data
+    expect(logged.summary).toMatch(/retenciones: — → \$ 5\.000,00/i)
   })
 })

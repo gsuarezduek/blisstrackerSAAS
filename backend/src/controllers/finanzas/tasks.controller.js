@@ -1,6 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { logFinanceAudit } = require('../../lib/financeAudit')
-const { toDecimal } = require('../../lib/financeMoney')
+const { toDecimal, sumApplied, COLLECTION_SELECT } = require('../../lib/financeMoney')
 const { teamPaidAmount } = require('../../lib/financeExtras')
 const { parseDate, openFinanceTasksWhere } = require('./_shared')
 const { isValidTaskStatus } = require('../../lib/financeCatalog')
@@ -60,11 +60,11 @@ async function syncGeneratedTasks(workspaceId) {
   // rechazada por ARCA (nunca existió legalmente, no hay nada que cobrar).
   const overdueInvoices = await prisma.financeInvoice.findMany({
     where: { workspaceId, deletedAt: null, kind: 'invoice', arcaStatus: { not: 'rejected' }, dueDate: { lt: today } },
-    include: { item: true, collections: { where: { deletedAt: null }, select: { amount: true } } },
+    include: { item: true, collections: { where: { deletedAt: null }, select: COLLECTION_SELECT } },
   })
   const overdueByItem = new Map()
   for (const inv of overdueInvoices) {
-    const collected = inv.collections.reduce((s, m) => s.plus(toDecimal(m.amount)), toDecimal(0))
+    const collected = sumApplied(inv.collections)
     if (collected.greaterThanOrEqualTo(toDecimal(inv.amount))) continue // ya saldada, no cuenta como vencida
     const list = overdueByItem.get(inv.itemId) || []
     list.push({ invoice: inv, pending: toDecimal(inv.amount).minus(collected) })

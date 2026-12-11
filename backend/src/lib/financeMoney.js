@@ -28,4 +28,24 @@ function computeTaxAmount(baseAmount, percentage, currency) {
   return roundForCurrency(raw, currency)
 }
 
-module.exports = { Decimal, toDecimal, decimalsForCurrency, roundForCurrency, computeTaxAmount }
+/**
+ * Cuánto cancela un cobro de la deuda del cliente: lo que entró a la cuenta
+ * (`amount`) + lo que el cliente retuvo (`withholdingAmount`, retenciones de
+ * Ganancias/IVA/IIBB que paga al fisco a nuestro nombre). Lo retenido no es
+ * plata en el banco ni un ingreso, pero salda la factura igual. Todo cálculo
+ * de "cobrado" de una factura o de la cuenta corriente pasa por acá; los
+ * saldos de cuentas e Ingresos siguen usando `amount` solo.
+ */
+function appliedAmount(movement) {
+  return toDecimal(movement.amount).plus(toDecimal(movement.withholdingAmount || 0))
+}
+
+/** Suma `appliedAmount` de una lista de cobros. */
+function sumApplied(movements) {
+  return (movements || []).reduce((s, m) => s.plus(appliedAmount(m)), toDecimal(0))
+}
+
+/** `select` de los cobros de una factura: lo mínimo para `appliedAmount`. */
+const COLLECTION_SELECT = { amount: true, withholdingAmount: true }
+
+module.exports = { Decimal, toDecimal, decimalsForCurrency, roundForCurrency, computeTaxAmount, appliedAmount, sumApplied, COLLECTION_SELECT }
