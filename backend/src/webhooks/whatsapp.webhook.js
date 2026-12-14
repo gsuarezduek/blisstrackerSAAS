@@ -8,6 +8,7 @@ const { handleInboundForBot } = require('../services/whatsappBot.service')
 const { notifyWhatsappConversation } = require('../services/whatsappNotify.service')
 const { normalizePhone } = require('../lib/phone')
 const { markWebhookAlive, markBadSignature } = require('../services/whatsappWebhookHealth.service')
+const { attributeInboundMessage } = require('../services/whatsappAttribution.service')
 
 /**
  * Matchea contra un Contact existente. `Contact.phone` ya se normaliza al
@@ -45,6 +46,13 @@ async function handleInboundMessage(account, event) {
 
   const contact = await findMatchingContact(account.workspaceId, phoneE164)
   const now = new Date()
+
+  // ¿Es el primer mensaje de esta conversación? Decide la atribución del origen
+  // (una conversación nueva sin señal queda "directo_desconocido"; una vieja no).
+  const previous = await prisma.whatsappConversation.findUnique({
+    where: { workspaceId_phoneE164: { workspaceId: account.workspaceId, phoneE164 } },
+    select: { id: true },
+  })
 
   const conversation = await prisma.whatsappConversation.upsert({
     where: { workspaceId_phoneE164: { workspaceId: account.workspaceId, phoneE164 } },
@@ -99,6 +107,13 @@ async function handleInboundMessage(account, event) {
   } catch (err) {
     if (err.code === 'P2002') return
     throw err
+  }
+
+  // Origen de la conversación: referral de un anuncio de Meta o el "(ref: XXXXX)"
+  // del link de seguimiento (services/whatsappAttribution.service.js). Una
+  // reacción no trae ninguna de las dos señales.
+  if (!isReaction) {
+    await attributeInboundMessage({ workspaceId: account.workspaceId, conversation, isNew: !previous, event })
   }
 
   // Adjunto (Fase 3 del plan) — best-effort: si falla la descarga, el mensaje

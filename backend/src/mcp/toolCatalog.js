@@ -30,7 +30,8 @@ const projectIdParam = { projectId: z.number().int().describe('ID del proyecto (
 const NETWORKS = ['instagram', 'tiktok', 'youtube', 'linkedin', 'facebook']
 
 const LEAD_STATUS_ENUM = z.enum(['prospecto', 'contactado', 'reunion', 'propuesta', 'ganado', 'perdido'])
-const LEAD_ORIGIN_ENUM = z.enum(['sitio_web', 'google_ads', 'meta_ads', 'linkedin', 'referido', 'cliente', 'whatsapp', 'evento', 'llamada', 'otro'])
+// Sale del catálogo: un origen nuevo en salesCatalog.js queda disponible solo.
+const LEAD_ORIGIN_ENUM = z.enum(require('../lib/salesCatalog').LEAD_ORIGIN_KEYS)
 
 // Un plan de precio de una propuesta (ver docs/claude/ventas.md "Generador de
 // propuestas") — para GENERAR una propuesta nueva.
@@ -1734,7 +1735,7 @@ const tools = [
   },
   {
     name: 'ventas_lead_get',
-    description: 'Detalle completo de un lead: empresa, contactos, timeline, próximas acciones, propuestas e investigaciones.',
+    description: 'Detalle completo de un lead: empresa, contactos, timeline, próximas acciones, propuestas e investigaciones. `origin` es el canal por el que llegó (google_ads, meta_ads, organico, redes_sociales, email, directo_desconocido, sitio_web, referido…) y `originDetail`, si vino de una conversación de WhatsApp atribuida, el detalle: `kind` "meta_referral" (anuncio de Meta: headline, sourceUrl, sourceId, ctwaClid) o "click" (link de seguimiento: utmSource/utmMedium/utmCampaign, gclid/gbraid/wbraid/fbclid, referrer, landingPage, clickedAt).',
     inputSchema: { leadId: z.number().int() },
     request: ({ leadId }) => ({ method: 'GET', path: `/ventas/leads/${leadId}` }),
   },
@@ -1982,7 +1983,7 @@ const tools = [
   // real por conversación) ni adjuntos (multipart, un tool-call solo manda JSON).
   {
     name: 'whatsapp_conversations_list',
-    description: 'Conversaciones de WhatsApp del workspace, más reciente primero (las fijadas arriba). Cada una trae: contacto/empresa vinculados, leadId, último mensaje, `awaitingReply` (el último mensaje es del contacto: espera respuesta), `unread` (para la persona dueña del token), `sessionExpiresAt` (hasta cuándo se puede responder; null = ventana vencida, no se puede mandar texto libre), `botEnabled` (true = el bot la atiende), `botReplyDueAt` (el bot está esperando a que un agente la tome: si nadie la toma, responde él a esa hora) y `agentControl` (el agente que la tiene tomada, si hay).',
+    description: 'Conversaciones de WhatsApp del workspace, más reciente primero (las fijadas arriba). Cada una trae: contacto/empresa vinculados, leadId, último mensaje, `awaitingReply` (el último mensaje es del contacto: espera respuesta), `unread` (para la persona dueña del token), `sessionExpiresAt` (hasta cuándo se puede responder; null = ventana vencida, no se puede mandar texto libre), `botEnabled` (true = el bot la atiende), `botReplyDueAt` (el bot está esperando a que un agente la tome: si nadie la toma, responde él a esa hora), `agentControl` (el agente que la tiene tomada, si hay) y `attribution` (de dónde vino el contacto: `origin` google_ads | meta_ads | organico | redes_sociales | email | sitio_web | directo_desconocido, `campaign`, `manual` = corregido a mano; null = conversación sin atribuir). El detalle completo está en whatsapp_conversation_messages.',
     inputSchema: {
       mine: z.boolean().optional().describe('true = solo las que tenés tomadas vos (incluye las que tu dueño te asignó desde la app). Es tu bandeja de trabajo.'),
       q: z.string().optional().describe('Busca por nombre/teléfono/empresa del contacto o por el texto de cualquier mensaje'),
@@ -1992,7 +1993,7 @@ const tools = [
   },
   {
     name: 'whatsapp_conversation_messages',
-    description: 'Mensajes de una conversación (los más nuevos, en orden cronológico) + datos de la conversación (contacto, leadId, sessionExpiresAt, botEnabled, agentControl). `direction`: "in" = el contacto, "out" = nosotros; `senderType` de los "out": "user" (el equipo; si trae `senderAgent` lo escribió un agente), "bot", "system" (automatización), "app_echo" (a mano desde el celular). Para ver más viejos, pasá `before` = id del mensaje más viejo que ya tenés.',
+    description: 'Mensajes de una conversación (los más nuevos, en orden cronológico) + datos de la conversación (contacto, leadId, sessionExpiresAt, botEnabled, agentControl, `attribution`: origen del contacto con su `detail` — anuncio de Meta o UTM/gclid/página del link de seguimiento). `direction`: "in" = el contacto, "out" = nosotros; `senderType` de los "out": "user" (el equipo; si trae `senderAgent` lo escribió un agente), "bot", "system" (automatización), "app_echo" (a mano desde el celular). Para ver más viejos, pasá `before` = id del mensaje más viejo que ya tenés.',
     inputSchema: {
       conversationId: z.number().int(),
       before: z.number().int().optional(),

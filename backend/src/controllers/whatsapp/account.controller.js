@@ -1,5 +1,8 @@
 const prisma = require('../../lib/prisma')
 const { encrypt } = require('../../lib/encryption')
+const {
+  DEFAULT_CLICK_MESSAGE, clickToChatPhone, clickToChatMessage,
+} = require('../../services/whatsappAttribution.service')
 
 function publicAccount(account) {
   if (!account) return null
@@ -83,11 +86,67 @@ async function connectAccount(req, res, next) {
   }
 }
 
+/**
+ * Link de seguimiento + snippet del workspace (atribución del origen, ver
+ * services/whatsappAttribution.service.js). `phone` null = no hay número al
+ * que redirigir (ni configurado ni displayPhoneNumber): el link da 404.
+ */
+async function clickToChatInfo(req, account) {
+  const base = (process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')
+  const url = `${base}/api/public/wa/${req.workspace.slug}`
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+  const [clicks30d, conversations30d] = await Promise.all([
+    prisma.whatsappClick.count({ where: { workspaceId: req.workspace.id, createdAt: { gte: since } } }),
+    prisma.whatsappConversation.count({
+      where: { workspaceId: req.workspace.id, attributionSource: 'click', attributedAt: { gte: since } },
+    }),
+  ])
+  return {
+    url,
+    snippetUrl: `${url}/snippet.js`,
+    phone: clickToChatPhone(account),
+    customPhone: account.clickToChatPhone || null,
+    message: clickToChatMessage(account),
+    customMessage: account.clickToChatMessage || null,
+    defaultMessage: DEFAULT_CLICK_MESSAGE,
+    clicks30d,
+    conversations30d,
+  }
+}
+
 /** GET /api/whatsapp/account */
 async function getAccount(req, res, next) {
   try {
     const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
-    res.json(publicAccount(account))
+    if (!account) return res.json(null)
+    res.json({ ...publicAccount(account), clickToChat: await clickToChatInfo(req, account) })
+  } catch (err) { next(err) }
+}
+
+/**
+ * PATCH /api/whatsapp/account/click-to-chat  { phone?, message? }
+ * Número y mensaje del link de seguimiento. Vacío = volver al default
+ * (displayPhoneNumber de la cuenta / mensaje genérico).
+ */
+async function updateClickToChat(req, res, next) {
+  try {
+    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    if (!account) return res.status(404).json({ error: 'No hay ninguna cuenta conectada' })
+    const data = {}
+    if (req.body.phone !== undefined) {
+      const digits = String(req.body.phone || '').replace(/\D/g, '')
+      if (digits && (digits.length < 8 || digits.length > 15)) {
+        return res.status(400).json({ error: 'El número tiene que tener código de país y entre 8 y 15 dígitos' })
+      }
+      data.clickToChatPhone = digits || null
+    }
+    if (req.body.message !== undefined) {
+      const message = String(req.body.message || '').trim()
+      if (message.length > 500) return res.status(400).json({ error: 'El mensaje puede tener hasta 500 caracteres' })
+      data.clickToChatMessage = message || null
+    }
+    const updated = await prisma.whatsappAccount.update({ where: { id: account.id }, data })
+    res.json({ ...publicAccount(updated), clickToChat: await clickToChatInfo(req, updated) })
   } catch (err) { next(err) }
 }
 
@@ -101,4 +160,4 @@ async function disconnectAccount(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { connectAccount, getAccount, disconnectAccount }
+module.exports = { connectAccount, getAccount, disconnectAccount, updateClickToChat }

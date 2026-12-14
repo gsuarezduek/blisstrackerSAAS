@@ -2,7 +2,9 @@ const prisma = require('../../lib/prisma')
 const { getProvider, decryptAccount } = require('../../lib/whatsappProvider')
 const { emitTo } = require('../../lib/socket')
 const { assertActiveMember } = require('../../lib/assertActiveMember')
-const { ACTIVE_LEAD_STATUS_KEYS } = require('../../lib/salesCatalog')
+const { ACTIVE_LEAD_STATUS_KEYS, isValidOrigin } = require('../../lib/salesCatalog')
+const { presentAttribution } = require('../../lib/whatsappAttribution')
+const { attributionFromConversation } = require('../../services/whatsappAttribution.service')
 const { logLeadEvent } = require('../ventas/_shared')
 const objectStorage = require('../../services/objectStorage.service')
 const { validateImageUpload } = require('../../lib/imageType')
@@ -141,6 +143,16 @@ async function listConversations(req, res, next) {
         awaitingReply: Boolean(lastMessage && lastMessage.direction === 'in' && !lastMessage.reactionEmoji),
         // Si el bot está esperando a que un agente la tome: cuándo respondería él.
         botReplyDueAt: c.botReplyDueAt,
+        // De dónde vino el contacto (lib/whatsappAttribution.js). Sin el detalle
+        // completo — está en GET .../:id/messages —, solo campaña para la lista.
+        attribution: c.attributionOrigin
+          ? {
+              origin: c.attributionOrigin,
+              source: c.attributionSource,
+              manual: c.attributionManual,
+              campaign: c.attributionDetail?.utmCampaign || c.attributionDetail?.headline || null,
+            }
+          : null,
         lastMessage: lastMessage
           ? {
               content: lastMessage.content,
@@ -204,7 +216,11 @@ async function getMessages(req, res, next) {
       : null
 
     res.json({
-      conversation: { ...conversation, contact, leadId, agentControl, sessionExpiresAt: sessionExpiresAt(conversation) },
+      conversation: {
+        ...conversation, contact, leadId, agentControl,
+        sessionExpiresAt: sessionExpiresAt(conversation),
+        attribution: presentAttribution(conversation),
+      },
       messages,
       hasMore: messages.length === limit,
     })
@@ -511,6 +527,9 @@ async function createContactFromConversation(req, res, next) {
 
       let lead = null
       if (createLead) {
+        // El origen sale de la atribución de la conversación (anuncio de Meta,
+        // link de seguimiento…) con su detalle; sin atribución, 'whatsapp' como siempre.
+        const attribution = attributionFromConversation(conversation)
         lead = await tx.lead.create({
           data: {
             workspaceId,
@@ -518,7 +537,8 @@ async function createContactFromConversation(req, res, next) {
             primaryContactId: contact.id,
             ownerId: userId,
             status: 'prospecto',
-            origin: 'whatsapp',
+            origin: attribution?.origin || 'whatsapp',
+            ...(attribution?.originDetail ? { originDetail: attribution.originDetail } : {}),
             createdById: userId,
           },
         })
@@ -689,7 +709,28 @@ async function toggleBlock(req, res, next) {
   } catch (err) { next(err) }
 }
 
+/**
+ * PATCH /api/whatsapp/conversations/:id/attribution  { origin }
+ * Corrige a mano el origen (key de LEAD_ORIGINS, o null = sin origen). Queda
+ * `attributionManual`: el webhook ya no lo recalcula. El detalle (campaña,
+ * anuncio, página) se conserva — es lo que se registró, aunque el canal se
+ * reclasifique. No toca el lead: su origen se corrige desde la ficha del lead.
+ */
+async function updateAttribution(req, res, next) {
+  try {
+    const conversation = await assertConversation(req)
+    const origin = req.body.origin || null
+    if (!isValidOrigin(origin)) return res.status(400).json({ error: 'Origen inválido' })
+    const updated = await prisma.whatsappConversation.update({
+      where: { id: conversation.id },
+      data: { attributionOrigin: origin, attributionManual: true, attributedAt: new Date() },
+    })
+    res.json({ id: updated.id, attribution: presentAttribution(updated) })
+  } catch (err) { next(err) }
+}
+
 module.exports = {
+  updateAttribution,
   listConversations, getMessages, sendMessage, sendMedia, linkContact,
   createContactFromConversation, assignConversation, markRead, markUnread, toggleConversationBot, togglePin, toggleBlock,
 }

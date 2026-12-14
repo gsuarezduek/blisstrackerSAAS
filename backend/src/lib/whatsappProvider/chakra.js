@@ -246,6 +246,8 @@ function parseChakraFormat(payload) {
       // reacción que había puesto — el caller lo ignora.
       reactionEmoji: msg.type === 'reaction' ? (msg.reaction?.emoji ?? '') : null,
       reactionToWaMessageId: msg.type === 'reaction' ? (msg.reaction?.message_id || null) : null,
+      // Anuncio click-to-WhatsApp (ver parseMetaRawFormat).
+      referral: msg.referral || null,
       timestamp: msg.timestamp || p.timestamp,
     }
   }
@@ -320,6 +322,12 @@ function parseMetaRawFormat(payload) {
       // vacío ("") = sacó una reacción que había puesto; el caller lo ignora.
       reactionEmoji: message.type === 'reaction' ? (message.reaction?.emoji ?? '') : null,
       reactionToWaMessageId: message.type === 'reaction' ? (message.reaction?.message_id || null) : null,
+      // Primer mensaje de alguien que tocó un anuncio click-to-WhatsApp (o una
+      // publicación con botón de WhatsApp): Meta agrega `referral` con
+      // { source_type: "ad"|"post", source_id, source_url, headline, body,
+      // media_type, image_url, video_url, thumbnail_url, ctwa_clid }. Lo
+      // interpreta lib/whatsappAttribution.js (→ origen meta_ads).
+      referral: message.referral || null,
       timestamp: message.timestamp,
     }
   }

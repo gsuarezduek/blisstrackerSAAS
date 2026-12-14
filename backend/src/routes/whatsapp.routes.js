@@ -44,6 +44,7 @@ router.use(requireFeatureFlag('whatsapp'))
 router.get('/account',    account.getAccount)
 router.post('/account',   workspaceAdminOnly, account.connectAccount)
 router.delete('/account', workspaceAdminOnly, account.disconnectAccount)
+router.patch('/account/click-to-chat', workspaceAdminOnly, account.updateClickToChat)
 
 router.get('/conversations',                 conversations.listConversations)
 router.get('/conversations/:id/messages',    conversations.getMessages)
@@ -57,6 +58,7 @@ router.post('/conversations/:id/contact',    conversations.createContactFromConv
 router.patch('/conversations/:id/bot',       conversations.toggleConversationBot)
 router.patch('/conversations/:id/pin',       conversations.togglePin)
 router.patch('/conversations/:id/block',     conversations.toggleBlock)
+router.patch('/conversations/:id/attribution', conversations.updateAttribution)
 router.post('/conversations/:id/reopen',     templates.reopenConversation)
 
 // Bot (Fase 4): la config es workspace-wide y tiene costo operativo real

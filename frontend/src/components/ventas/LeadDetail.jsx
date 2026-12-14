@@ -16,6 +16,7 @@ import WhatsappLeadCard from './WhatsappLeadCard'
 import LeadNotes from './LeadNotes'
 import CollapsibleSectionHeader from './CollapsibleSectionHeader'
 import { LEAD_STATUSES, originLabel, statusMeta } from './salesCatalog'
+import AttributionDetail from './AttributionDetail'
 import { Archive, ArchiveRestore, ArrowRightLeft, CalendarDays, CircleCheck, Dot, FileText, Lightbulb, Megaphone, MessageCircle, PartyPopper, Pin, Repeat, Rocket, Search, Sparkles, StickyNote, UserRound, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 
@@ -277,7 +278,12 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
               </Row>
               {lead.status === 'perdido' && lead.lostReason && <Row label="Motivo de pérdida">{lead.lostReason}</Row>}
               {lead.archived && lead.archivedReason && <Row label="Motivo del archivado">{lead.archivedReason}</Row>}
-              <Row label="Origen">{originLabel(lead.origin)}</Row>
+              <Row label="Origen">
+                {originLabel(lead.origin)}
+                {/* Detalle de la atribución copiado de la conversación de WhatsApp
+                    (campaña, anuncio, página). El origen se corrige editando el lead. */}
+                {lead.originDetail && <AttributionDetail detail={lead.originDetail} className="mt-1.5 text-left" />}
+              </Row>
               <Row label="Valor estimado">{fmtMoney(lead.estimatedValue, lead.currency)}</Row>
               <Row label="Próximo contacto">{fmtDate(lead.nextContactAt)}</Row>
               <Row label="Creado">{fmtDate(lead.createdAt)}{lead.createdBy ? ` · ${lead.createdBy.name}` : ''}</Row>

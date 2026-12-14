@@ -16,6 +16,8 @@ import WhatsappBotConfigModal from './WhatsappBotConfigModal'
 import WhatsappTemplateManager from './WhatsappTemplateManager'
 import WhatsappAutomationManager from './WhatsappAutomationManager'
 import WhatsappHealthBanner from './WhatsappHealthBanner'
+import WhatsappAttributionBadge from './WhatsappAttributionBadge'
+import WhatsappClickToChatModal from './WhatsappClickToChatModal'
 import HowToButton from '../HowToButton'
 import { Ban, MessageCircle, Search, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
@@ -42,6 +44,7 @@ export default function WhatsappTab({ onOpenLead }) {
   const [showBotConfig, setShowBotConfig] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
   const [showAutomation, setShowAutomation] = useState(false)
+  const [showClickToChat, setShowClickToChat] = useState(false)
 
   const [conversations, setConversations] = useState([])
   const [loadingConversations, setLoadingConversations] = useState(false)
@@ -349,6 +352,9 @@ export default function WhatsappTab({ onOpenLead }) {
           )}
           {user?.isAdmin && (
             <>
+              <button onClick={() => setShowClickToChat(true)} className="text-xs text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
+                Link de seguimiento
+              </button>
               <button onClick={() => setShowConnectForm(true)} className="text-xs text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
                 Editar
               </button>
@@ -385,6 +391,7 @@ export default function WhatsappTab({ onOpenLead }) {
       )}
       {showTemplates && <WhatsappTemplateManager onClose={() => setShowTemplates(false)} />}
       {showAutomation && <WhatsappAutomationManager onClose={() => setShowAutomation(false)} />}
+      {showClickToChat && <WhatsappClickToChatModal onClose={() => setShowClickToChat(false)} />}
 
       <div className="flex h-[70vh]">
         <div className="w-72 flex-shrink-0 border-r border-gray-100 dark:border-gray-700 flex flex-col">
@@ -473,6 +480,13 @@ export default function WhatsappTab({ onOpenLead }) {
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
+                  {activeConversation && (
+                    <WhatsappAttributionBadge
+                      key={activeConversation.id}
+                      conversation={activeConversation}
+                      onChanged={(attribution) => setActiveConversation(c => (c ? { ...c, attribution } : c))}
+                    />
+                  )}
                   {!activeConversation?.isBlocked && (
                     <WhatsappBotToggle
                       conversationId={activeConversation?.id}

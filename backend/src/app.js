@@ -74,6 +74,7 @@ const chatRoutes              = require('./routes/chat.routes')
 const searchRoutes            = require('./routes/search.routes')
 const whatsappRoutes          = require('./routes/whatsapp.routes')
 const whatsappMediaPublicRoutes = require('./routes/whatsappMediaPublic.routes')
+const whatsappClickPublicRoutes = require('./routes/whatsappClickPublic.routes')
 const chatAttachmentPublicRoutes = require('./routes/chatAttachmentPublic.routes')
 const mcpRoutes                = require('./routes/mcp.routes')
 const mcpTokensRoutes          = require('./routes/mcpTokens.routes')
@@ -243,6 +244,19 @@ app.use('/api/insights/refresh', aiLimiter)
 app.use('/api/marketing/geo/audit', aiLimiter)
 app.use('/api/landing/contact', contactLimiter)
 app.use('/api/public/leads/:token', leadWebhookLimiter)
+
+// Link de seguimiento de WhatsApp: cada visita guarda un clic. Por IP — una
+// persona real hace un par de clics, no decenas por minuto.
+const whatsappClickLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  message: 'Demasiados clics. Intentá de nuevo en un minuto.',
+  // El snippet.js se pide en cada página del sitio del cliente (con caché de 1 h): no es un clic.
+  skip: (req) => req.path.endsWith('/snippet.js'),
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+app.use('/api/public/wa/:slug', whatsappClickLimiter)
 // Formulario de suscripción de Mailing: instancia propia, keyeada por formulario +
 // IP. Cada envío puede disparar un mail de confirmación, así que el tope es bajo.
 const mailingSubscribeLimiter = rateLimit({
@@ -292,6 +306,7 @@ app.use('/api/public',           publicClientPortalRoutes)
 app.use('/api/public',           publicFilesRoutes)
 app.use('/api/public',           publicPricingRoutes)
 app.use('/api/public',           whatsappMediaPublicRoutes)
+app.use('/api/public',           whatsappClickPublicRoutes)
 app.use('/api/public',           chatAttachmentPublicRoutes)
 app.use('/api/public',           publicMailingRoutes)
 

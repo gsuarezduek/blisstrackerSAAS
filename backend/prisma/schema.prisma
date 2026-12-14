@@ -243,6 +243,7 @@ model Workspace {
   projectFiles               ProjectFile[]
   whatsappAccounts           WhatsappAccount[]
   whatsappConversations      WhatsappConversation[]
+  whatsappClicks             WhatsappClick[]
   whatsappMessages           WhatsappMessage[]
   whatsappConversationReads  WhatsappConversationRead[]
   whatsappMedia              WhatsappMedia[]
@@ -4331,6 +4332,10 @@ model Lead {
   title          String? // título de la oportunidad (opcional; si falta se muestra el nombre de la empresa)
   status         String    @default("prospecto") // catálogo salesCatalog LEAD_STATUSES
   origin         String? // catálogo salesCatalog LEAD_ORIGINS
+  // Detalle de la atribución (campaña, anuncio, página, gclid…) copiado de la
+  // conversación de WhatsApp de la que nació el lead. Ver docs/claude/whatsapp.md
+  // "Atribución del origen". null = sin detalle (alta manual u otro canal).
+  originDetail   Json?
   estimatedValue Float? // valor estimado
   currency       String    @default("ARS")
   nextContactAt  DateTime? // próximo contacto (seguimiento)
@@ -4953,6 +4958,11 @@ model WhatsappAccount {
   webhookHealth           String    @default("ok")
   webhookHealthSince      DateTime?
   webhookHealthNotifiedAt DateTime?
+  // Link de seguimiento (GET /api/public/wa/:slug): número al que redirige
+  // (solo dígitos; null = se deriva de displayPhoneNumber) y mensaje que deja
+  // escrito, al que se le suma "(ref: CÓDIGO)". Ver whatsappAttribution.service.js.
+  clickToChatPhone        String?
+  clickToChatMessage      String?
   connectedById           Int?
   connectedBy             User?     @relation(fields: [connectedById], references: [id], onDelete: SetNull)
   connectedAt             DateTime  @default(now())
@@ -5041,6 +5051,22 @@ model WhatsappConversation {
   lastReadAt        DateTime?
   markedUnreadAt    DateTime?
 
+  // Atribución del origen (de dónde vino el contacto). Se calcula con el primer
+  // mensaje entrante: `referral` de Meta (anuncio click-to-WhatsApp → meta_ads)
+  // o el código "(ref: XXXXX)" de un clic en el link de seguimiento
+  // (WhatsappClick). Criterio único en lib/whatsappAttribution.js.
+  // attributionOrigin: key de salesCatalog LEAD_ORIGINS; null = conversación
+  // anterior a la feature o iniciada por nosotros. attributionSource:
+  // meta_referral | click | none. attributionManual: alguien lo corrigió a mano
+  // (el webhook ya no lo pisa).
+  attributionOrigin  String?
+  attributionSource  String?
+  attributionDetail  Json?
+  attributionClickId Int?
+  attributionClick   WhatsappClick? @relation(fields: [attributionClickId], references: [id], onDelete: SetNull)
+  attributionManual  Boolean        @default(false)
+  attributedAt       DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -5052,11 +5078,44 @@ model WhatsappConversation {
   notifications Notification[]
 
   @@unique([workspaceId, phoneE164])
+  @@index([workspaceId, attributionOrigin])
   @@index([workspaceId, lastMessageAt])
   @@index([workspaceId, pinnedAt])
   @@index([workspaceId, isBlocked])
   @@index([contactId])
   @@index([botReplyDueAt])
+}
+
+// Un clic en el link de seguimiento de WhatsApp (GET /api/public/wa/:slug),
+// con todo lo que se sabe de dónde venía la visita. `code` viaja en el mensaje
+// prellenado "(ref: CÓDIGO)" y, cuando el contacto lo manda, vincula la
+// conversación (WhatsappConversation.attributionClickId). Un clic que nunca
+// termina en mensaje queda igual: sirve para medir clics vs conversaciones.
+model WhatsappClick {
+  id          Int       @id @default(autoincrement())
+  workspaceId Int
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  code        String
+
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmTerm     String?
+  utmContent  String?
+  gclid       String?
+  gbraid      String?
+  wbraid      String?
+  fbclid      String?
+  referrer    String? // referrer EXTERNO de la primera visita (google.com, instagram.com…)
+  landingPage String? // primera página del sitio que vio
+  userAgent   String?
+
+  createdAt DateTime @default(now())
+
+  conversations WhatsappConversation[]
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, createdAt])
 }
 
 model WhatsappMessage {

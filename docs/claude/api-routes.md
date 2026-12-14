@@ -383,6 +383,9 @@ POST   /api/whatsapp/automation-rules              # crea regla
 PATCH  /api/whatsapp/automation-rules/:id          # edita regla (o solo { active } para pausar/activar)
 DELETE /api/whatsapp/automation-rules/:id
 POST   /api/whatsapp/automation-rules/:id/run-now  # corre la regla ya mismo (mismo código que el cron 08:05 ART)
+# WhatsApp — atribución del origen (ver "Atribución del origen de cada conversación" en whatsapp.md)
+PATCH  /api/whatsapp/account/click-to-chat         # admin: { phone?, message? } del link de seguimiento; GET /api/whatsapp/account devuelve `clickToChat` (url, snippetUrl, clics/conversaciones de 30 días)
+PATCH  /api/whatsapp/conversations/:id/attribution # { origin } — corrige el origen a mano (key de LEAD_ORIGINS o null); queda attributionManual
 
 # Contenido (requiere feature flag 'contenido'). Lectura abierta a cualquier
 # miembro activo del workspace; las mutaciones validan canWrite() adentro del handler.
@@ -748,6 +751,8 @@ GET    /api/public/report-banner/:token                     # imagen de portada 
 GET    /api/public/logo/:slug                               # logo del workspace (usado en el hero del informe público)
 GET    /api/public/proposal/:token                          # propuesta de Ventas de solo lectura — solo si status:'confirmed' (404 code PROPOSAL_DRAFT si no)
 POST   /api/public/leads/:token                              # intake público de Leads (ej. WP Webhooks/Contact Form 7) → crea Company+Contact+Lead; honeypot `website`; rate limit por token
+GET    /api/public/wa/:slug                                  # link de seguimiento de WhatsApp: guarda el clic (utm_*, gclid/gbraid/wbraid/fbclid, referrer, landing) y redirige 302 a wa.me con "(ref: CÓDIGO)"; crawlers sin clic; rate limit 20/min por IP
+GET    /api/public/wa/:slug/snippet.js                       # script para el sitio del cliente: primera visita en sessionStorage + reescribe los links a WhatsApp hacia el endpoint de arriba
 
 # Portal de cliente — acceso público. request-code/verify-code/getPortalPublic
 # y el serve de asset son sin auth; el resto exige el JWT de propósito acotado

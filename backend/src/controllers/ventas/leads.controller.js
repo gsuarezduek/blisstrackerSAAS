@@ -7,6 +7,7 @@ const { LEAD_LIST_INCLUDE, LEAD_DETAIL_INCLUDE, logLeadEvent, assertContactAvail
 const { createProject } = require('../../services/projects.service')
 const { todayString } = require('../../utils/dates')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
+const { attributionForContact } = require('../../services/whatsappAttribution.service')
 
 // ── Helpers ──────────────────────────────────────────────────
 
@@ -157,6 +158,13 @@ async function createLead(req, res, next) {
         await assertContactAvailable(tx, { workspaceId, contactId: resolvedContactId })
       }
 
+      // Si el contacto ya escribió por WhatsApp y esa conversación tiene origen
+      // atribuido (anuncio, link de seguimiento…), el lead lo hereda cuando no se
+      // eligió otro — y su detalle (campaña, anuncio, página) solo si coincide.
+      const attribution = resolvedContactId ? await attributionForContact(workspaceId, resolvedContactId, tx) : null
+      const finalOrigin = origin || attribution?.origin || null
+      const originDetail = attribution && attribution.origin === finalOrigin ? attribution.originDetail : null
+
       return tx.lead.create({
         data: {
           workspaceId,
@@ -165,7 +173,8 @@ async function createLead(req, res, next) {
           ownerId: ownerId != null ? Number(ownerId) : null,
           title: title?.trim() || null,
           status: initStatus,
-          origin: origin || null,
+          origin: finalOrigin,
+          ...(originDetail ? { originDetail } : {}),
           estimatedValue: estimatedValue != null && estimatedValue !== '' ? Number(estimatedValue) : null,
           currency: currency || 'ARS',
           nextContactAt: nextContact,

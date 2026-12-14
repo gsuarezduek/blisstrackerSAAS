@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { stripRefCode } = require('../lib/whatsappAttribution')
 const { createMessage } = require('../lib/claude')
 const { getProvider, decryptAccount } = require('../lib/whatsappProvider')
 const { emitTo } = require('../lib/socket')
@@ -85,9 +86,11 @@ async function buildServicesBlock(workspaceId) {
     : ''
 }
 
+// El "(ref: XXXXX)" del link de seguimiento (atribución del origen) se saca: es
+// interno, el bot no tiene que comentarlo ni pedir explicaciones por él.
 function buildTranscript(history) {
   return history
-    .map(m => `${m.direction === 'in' ? 'Cliente' : (m.senderType === 'bot' ? 'Asistente' : 'Equipo')}: ${m.reactionEmoji ? `(reaccionó con ${m.reactionEmoji})` : (m.content || '[adjunto]')}`)
+    .map(m => `${m.direction === 'in' ? 'Cliente' : (m.senderType === 'bot' ? 'Asistente' : 'Equipo')}: ${m.reactionEmoji ? `(reaccionó con ${m.reactionEmoji})` : ((m.direction === 'in' ? stripRefCode(m.content) : m.content) || '[adjunto]')}`)
     .join('\n')
 }
 

@@ -18,12 +18,18 @@ export const LEAD_ORIGINS = [
   { key: 'sitio_web',  label: 'Sitio Web' },
   { key: 'google_ads', label: 'Google Ads' },
   { key: 'meta_ads',   label: 'Meta Ads' },
+  // Los cuatro siguientes los asigna sobre todo la atribución automática de las
+  // conversaciones de WhatsApp (backend/src/lib/whatsappAttribution.js).
+  { key: 'organico',       label: 'Orgánico (buscadores)' },
+  { key: 'redes_sociales', label: 'Redes sociales' },
+  { key: 'email',          label: 'Email' },
   { key: 'linkedin',   label: 'LinkedIn' },
   { key: 'referido',   label: 'Referido' },
   { key: 'cliente',    label: 'Cliente' },
   { key: 'whatsapp',   label: 'WhatsApp' },
   { key: 'evento',     label: 'Evento' },
   { key: 'llamada',    label: 'Llamada' },
+  { key: 'directo_desconocido', label: 'Directo / desconocido' },
   { key: 'otro',       label: 'Otro' },
 ]
 
