@@ -2,20 +2,8 @@ const prisma = require('../lib/prisma')
 const { activeMemberUserWhere } = require('../lib/assertActiveMember')
 const { sendVacationRequestEmail, sendVacationReviewEmail } = require('../services/email.service')
 const { DEFAULT_TZ } = require('../utils/dates')
+const { countVacationDays } = require('../lib/vacationDays')
 
-// Cuenta días hábiles (lun-vie, sin feriados) entre dos fechas "YYYY-MM-DD" inclusive.
-function countBusinessDays(startDate, endDate) {
-  const [sy, sm, sd] = startDate.split('-').map(Number)
-  const [ey, em, ed] = endDate.split('-').map(Number)
-  const start = new Date(sy, sm - 1, sd)
-  const end   = new Date(ey, em - 1, ed)
-  let count = 0
-  for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    const dow = d.getDay()
-    if (dow !== 0 && dow !== 6) count++
-  }
-  return count
-}
 
 // ─── ADMIN ────────────────────────────────────────────────────────────────────
 
@@ -148,14 +136,15 @@ async function reviewRequest(req, res, next) {
           throw Object.assign(new Error('La solicitud ya fue revisada'), { conflict: true })
         }
 
-        // Descuento de saldo al aprobar una licencia de tipo "vacaciones" (días hábiles).
+        // Descuento de saldo al aprobar una licencia de tipo "vacaciones": días hábiles
+        // o corridos según Workspace.vacationCalendarDays (Preferencias → Módulos → RRHH).
         if (status === 'approved' && request.type === 'vacaciones') {
           const member = await tx.workspaceMember.findUnique({
             where: { workspaceId_userId: { workspaceId, userId: request.userId } },
             select: { vacationDays: true },
           })
           if (member) {
-            const days = countBusinessDays(request.startDate, request.endDate)
+            const days = countVacationDays(request.startDate, request.endDate, !!workspace.vacationCalendarDays)
             const newDays = member.vacationDays - days
             await tx.workspaceMember.update({
               where: { workspaceId_userId: { workspaceId, userId: request.userId } },
@@ -168,6 +157,9 @@ async function reviewRequest(req, res, next) {
                 description: `Descuento automático por licencia aprobada (${request.startDate}${request.startDate !== request.endDate ? ' → ' + request.endDate : ''})`,
               },
             })
+            // Lo descontado queda en la solicitud: si después se edita (fechas,
+            // tipo o estado), el saldo se corrige por la diferencia.
+            await tx.vacationRequest.update({ where: { id }, data: { chargedDays: days } })
           }
         }
 
@@ -277,17 +269,84 @@ async function editRequest(req, res, next) {
       return res.status(400).json({ error: 'No hay cambios para aplicar' })
     }
 
-    const updated = await prisma.vacationRequest.update({
-      where: { id },
-      data,
-      include: {
-        user:       { select: { id: true, name: true, avatar: true } },
-        reviewedBy: { select: { id: true, name: true } },
-      },
-    })
+    // Saldo de vacaciones: la solicitud guarda cuánto se descontó (`chargedDays`).
+    // Si cambia algo que afecta lo que corresponde descontar (fechas, tipo o estado),
+    // se recalcula y el saldo se corrige por la diferencia: pasar a aprobada
+    // descuenta, dejar de estar aprobada devuelve, cambiar fechas ajusta. Si sólo
+    // cambia la nota no se recalcula nada (así cambiar el criterio hábiles/corridos
+    // en Preferencias no mueve lo ya aprobado).
+    const finalType   = data.type   ?? request.type
+    const finalStatus = data.status ?? request.status
+    const affectsBalance = finalStart !== request.startDate || finalEnd !== request.endDate
+      || finalType !== request.type || finalStatus !== request.status
+    const newCharge = finalStatus === 'approved' && finalType === 'vacaciones'
+      ? countVacationDays(finalStart, finalEnd, !!req.workspace.vacationCalendarDays)
+      : 0
+    // null = aprobada antes de que existiera chargedDays y sin rastro en el historial
+    // de ajustes: no sabemos cuánto se descontó, así que no tocamos el saldo y se
+    // avisa para que el admin lo ajuste a mano.
+    const prevCharge = request.chargedDays
+    const balanceSkipped = affectsBalance && prevCharge == null
+    const delta = affectsBalance && prevCharge != null ? newCharge - prevCharge : 0
+    if (affectsBalance && prevCharge != null) data.chargedDays = newCharge
+
+    let updated
+    try {
+      updated = await prisma.$transaction(async (tx) => {
+        // Guardia de concurrencia: si otra edición o revisión la cambió desde que
+        // la leímos, el delta calculado ya no vale → 409 en vez de descontar dos veces.
+        const result = await tx.vacationRequest.updateMany({
+          where: {
+            id, workspaceId,
+            status: request.status, type: request.type,
+            startDate: request.startDate, endDate: request.endDate,
+            chargedDays: request.chargedDays ?? null,
+          },
+          data,
+        })
+        if (result.count === 0) {
+          throw Object.assign(new Error('La solicitud cambió mientras la editabas. Volvé a abrirla.'), { conflict: true })
+        }
+
+        if (delta !== 0) {
+          const member = await tx.workspaceMember.findUnique({
+            where: { workspaceId_userId: { workspaceId, userId: request.userId } },
+            select: { vacationDays: true },
+          })
+          if (member) {
+            const newDays = member.vacationDays - delta
+            await tx.workspaceMember.update({
+              where: { workspaceId_userId: { workspaceId, userId: request.userId } },
+              data:  { vacationDays: newDays },
+            })
+            const range = `${finalStart}${finalStart !== finalEnd ? ' → ' + finalEnd : ''}`
+            const abs = Math.abs(delta)
+            await tx.vacationAdjustment.create({
+              data: {
+                workspaceId, userId: request.userId, adminId,
+                prevDays: member.vacationDays, newDays,
+                description: delta > 0
+                  ? `Descuento por licencia editada (${range}): ${abs} ${abs === 1 ? 'día' : 'días'}`
+                  : `Devolución por licencia editada (${range}): ${abs} ${abs === 1 ? 'día' : 'días'}`,
+              },
+            })
+          }
+        }
+
+        return tx.vacationRequest.findUnique({
+          where: { id },
+          include: {
+            user:       { select: { id: true, name: true, avatar: true } },
+            reviewedBy: { select: { id: true, name: true } },
+          },
+        })
+      })
+    } catch (e) {
+      if (e.conflict) return res.status(409).json({ error: e.message })
+      throw e
+    }
 
     // Notificación in-app al usuario avisando que su solicitud fue modificada
-    const finalStatus = data.status ?? request.status
     const dateRange = `${updated.startDate}${updated.startDate !== updated.endDate ? ' → ' + updated.endDate : ''}`
     const statusWord = finalStatus === 'approved' ? 'aprobada' : finalStatus === 'rejected' ? 'rechazada' : 'marcada como pendiente'
     prisma.notification.create({
@@ -300,7 +359,7 @@ async function editRequest(req, res, next) {
       },
     }).catch(err => console.error('[Vacation] Error al crear notificación de edición:', err.message))
 
-    res.json(updated)
+    res.json({ ...updated, balanceSkipped })
   } catch (err) { next(err) }
 }
 

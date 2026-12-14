@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import api from '../../api/client'
 import { LEAVE_TYPE_LABELS } from './shared'
+import { vacationEditDelta } from './approvals'
+import { useWorkspace } from '../../context/WorkspaceContext'
 
 export { LEAVE_TYPE_LABELS }
 
@@ -20,6 +22,12 @@ export function EditModal({ request, onClose, onDone }) {
   const [reviewNote, setNote] = useState(request.reviewNote || '')
   const [saving, setSaving]   = useState(false)
   const [error, setError]     = useState('')
+  const [skippedResult, setSkippedResult] = useState(null)
+
+  const calendarDays = !!useWorkspace()?.workspace?.vacationCalendarDays
+  const { delta, unknown } = vacationEditDelta(request, { startDate, endDate, type, status }, calendarDays)
+  const firstName = request.user?.name?.split(' ')[0] ?? ''
+  const daysWord = n => `${n} ${n === 1 ? 'día' : 'días'}`
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -28,6 +36,9 @@ export function EditModal({ request, onClose, onDone }) {
       const { data } = await api.patch(`/vacation/admin/requests/${request.id}/edit`, {
         startDate, endDate, type, status, reviewNote,
       })
+      // Solicitud vieja sin registro de lo descontado: se guardó pero el saldo no
+      // se tocó; se avisa antes de cerrar para que lo ajusten a mano en Saldos.
+      if (data.balanceSkipped) { setSkippedResult(data); setSaving(false); return }
       onDone(data)
     } catch (e) {
       setError(e.response?.data?.error || 'Error al guardar')
@@ -93,7 +104,32 @@ export function EditModal({ request, onClose, onDone }) {
               placeholder="Opcional"
               className={inputCls + ' resize-none'} />
           </div>
+          {delta !== 0 && (
+            <p className="text-xs rounded-lg px-3 py-2 bg-gray-50 dark:bg-gray-700/40 text-gray-600 dark:text-gray-300">
+              {delta > 0
+                ? `Al guardar se descuentan ${daysWord(delta)} del saldo de vacaciones de ${firstName}.`
+                : `Al guardar se le devuelven ${daysWord(-delta)} al saldo de vacaciones de ${firstName}.`}
+            </p>
+          )}
+          {unknown && !skippedResult && (
+            <p className="text-xs rounded-lg px-3 py-2 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300">
+              Esta solicitud es anterior al registro de días descontados: al guardar no se toca el saldo. Si hace falta, ajustalo a mano en Saldos.
+            </p>
+          )}
+          {skippedResult && (
+            <div className="text-xs rounded-lg px-3 py-2 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300">
+              Cambios guardados. El saldo de vacaciones de {firstName} no se modificó: revisalo en Saldos y ajustalo a mano si corresponde.
+            </div>
+          )}
           {error && <p className="text-sm text-red-500">{error}</p>}
+          {skippedResult ? (
+            <div className="flex items-center justify-end pt-1">
+              <button type="button" onClick={() => onDone(skippedResult)}
+                className="px-5 py-2 text-sm font-medium text-white rounded-lg bg-primary-600 hover:bg-primary-700 transition-colors">
+                Entendido
+              </button>
+            </div>
+          ) : (
           <div className="flex items-center justify-end gap-3 pt-1">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors">Cancelar</button>
             <button type="submit" disabled={saving}
@@ -101,6 +137,7 @@ export function EditModal({ request, onClose, onDone }) {
               {saving ? 'Guardando…' : 'Guardar cambios'}
             </button>
           </div>
+          )}
         </form>
       </div>
     </div>

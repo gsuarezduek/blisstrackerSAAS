@@ -8,18 +8,38 @@ import { LEAVE_TYPE_LABELS, BENEFIT_BANKS, leaveRangeLabel, leaveDayCount, today
 // (BenefitBankRequest) en una sola lista, ordenada por urgencia (lo que empieza
 // antes, primero). Aprobar es un click; rechazar pide una nota en el lugar.
 
-// Días hábiles (lun-vie) de un rango — mismo cálculo que countBusinessDays del
-// backend, que es lo que se descuenta del saldo al aprobar unas vacaciones.
-export function businessDays(start, end) {
+// Días que consume un pedido de vacaciones — mismo cálculo que countVacationDays
+// del backend (lib/vacationDays.js), que es lo que se descuenta del saldo al
+// aprobarlas: hábiles (lun-vie) por default, o corridos si el workspace lo eligió
+// en Preferencias → Módulos → RRHH (`Workspace.vacationCalendarDays`).
+export function vacationDayCount(start, end, calendarDays = false) {
   const [sy, sm, sd] = start.split('-').map(Number)
   const [ey, em, ed] = end.split('-').map(Number)
   const to = new Date(ey, em - 1, ed)
   let n = 0
   for (const d = new Date(sy, sm - 1, sd); d <= to; d.setDate(d.getDate() + 1)) {
     const dow = d.getDay()
-    if (dow !== 0 && dow !== 6) n++
+    if (calendarDays || (dow !== 0 && dow !== 6)) n++
   }
   return n
+}
+
+export const businessDays = (start, end) => vacationDayCount(start, end, false)
+
+// Qué le pasa al saldo de vacaciones si se guarda una edición de la solicitud —
+// mismo criterio que editRequest del backend: sólo se recalcula si cambian fechas,
+// tipo o estado; descuenta lo que corresponde al final menos lo ya descontado
+// (`chargedDays`). `unknown` = solicitud aprobada antes de que se registrara lo
+// descontado: el backend no toca el saldo y hay que ajustarlo a mano.
+export function vacationEditDelta(request, next, calendarDays = false) {
+  const affects = next.startDate !== request.startDate || next.endDate !== request.endDate
+    || next.type !== request.type || next.status !== request.status
+  if (!affects) return { delta: 0, unknown: false }
+  if (request.chargedDays == null) return { delta: 0, unknown: true }
+  const charge = next.status === 'approved' && next.type === 'vacaciones' && next.startDate && next.endDate && next.startDate <= next.endDate
+    ? vacationDayCount(next.startDate, next.endDate, calendarDays)
+    : 0
+  return { delta: charge - request.chargedDays, unknown: false }
 }
 
 function daysBetween(a, b) {
@@ -29,12 +49,12 @@ function daysBetween(a, b) {
 const fmtNum = n => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','))
 
 // Normaliza ambos tipos de solicitud a un mismo shape para la cola.
-export function buildApprovalItems({ leaves = [], benefits = [], approvedLeaves = [], usersById = {} }) {
+export function buildApprovalItems({ leaves = [], benefits = [], approvedLeaves = [], usersById = {}, vacationCalendarDays = false }) {
   const items = []
   for (const r of leaves) {
     const u = usersById[r.user?.id] ?? {}
     const isVacation = r.type === 'vacaciones'
-    const days = isVacation ? businessDays(r.startDate, r.endDate) : leaveDayCount(r.startDate, r.endDate)
+    const days = isVacation ? vacationDayCount(r.startDate, r.endDate, vacationCalendarDays) : leaveDayCount(r.startDate, r.endDate)
     // Otras personas con licencia aprobada que se superpone con este pedido.
     const overlaps = approvedLeaves
       .filter(o => o.user?.id !== r.user?.id && o.startDate <= r.endDate && o.endDate >= r.startDate)
@@ -45,7 +65,9 @@ export function buildApprovalItems({ leaves = [], benefits = [], approvedLeaves 
       title: LEAVE_TYPE_LABELS[r.type] ?? r.type,
       when: leaveRangeLabel(r.startDate, r.endDate),
       startDate: r.startDate,
-      amount: isVacation ? `${days} ${days === 1 ? 'día hábil' : 'días hábiles'}` : `${days} ${days === 1 ? 'día' : 'días'}`,
+      amount: isVacation && !vacationCalendarDays
+        ? `${days} ${days === 1 ? 'día hábil' : 'días hábiles'}`
+        : `${days} ${days === 1 ? 'día' : 'días'}${isVacation ? (days === 1 ? ' corrido' : ' corridos') : ''}`,
       balance: isVacation && u.vacationDays != null
         ? { from: u.vacationDays, to: u.vacationDays - days, unit: 'días de vacaciones' }
         : null,

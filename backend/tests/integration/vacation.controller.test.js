@@ -177,6 +177,43 @@ describe('PATCH /api/vacation/admin/requests/:id', () => {
     expect(res.body.status).toBe('approved')
   })
 
+  // 2026-05-01 es viernes: vie→mar son 3 días hábiles o 5 corridos.
+  async function approveVacation(workspaceExtra) {
+    prisma.workspace.findUnique.mockResolvedValue({
+      id: WORKSPACE_ID, slug: WORKSPACE_SLUG, status: 'active', name: 'Bliss Marketing', ...workspaceExtra,
+    })
+    prisma.workspaceMember.findUnique.mockResolvedValue({
+      workspaceId: WORKSPACE_ID, userId: 1, role: 'admin', active: true, vacationDays: 20,
+    })
+    const pending = {
+      id: 5, workspaceId: WORKSPACE_ID, userId: 2, status: 'pending', type: 'vacaciones',
+      startDate: '2026-05-01', endDate: '2026-05-05',
+      user: { id: 2, name: 'Empleado', email: 'empleado@bliss.ar' },
+    }
+    prisma.vacationRequest.findFirst.mockResolvedValue(pending)
+    prisma.vacationRequest.updateMany.mockResolvedValue({ count: 1 })
+    prisma.vacationRequest.findUnique.mockResolvedValue({ ...pending, status: 'approved' })
+    prisma.workspaceMember.update.mockResolvedValue({})
+    prisma.vacationAdjustment.create.mockResolvedValue({})
+    prisma.notification.create.mockResolvedValue({})
+
+    const res = await request(app)
+      .patch('/api/vacation/admin/requests/5')
+      .set('Authorization', makeToken(1, 'admin'))
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send({ status: 'approved' })
+    expect(res.status).toBe(200)
+    return prisma.workspaceMember.update.mock.calls[0][0].data.vacationDays
+  }
+
+  it('al aprobar vacaciones descuenta días hábiles por default', async () => {
+    expect(await approveVacation({})).toBe(17)
+  })
+
+  it('al aprobar vacaciones descuenta días corridos si el workspace lo eligió', async () => {
+    expect(await approveVacation({ vacationCalendarDays: true })).toBe(15)
+  })
+
   it('rechaza una solicitud pendiente y retorna 200', async () => {
     const pending = {
       id: 6, workspaceId: WORKSPACE_ID, status: 'pending',
@@ -283,5 +320,87 @@ describe('GET /api/vacation/admin/requests', () => {
     const { where } = prisma.vacationRequest.findMany.mock.calls[0][0]
     expect(where.userId).toBe(7)
     expect(where.user).toBeUndefined()
+  })
+})
+
+// ── PATCH /api/vacation/admin/requests/:id/edit — saldo ──────────────────────
+
+describe('PATCH /api/vacation/admin/requests/:id/edit (saldo de vacaciones)', () => {
+  // 2026-05-01 es viernes: vie→mar son 3 días hábiles o 5 corridos.
+  const base = {
+    id: 5, workspaceId: WORKSPACE_ID, userId: 2, type: 'vacaciones',
+    startDate: '2026-05-01', endDate: '2026-05-05', reviewNote: null,
+    user: { id: 2, name: 'Empleado', email: 'empleado@bliss.ar' },
+  }
+
+  async function edit(existing, body, workspaceExtra = {}, updatedCount = 1) {
+    jest.clearAllMocks()
+    mockWorkspace('admin')
+    prisma.workspace.findUnique.mockResolvedValue({
+      id: WORKSPACE_ID, slug: WORKSPACE_SLUG, status: 'active', name: 'Bliss Marketing', ...workspaceExtra,
+    })
+    prisma.workspaceMember.findUnique.mockResolvedValue({
+      workspaceId: WORKSPACE_ID, userId: 1, role: 'admin', active: true, vacationDays: 20,
+    })
+    prisma.vacationRequest.findFirst.mockResolvedValue(existing)
+    prisma.vacationRequest.updateMany.mockResolvedValue({ count: updatedCount })
+    prisma.vacationRequest.findUnique.mockResolvedValue({ ...existing, ...body })
+    prisma.workspaceMember.update.mockResolvedValue({})
+    prisma.vacationAdjustment.create.mockResolvedValue({})
+    prisma.notification.create.mockResolvedValue({})
+    return request(app)
+      .patch('/api/vacation/admin/requests/5/edit')
+      .set('Authorization', makeToken(1, 'admin'))
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send(body)
+  }
+  const newBalance = () => prisma.workspaceMember.update.mock.calls[0]?.[0].data.vacationDays
+  const savedData = () => prisma.vacationRequest.updateMany.mock.calls[0][0].data
+
+  it('pasar a aprobada desde Editar descuenta del saldo', async () => {
+    const res = await edit({ ...base, status: 'pending', chargedDays: 0 }, { status: 'approved' })
+    expect(res.status).toBe(200)
+    expect(newBalance()).toBe(17)
+    expect(savedData().chargedDays).toBe(3)
+    expect(prisma.vacationAdjustment.create.mock.calls[0][0].data.description).toMatch(/^Descuento por licencia editada/)
+  })
+
+  it('respeta el criterio de días corridos', async () => {
+    await edit({ ...base, status: 'pending', chargedDays: 0 }, { status: 'approved' }, { vacationCalendarDays: true })
+    expect(newBalance()).toBe(15)
+  })
+
+  it('dejar de estar aprobada devuelve lo descontado', async () => {
+    const res = await edit({ ...base, status: 'approved', chargedDays: 3 }, { status: 'rejected' })
+    expect(res.status).toBe(200)
+    expect(newBalance()).toBe(23)
+    expect(savedData().chargedDays).toBe(0)
+    expect(prisma.vacationAdjustment.create.mock.calls[0][0].data.description).toMatch(/^Devolución por licencia editada/)
+  })
+
+  it('cambiar las fechas de una aprobada ajusta por la diferencia', async () => {
+    // vie 1 → vie 8 de mayo = 6 hábiles; antes se habían descontado 3
+    await edit({ ...base, status: 'approved', chargedDays: 3 }, { endDate: '2026-05-08' })
+    expect(newBalance()).toBe(17)
+    expect(savedData().chargedDays).toBe(6)
+  })
+
+  it('cambiar sólo la nota no toca el saldo (aunque haya cambiado el criterio)', async () => {
+    await edit({ ...base, status: 'approved', chargedDays: 3 }, { reviewNote: 'ok' }, { vacationCalendarDays: true })
+    expect(prisma.workspaceMember.update).not.toHaveBeenCalled()
+    expect(savedData().chargedDays).toBeUndefined()
+  })
+
+  it('una aprobada sin registro de lo descontado no toca el saldo y lo avisa', async () => {
+    const res = await edit({ ...base, status: 'approved', chargedDays: null }, { status: 'rejected' })
+    expect(res.status).toBe(200)
+    expect(res.body.balanceSkipped).toBe(true)
+    expect(prisma.workspaceMember.update).not.toHaveBeenCalled()
+  })
+
+  it('si otra edición la cambió en el medio devuelve 409 sin tocar el saldo', async () => {
+    const res = await edit({ ...base, status: 'pending', chargedDays: 0 }, { status: 'approved' }, {}, 0)
+    expect(res.status).toBe(409)
+    expect(prisma.workspaceMember.update).not.toHaveBeenCalled()
   })
 })

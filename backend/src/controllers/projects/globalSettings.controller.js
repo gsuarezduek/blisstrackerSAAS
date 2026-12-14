@@ -37,6 +37,7 @@ async function getGlobalSettings(req, res, next) {
       vacationAccrualEnabled: workspace.vacationAccrualEnabled ?? false,
       vacationAccrualDays: workspace.vacationAccrualDays ?? 1,
       vacationAccrualIntervalMonths: workspace.vacationAccrualIntervalMonths ?? 1,
+      vacationCalendarDays: workspace.vacationCalendarDays ?? false,
       emailFrom: effectiveEmailFrom,
       aiWeeklyTokenLimit: first?.aiWeeklyTokenLimit ?? 500000,
     })
@@ -120,7 +121,7 @@ async function getStorageUsage(req, res, next) {
 
 async function saveGlobalSettings(req, res, next) {
   try {
-    const { timezone, linksEnabled, situationEnabled, hoursEnabled, filesEnabled, attendanceTrackingEnabled, productivityEnabled, productivityDigestEnabled, adsAdvisorAutoEnabled, rrssAdvisorAutoEnabled, marketingDisabledSections, marketingDigestEnabled, seoAlertsEnabled, lateToleranceMins, lateNotifyEnabled, lateNotifyThreshold, lateNotifyTemplate, vacationAccrualEnabled, vacationAccrualDays, vacationAccrualIntervalMonths, strikeExpiryMonths, emailFrom, aiWeeklyTokenLimit } = req.body
+    const { timezone, linksEnabled, situationEnabled, hoursEnabled, filesEnabled, attendanceTrackingEnabled, productivityEnabled, productivityDigestEnabled, adsAdvisorAutoEnabled, rrssAdvisorAutoEnabled, marketingDisabledSections, marketingDigestEnabled, seoAlertsEnabled, lateToleranceMins, lateNotifyEnabled, lateNotifyThreshold, lateNotifyTemplate, vacationAccrualEnabled, vacationAccrualDays, vacationAccrualIntervalMonths, vacationCalendarDays, strikeExpiryMonths, emailFrom, aiWeeklyTokenLimit } = req.body
     const workspaceData = {}
     const projectData = {}
 
@@ -206,6 +207,7 @@ async function saveGlobalSettings(req, res, next) {
       }
       workspaceData.vacationAccrualIntervalMonths = m
     }
+    if (vacationCalendarDays !== undefined) workspaceData.vacationCalendarDays = Boolean(vacationCalendarDays)
     if (linksEnabled !== undefined)    projectData.linksEnabled    = Boolean(linksEnabled)
     if (situationEnabled !== undefined) projectData.situationEnabled = Boolean(situationEnabled)
     if (hoursEnabled !== undefined)    projectData.hoursEnabled    = Boolean(hoursEnabled)

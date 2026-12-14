@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import api from '../../api/client'
 import { resolveRrhhNav, rrhhSections } from '../../pages/rrhh/rrhhNav'
-import { businessDays, buildApprovalItems, urgencyFor, ApprovalRow } from '../../pages/rrhh/approvals'
+import { businessDays, vacationDayCount, vacationEditDelta, buildApprovalItems, urgencyFor, ApprovalRow } from '../../pages/rrhh/approvals'
 
 vi.mock('../../api/client', () => ({ default: { get: vi.fn(), patch: vi.fn() } }))
 
@@ -55,6 +55,27 @@ describe('cola de aprobaciones', () => {
 
   it('cuenta días hábiles como el backend (sin fines de semana)', () => {
     expect(businessDays('2026-10-02', '2026-10-06')).toBe(3) // vie, lun, mar
+  })
+
+  it('con días corridos cuenta también el fin de semana', () => {
+    expect(vacationDayCount('2026-10-02', '2026-10-06', true)).toBe(5) // vie a mar, corridos
+    const [leave] = buildApprovalItems({
+      leaves: [{ id: 10, user: ana, type: 'vacaciones', startDate: '2026-10-12', endDate: '2026-10-18', createdAt: '2026-10-01' }],
+      usersById: { 1: { vacationDays: 14 } },
+      vacationCalendarDays: true,
+    })
+    expect(leave.amount).toBe('7 días corridos')
+    expect(leave.balance).toMatchObject({ from: 14, to: 7 })
+  })
+
+  it('anticipa el ajuste de saldo al editar una solicitud', () => {
+    const req = { startDate: '2026-10-02', endDate: '2026-10-06', type: 'vacaciones', status: 'pending', chargedDays: 0 }
+    expect(vacationEditDelta(req, { ...req, status: 'approved' })).toEqual({ delta: 3, unknown: false })
+    expect(vacationEditDelta(req, { ...req, status: 'approved' }, true)).toEqual({ delta: 5, unknown: false })
+    const approved = { ...req, status: 'approved', chargedDays: 3 }
+    expect(vacationEditDelta(approved, { ...approved, status: 'rejected' })).toEqual({ delta: -3, unknown: false })
+    expect(vacationEditDelta(approved, { ...approved })).toEqual({ delta: 0, unknown: false })
+    expect(vacationEditDelta({ ...approved, chargedDays: null }, { ...approved, status: 'rejected' })).toEqual({ delta: 0, unknown: true })
   })
 
   it('une licencias y beneficios, ordena por fecha de inicio y calcula saldo y superposiciones', () => {

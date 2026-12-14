@@ -8,6 +8,7 @@ import { VacationEditModal, INTERVAL_LABELS } from './vacacionesBalance'
 import { AdjustModal } from './beneficios'
 import { TZ, todayStr, LEAVE_TYPE_LABELS, BENEFIT_BANKS, leaveDayCount, leaveRangeLabel } from './shared'
 import { matchesSearch } from '../../utils/textSearch'
+import { useWorkspace } from '../../context/WorkspaceContext'
 
 // ─── Vistas "Solicitudes" y "Saldos" de RRHH → Tiempo y asistencia ────────────
 // Solicitudes: licencias + beneficios en una sola lista, con aprobación en el
@@ -224,6 +225,7 @@ export function TabSolicitudes({ users, onUsersChanged, onRequestsChanged }) {
   const [showPast, setShowPast] = useState(false)
   const today = todayStr()
 
+  const vacationCalendarDays = !!useWorkspace()?.workspace?.vacationCalendarDays
   const usersById = useMemo(() => Object.fromEntries(users.map(u => [u.id, u])), [users])
   const groups = useMemo(() => groupRequests({ leaves: req.leaves, benefits: req.benefits, filter, query, today }),
     [req.leaves, req.benefits, filter, query, today])
@@ -231,8 +233,8 @@ export function TabSolicitudes({ users, onUsersChanged, onRequestsChanged }) {
   const pendingItems = useMemo(() => buildApprovalItems({
     leaves: req.leaves.filter(r => r.status === 'pending'),
     benefits: req.benefits.filter(r => r.status === 'pending'),
-    approvedLeaves, usersById,
-  }).filter(i => groups.pendingIds.has(i.key)), [req, approvedLeaves, usersById, groups])
+    approvedLeaves, usersById, vacationCalendarDays,
+  }).filter(i => groups.pendingIds.has(i.key)), [req, approvedLeaves, usersById, groups, vacationCalendarDays])
 
   function handleDecided(_item, status) {
     reload()

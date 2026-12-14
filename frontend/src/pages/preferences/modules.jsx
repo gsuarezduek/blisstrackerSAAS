@@ -343,6 +343,31 @@ export default function ModulesTab({ loaded }) {
                 </div>
               )}
 
+              {/* RRHH habilitado → cómo se cuentan los días de vacaciones */}
+              {feat.key === 'rrhh' && !feat.disabled && globalSettings && (
+                <div className="mt-3 ml-12 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30 p-3">
+                  <p className="text-xs font-medium text-gray-800 dark:text-gray-200">Cómo se cuentan las vacaciones</p>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                    Lo que se descuenta del saldo al aprobar un pedido de vacaciones. Con días corridos, una semana (lunes a domingo) descuenta 7 días; con días hábiles, 5. Cambiarlo no toca los pedidos ya aprobados.
+                  </p>
+                  <div className="mt-3 flex items-center gap-2 flex-wrap text-xs text-gray-700 dark:text-gray-300">
+                    <span>Contar</span>
+                    <select
+                      value={globalSettings.vacationCalendarDays ? 'calendar' : 'business'}
+                      onChange={async e => {
+                        await handleGlobalSetting({ vacationCalendarDays: e.target.value === 'calendar' })
+                        refreshWorkspace()
+                      }}
+                      disabled={!loaded}
+                      className="border border-gray-200 dark:border-gray-600 rounded-lg px-2 py-1 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                    >
+                      <option value="business">días hábiles (lunes a viernes)</option>
+                      <option value="calendar">días corridos</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
               {/* RRHH habilitado → vencimiento de las faltas (Desempeño) */}
               {feat.key === 'rrhh' && !feat.disabled && globalSettings && (
                 <div className="mt-3 ml-12 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30 p-3">

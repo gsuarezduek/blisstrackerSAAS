@@ -35,7 +35,8 @@ export function TabHoy({ users, lastLoginsMap, dashStats, peopleScore, peopleAna
   // ── Cola de aprobaciones ──
   const items = useMemo(() => buildApprovalItems({
     leaves: pending.leaves, benefits: pending.benefits, approvedLeaves: pending.approvedLeaves, usersById,
-  }), [pending, usersById])
+    vacationCalendarDays: !!workspace?.vacationCalendarDays,
+  }), [pending, usersById, workspace?.vacationCalendarDays])
 
   useEffect(() => {
     if (!flash) return
