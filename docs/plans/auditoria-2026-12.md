@@ -183,7 +183,7 @@ Leer antes `docs/claude/billing-admin.md` y `docs/claude/deploy.md`. Probar todo
 - [ ] **3.6 Cancelado pasa a Gratis.** `middleware/workspace.js` responde 402 en `cancelled` incluso al leer, y `services/billingTier.service.js:37` nunca lo pasa a Gratis. Implementar la decisión 1 y la 2.
 - [ ] **3.7 `past_due` sin trampa.** Permitir siempre, aunque la escritura esté bloqueada: desactivar miembros, entrar a Billing y al portal, y exportar datos. Armar una lista blanca de rutas explícita.
 - [ ] **3.8 Seats y conciliación.** `syncSeatsToStripe` (`billing.controller.js:260-285`) solo loguea errores. Agregar un cron diario (con el lock de `lib/cronLock.js`) que compare, por workspace pago, el estado, `stripeSubId` y cantidad de seats contra Stripe, corrija lo seguro y avise al SuperAdmin de lo demás.
-- [ ] **3.9 Secreto obligatorio.** `STRIPE_WEBHOOK_SECRET || ''`: sin secreto en producción, el webhook tiene que fallar en vez de aceptar.
+- [x] **3.9 Secreto obligatorio.** `STRIPE_WEBHOOK_SECRET || ''`: sin secreto en producción, el webhook tiene que fallar en vez de aceptar.
 - [ ] Tests de cada caso con eventos de ejemplo. Actualizar `docs/claude/billing-admin.md`.
 
 **Listo cuando:** los casos de doble suscripción, borrado, cancelación y fallo del webhook tienen test, y la conciliación corre en producción sin diferencias inesperadas.

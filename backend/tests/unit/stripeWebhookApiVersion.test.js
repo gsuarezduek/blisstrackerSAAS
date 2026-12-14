@@ -6,6 +6,8 @@
  * las fechas del período en null. Ahora del evento solo se toman tipo e id, y el
  * objeto se vuelve a pedir con el cliente fijado.
  */
+// constructEvent está mockeado; sin secreto el webhook ni lo llama (ver stripeWebhookSecret.test.js).
+process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test'
 jest.mock('../../src/lib/stripe', () => ({
   webhooks:      { constructEvent: jest.fn() },
   subscriptions: { retrieve: jest.fn() },

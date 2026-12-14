@@ -9,6 +9,8 @@
  * - Si el procesamiento falla → 500 y se suelta el evento para que el reintento lo tome.
  * - Un error que reintentar no arregla (workspace borrado) → 200, dado por procesado.
  */
+// constructEvent está mockeado; sin secreto el webhook ni lo llama (ver stripeWebhookSecret.test.js).
+process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test'
 jest.mock('../../src/lib/stripe', () => ({
   webhooks:      { constructEvent: jest.fn() },
   subscriptions: { retrieve: jest.fn() },

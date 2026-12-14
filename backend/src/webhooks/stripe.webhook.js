@@ -96,15 +96,19 @@ async function handleWebhook(req, res) {
     return res.status(503).json({ error: 'Stripe no configurado' })
   }
 
+  // Sin secreto no hay verificación posible: con '' cualquiera puede firmar un evento
+  // (el HMAC con clave vacía se calcula sin saber nada) y activar un workspace gratis.
+  const secret = process.env.STRIPE_WEBHOOK_SECRET
+  if (!secret) {
+    console.error('[Stripe Webhook] Falta STRIPE_WEBHOOK_SECRET: se rechaza el evento')
+    return res.status(503).json({ error: 'Webhook de Stripe no configurado' })
+  }
+
   const sig = req.headers['stripe-signature']
   let event
 
   try {
-    event = stripe.webhooks.constructEvent(
-      req.body,
-      sig,
-      process.env.STRIPE_WEBHOOK_SECRET || '',
-    )
+    event = stripe.webhooks.constructEvent(req.body, sig, secret)
   } catch (err) {
     console.error('[Stripe Webhook] Firma inválida:', err.message)
     return res.status(400).json({ error: `Webhook Error: ${err.message}` })
