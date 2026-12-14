@@ -63,11 +63,18 @@ function req(method, path, userId = ME) {
     .set('X-Workspace', SLUG)
 }
 
+// El evento del ICS cae una semana adelante de HOY. La sincronización solo guarda lo que
+// entra en la ventana [hoy − SYNC_PAST_DAYS, hoy + SYNC_AHEAD_DAYS] (30 y 90 días): con
+// una fecha fija el test vencía solo y rompía el CI sin ningún cambio de código (pasó el
+// 2026-12-11 con un evento del 2026-11-10).
+const ICS_DAY = new Date(Date.now() + 7 * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+const ICS_STAMP = ICS_DAY.replace(/-/g, '')
+
 const ICS_BODY = [
   'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Test//EN', 'X-WR-CALNAME:Agenda del estudio',
   'BEGIN:VEVENT',
-  'DTSTART;TZID=America/Argentina/Buenos_Aires:20261110T090000',
-  'DTEND;TZID=America/Argentina/Buenos_Aires:20261110T100000',
+  `DTSTART;TZID=America/Argentina/Buenos_Aires:${ICS_STAMP}T090000`,
+  `DTEND;TZID=America/Argentina/Buenos_Aires:${ICS_STAMP}T100000`,
   'UID:uno@x', 'SUMMARY:Clase de inglés',
   'END:VEVENT', 'END:VCALENDAR',
 ].join('\r\n')
@@ -151,7 +158,7 @@ describe('POST /api/calendar/external-calendars — agregar por URL', () => {
     await req('post', '/external-calendars').send({ url: ICS_URL })
     const rows = prisma.externalCalendarEvent.createMany.mock.calls[0][0].data
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ title: 'Clase de inglés', date: '2026-11-10', startTime: '09:00', calendarId: 50, userId: ME })
+    expect(rows[0]).toMatchObject({ title: 'Clase de inglés', date: ICS_DAY, startTime: '09:00', calendarId: 50, userId: ME })
   })
 
   it('una URL que no devuelve un calendario falla en el momento, no en silencio', async () => {
