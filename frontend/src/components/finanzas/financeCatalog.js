@@ -192,6 +192,15 @@ export function checkInvoiceLabel(check, movement) {
   return movement?.invoice?.number || check?.invoiceNumber || null
 }
 
+// Un pago entregado en varios cheques (`paymentGroupChecks`, lo suma
+// GET /checks): "cheque 2 de 3". null si el cheque fue solo.
+export function checkGroupLabel(check) {
+  const group = check?.paymentGroupChecks
+  if (!group || group.length < 2) return null
+  const index = group.findIndex(c => c.id === check.id)
+  return index >= 0 ? `cheque ${index + 1} de ${group.length}` : null
+}
+
 // Facturas a las que se le puede aplicar un cobro: un comprobante normal (una
 // nota de crédito/débito no se cobra — corrige otra factura) que ARCA no
 // rechazó. Mismo criterio que `resolveMovementFields` en el backend, que

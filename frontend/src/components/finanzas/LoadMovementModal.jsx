@@ -6,6 +6,8 @@ import ItemPicker from './ItemPicker'
 import TaxesBlock from './TaxesBlock'
 import CardStatementImport from './CardStatementImport'
 import WithholdingField, { useWithholding, suggestWithholding } from './WithholdingField'
+import { X } from 'lucide-react'
+import Icon from '../ui/Icon'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
@@ -63,9 +65,10 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
   const [amount, setAmount] = useState(prefill?.amount != null ? String(prefill.amount) : '')
   const [note, setNote] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('transfer')
-  const [checkNumber, setCheckNumber] = useState('')
+  // Un pago puede llegar en varios cheques: con uno solo, su monto es el
+  // "Monto" general; con más, cada cheque lleva el suyo y el general es la suma.
+  const [checks, setChecks] = useState([{ number: '', date: '', amount: '' }])
   const [checkInvoiceNumber, setCheckInvoiceNumber] = useState('')
-  const [checkDate, setCheckDate] = useState('')
   const [accountApplication, setAccountApplication] = useState(prefill?.invoiceId ? 'invoice' : 'on_account')
   const [invoiceId, setInvoiceId] = useState(prefill?.invoiceId ? String(prefill.invoiceId) : '')
   const [pendingInvoices, setPendingInvoices] = useState([])
@@ -78,6 +81,10 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
   const typeCategories = categories.filter(c => c.type === type && c.active)
   const account = accounts.find(a => a.id === Number(accountId)) || null
   const isCheck = isIncome && paymentMethod === 'check'
+  const multiCheck = isCheck && checks.length > 1
+  const checksTotal = checks.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
+  // Lo que se cobra en total: con varios cheques, la suma de sus montos.
+  const totalAmount = multiCheck ? (checksTotal > 0 ? String(checksTotal) : '') : amount
   // Con cheque de un cliente, la aplicación a cuenta se elige dentro del bloque
   // del cheque ("Factura asociada"), no en el selector general.
   const checkForCustomer = isCheck && !!item?.tracksAccount
@@ -86,7 +93,7 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
   const canWithhold = isIncome && !!item?.tracksAccount && (accountApplication === 'invoice' || accountApplication === 'on_account')
   const selectedInvoice = accountApplication === 'invoice' ? pendingInvoices.find(i => String(i.id) === invoiceId) || null : null
   const headroom = selectedInvoice ? invoiceHeadroom(selectedInvoice) : null
-  const withholding = useWithholding({ suggested: suggestWithholding(headroom, amount) })
+  const withholding = useWithholding({ suggested: suggestWithholding(headroom, totalAmount) })
   const sendsWithholding = canWithhold && withholding.amount > 0
 
   // Pasar de Ingreso a Egreso (o al revés) deja el form montado: el item y la
@@ -141,6 +148,25 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingInvoices])
 
+  function updateCheck(index, patch) {
+    setChecks(prev => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)))
+  }
+
+  // Al pasar de uno a dos cheques, el monto ya cargado queda como el del primero.
+  function addCheck() {
+    setChecks(prev => {
+      const base = prev.length === 1 ? [{ ...prev[0], amount: prev[0].amount || amount }] : prev
+      return [...base, { number: '', date: '', amount: '' }]
+    })
+  }
+
+  // Al volver a un solo cheque, su monto pasa a ser el "Monto" general.
+  function removeCheck(index) {
+    const next = checks.filter((_, i) => i !== index)
+    if (next.length === 1) setAmount(next[0].amount || '')
+    setChecks(next)
+  }
+
   function handleItemChange(it) {
     setItem(it)
     if (it && !categoryId) setCategoryId(String(it.categoryId))
@@ -150,8 +176,13 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
     if (!item) { setError('Elegí un item'); return }
     if (!categoryId) { setError('Elegí una categoría'); return }
     if (!accountId) { setError(`Elegí ${isIncome ? 'a qué cuenta entra' : 'de qué cuenta sale'}`); return }
-    if (!amount || Number(amount) <= 0) { setError('Monto inválido'); return }
-    if (isCheck && (!checkNumber.trim() || !checkDate)) { setError('Faltan datos del cheque (número y fecha de cobro)'); return }
+    if (multiCheck) {
+      const bad = checks.findIndex(c => !c.number.trim() || !c.date || !(Number(c.amount) > 0))
+      if (bad >= 0) { setError(`Faltan datos del cheque ${bad + 1} (número, fecha de cobro y monto)`); return }
+    } else {
+      if (!amount || Number(amount) <= 0) { setError('Monto inválido'); return }
+      if (isCheck && (!checks[0].number.trim() || !checks[0].date)) { setError('Faltan datos del cheque (número y fecha de cobro)'); return }
+    }
     if (isIncome && item.tracksAccount && accountApplication === 'invoice' && !invoiceId) { setError('Elegí a qué factura se aplica'); return }
     if (canWithhold && withholding.checked && Number(withholding.value) < 0) { setError('Monto de retenciones inválido'); return }
 
@@ -159,7 +190,7 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
     try {
       const body = {
         type, date, itemId: item.id, categoryId: Number(categoryId), accountId: Number(accountId),
-        amount: Number(amount), note: note.trim() || undefined,
+        amount: Number(totalAmount), note: note.trim() || undefined,
       }
       if (isIncome) {
         body.paymentMethod = paymentMethod
@@ -169,8 +200,14 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
           if (accountApplication === 'on_account' && extraPaymentId) body.extraPaymentId = Number(extraPaymentId)
           if (sendsWithholding) body.withholdingAmount = withholding.amount
         }
-        if (isCheck) body.check = { number: checkNumber.trim(), estimatedCollectionDate: checkDate, invoiceNumber: !item.tracksAccount ? (checkInvoiceNumber.trim() || undefined) : undefined }
-        else body.taxIds = [...taxIds]
+        if (isCheck) {
+          const invoiceNumber = !item.tracksAccount ? (checkInvoiceNumber.trim() || undefined) : undefined
+          if (multiCheck) {
+            body.checks = checks.map(c => ({ number: c.number.trim(), estimatedCollectionDate: c.date, amount: Number(c.amount), invoiceNumber }))
+          } else {
+            body.check = { number: checks[0].number.trim(), estimatedCollectionDate: checks[0].date, invoiceNumber }
+          }
+        } else body.taxIds = [...taxIds]
       } else {
         body.taxIds = [...taxIds]
       }
@@ -216,10 +253,17 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
 
       <div>
         <label className={label}>{canWithhold && withholding.checked ? 'Monto recibido' : 'Monto'}</label>
-        <input type="number" step="any" className={input} value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" />
+        {multiCheck ? (
+          <>
+            <p className="text-sm font-medium text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-900/40 rounded-lg px-3 py-2">{fmtMoney(checksTotal, account?.currency || 'ARS')}</p>
+            <p className="text-xs text-gray-400 mt-1">Suma de los {checks.length} cheques.</p>
+          </>
+        ) : (
+          <input type="number" step="any" className={input} value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" />
+        )}
       </div>
 
-      {canWithhold && <WithholdingField withholding={withholding} amount={amount} headroom={headroom} currency={selectedInvoice?.currency || 'ARS'} />}
+      {canWithhold && <WithholdingField withholding={withholding} amount={totalAmount} headroom={headroom} currency={selectedInvoice?.currency || 'ARS'} />}
 
       {isIncome && (
         <div>
@@ -237,16 +281,39 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
 
       {isCheck && (
         <div className="bg-orange-50 dark:bg-orange-900/10 border border-orange-200 dark:border-orange-900/30 rounded-xl p-3 space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className={label}>N° de cheque</label>
-              <input className={input} value={checkNumber} onChange={e => setCheckNumber(e.target.value)} />
+          {checks.map((c, i) => (
+            <div key={i}>
+              {multiCheck && (
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-xs font-semibold text-orange-700 dark:text-orange-400">Cheque {i + 1}</p>
+                  <button type="button" onClick={() => removeCheck(i)} aria-label={`Quitar cheque ${i + 1}`}
+                    className="text-gray-400 hover:text-red-500">
+                    <Icon as={X} size={14} />
+                  </button>
+                </div>
+              )}
+              <div className={`grid gap-2 ${multiCheck ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                <div>
+                  <label className={label}>N° de cheque</label>
+                  <input className={input} value={c.number} onChange={e => updateCheck(i, { number: e.target.value })} />
+                </div>
+                <div>
+                  <label className={label}>Fecha de cobro</label>
+                  <input type="date" className={input} value={c.date} onChange={e => updateCheck(i, { date: e.target.value })} />
+                </div>
+                {multiCheck && (
+                  <div>
+                    <label className={label}>Monto</label>
+                    <input type="number" step="any" className={input} value={c.amount} onChange={e => updateCheck(i, { amount: e.target.value })} placeholder="0" />
+                  </div>
+                )}
+              </div>
             </div>
-            <div>
-              <label className={label}>Fecha de cobro</label>
-              <input type="date" className={input} value={checkDate} onChange={e => setCheckDate(e.target.value)} />
-            </div>
-          </div>
+          ))}
+          <button type="button" onClick={addCheck}
+            className="text-sm font-medium text-orange-700 dark:text-orange-400 hover:underline">
+            + Agregar otro cheque
+          </button>
           <div>
             <label className={label}>Factura asociada</label>
             {checkForCustomer ? (
@@ -273,7 +340,11 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
               </select>
             )}
           </div>
-          <p className="text-xs text-orange-700 dark:text-orange-400">Queda como cheque pendiente. Suma al banco recién cuando lo marqués como acreditado, y ahí confirmás la fecha real y los impuestos.</p>
+          <p className="text-xs text-orange-700 dark:text-orange-400">
+            {multiCheck
+              ? 'Quedan como cheques pendientes del mismo pago. Cada uno suma al banco recién cuando lo marqués como acreditado, por separado, y ahí confirmás su fecha real y sus impuestos.'
+              : 'Queda como cheque pendiente. Suma al banco recién cuando lo marqués como acreditado, y ahí confirmás la fecha real y los impuestos.'}
+          </p>
         </div>
       )}
 

@@ -79,3 +79,6 @@ Marketing → GEO / SEO → Diagnóstico → `GeoCompetitorAudit` (tabla nueva, 
 
 ### `finance_movement_withholding`
 `FinanceMovement.withholdingAmount` (`DECIMAL(20,8)`, nullable): retenciones que el cliente le hizo a un cobro. Cancela deuda junto con `amount` pero no entra a la cuenta. Sin backfill (los cobros viejos quedan sin retenciones). Ver `finanzas.md` → "Retenciones de un cobro".
+
+### `finance_check_payment_group`
+`FinanceCheck.paymentGroup` (`TEXT`, nullable) + índice `(workspaceId, paymentGroup)`: los cheques de un mismo pago cargados juntos comparten este uuid. Sin backfill (los cheques viejos quedan sueltos). Ver `finanzas.md` → "Un pago en varios cheques".

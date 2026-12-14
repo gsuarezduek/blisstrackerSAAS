@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import api from '../../api/client'
 import { fmtMoney } from '../../utils/format'
-import { checkStatusMeta, checkInvoiceLabel } from './financeCatalog'
+import { checkStatusMeta, checkInvoiceLabel, checkGroupLabel } from './financeCatalog'
 import TaxesBlock from './TaxesBlock'
 import ConfirmModal from '../ConfirmModal'
 
@@ -64,6 +64,21 @@ export default function CreditCheckModal({ check, accounts, taxes, onClose, onSa
           <p className="text-xs text-gray-500 dark:text-gray-400">{check.movement.item?.name} · Factura: {checkInvoiceLabel(check, check.movement) || 'sin factura asociada'}</p>
           <p className="text-xs text-gray-500 dark:text-gray-400">Recibido el {fmtDate(check.movement.date)} · Fecha estimada {fmtDate(check.estimatedCollectionDate)}</p>
           <p className="text-lg font-bold text-gray-900 dark:text-white mt-1">{fmtMoney(check.movement.amount, check.movement.account?.currency)}</p>
+          {checkGroupLabel(check) && (
+            <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-700">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+                Es el {checkGroupLabel(check)} del mismo pago (total {fmtMoney(check.paymentGroupChecks.reduce((s, c) => s + Number(c.amount), 0), check.movement.account?.currency)}):
+              </p>
+              <ul className="space-y-0.5">
+                {check.paymentGroupChecks.map(c => (
+                  <li key={c.id} className={`flex justify-between gap-2 text-xs ${c.id === check.id ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'}`}>
+                    <span>N° {c.number} · {fmtDate(c.estimatedCollectionDate)} · {checkStatusMeta(c.status).label}</span>
+                    <span>{fmtMoney(c.amount, c.currency || check.movement.account?.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">

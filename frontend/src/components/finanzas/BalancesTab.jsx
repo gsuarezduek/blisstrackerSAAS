@@ -5,7 +5,7 @@ import AccountBalanceCard from './AccountBalanceCard'
 import BalanceHistoryChart from './charts/BalanceHistoryChart'
 import AccountDetailPanel from './AccountDetailPanel'
 import CreditCheckModal from './CreditCheckModal'
-import { checkInvoiceLabel } from './financeCatalog'
+import { checkInvoiceLabel, checkGroupLabel } from './financeCatalog'
 
 const input = 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 
@@ -139,6 +139,7 @@ export default function BalancesTab({ accounts: accountsCatalog, taxes }) {
                 <span className="text-gray-900 dark:text-white">
                   N° {c.number} · {c.movement.item?.name}
                   {checkInvoiceLabel(c, c.movement) && <span className="text-xs text-gray-400"> · Factura {checkInvoiceLabel(c, c.movement)}</span>}
+                  {checkGroupLabel(c) && <span className="text-xs text-orange-600 dark:text-orange-400"> · {checkGroupLabel(c)}</span>}
                 </span>
                 <span className="text-xs text-gray-400">Cobro est. {fmtDate(c.estimatedCollectionDate)}</span>
                 <span className="font-medium text-gray-900 dark:text-white">{fmtMoney(c.movement.amount, c.movement.account?.currency)}</span>

@@ -1,3 +1,4 @@
+const { randomUUID } = require('crypto')
 const prisma = require('../../lib/prisma')
 const { logFinanceAudit } = require('../../lib/financeAudit')
 const { toDecimal, appliedAmount } = require('../../lib/financeMoney')
@@ -172,16 +173,55 @@ async function getMovement(req, res, next) {
   } catch (err) { next(err) }
 }
 
+const MAX_CHECKS_PER_PAYMENT = 30
+
+/**
+ * Un pago entregado en varios cheques (`checks`: 2 o más `{ number,
+ * estimatedCollectionDate, amount }`). Devuelve los cheques validados con su
+ * monto como Decimal y el total, o null si el body trae un solo cheque (el
+ * camino de siempre, con `check` + `amount`). Lanza 400 si algo no valida.
+ */
+function resolveCheckParts(paymentMethod, checks) {
+  if (paymentMethod !== 'check' || !Array.isArray(checks) || checks.length < 2) return null
+  if (checks.length > MAX_CHECKS_PER_PAYMENT) throw businessError(400, `Como mucho ${MAX_CHECKS_PER_PAYMENT} cheques por pago`)
+  let total = toDecimal(0)
+  const parts = checks.map((c, i) => {
+    const n = i + 1
+    if (!c?.number?.trim() || !c?.estimatedCollectionDate) throw businessError(400, `Faltan datos del cheque ${n} (número y fecha de cobro)`)
+    if (!parseDate(c.estimatedCollectionDate)) throw businessError(400, `Fecha de cobro inválida en el cheque ${n}`)
+    let amount
+    try { amount = toDecimal(c.amount) } catch { throw businessError(400, `Monto inválido en el cheque ${n}`) }
+    if (!amount.isFinite() || amount.lessThanOrEqualTo(0)) throw businessError(400, `Monto inválido en el cheque ${n}`)
+    total = total.plus(amount)
+    return { number: c.number.trim(), estimatedCollectionDate: c.estimatedCollectionDate, invoiceNumber: c.invoiceNumber, amount }
+  })
+  return { parts, total }
+}
+
 // POST /api/finanzas/movements — carga de ingreso o egreso (sección 4.7 del spec)
+//
+// Un pago en varios cheques llega con `checks` (2 o más) en vez de `check`: se
+// crea UN movimiento por cheque, todos en la misma transacción, con los mismos
+// datos (item, categoría, cuenta, fecha, factura/aplicación, nota) y el monto
+// de cada cheque; los cheques comparten `paymentGroup`. Son movimientos aparte
+// porque cada cheque se acredita (otra fecha, otra cuenta, sus impuestos) o se
+// rechaza por separado. El tope de la factura se valida contra el TOTAL; las
+// retenciones y la cuota de un Extra van en el primero. Responde 201 con el
+// array de movimientos (con un solo cheque, el movimiento suelto como siempre).
 async function createMovement(req, res, next) {
   try {
     const workspaceId = req.workspace.id
-    const { type, date, itemId, categoryId, accountId, amount, note, paymentMethod, accountApplication, invoiceId, taxIds, check, extraPaymentId, withholdingAmount } = req.body
+    const { type, date, itemId, categoryId, accountId, amount, note, paymentMethod, accountApplication, invoiceId, taxIds, check, checks, extraPaymentId, withholdingAmount } = req.body
 
     const parsedDate = parseDate(date)
     if (!parsedDate) return res.status(400).json({ error: 'Fecha inválida' })
 
-    const resolved = await resolveMovementFields(workspaceId, { type, itemId, categoryId, accountId, amount, paymentMethod, accountApplication, invoiceId, check, withholdingAmount })
+    const multi = type === 'income' ? resolveCheckParts(paymentMethod, checks) : null
+    const resolved = await resolveMovementFields(workspaceId, {
+      type, itemId, categoryId, accountId, paymentMethod, accountApplication, invoiceId, withholdingAmount,
+      amount: multi ? multi.total.toString() : amount,
+      check: multi ? multi.parts[0] : check,
+    })
     const { item, account, amountDecimal, withholdingDecimal, resolvedPaymentMethod, resolvedAccountApplication, resolvedInvoiceId } = resolved
 
     // Si hay extras con pagos pendientes, ofrecer asociarlo a uno (3.6) — solo
@@ -199,52 +239,72 @@ async function createMovement(req, res, next) {
 
     const cleanTaxIds = Array.isArray(taxIds) ? [...new Set(taxIds.filter(Number.isInteger))] : []
 
-    const movementId = await prisma.$transaction(async (tx) => {
-      const movement = await tx.financeMovement.create({
-        data: {
-          workspaceId, type, date: parsedDate, itemId, categoryId, accountId,
-          amount: amountDecimal.toString(), note: note?.trim() || null,
-          withholdingAmount: withholdingDecimal ? withholdingDecimal.toString() : null,
-          paymentMethod: resolvedPaymentMethod, accountApplication: resolvedAccountApplication, invoiceId: resolvedInvoiceId,
-          createdById: req.user.userId,
-        },
-      })
+    // Un movimiento por parte: con varios cheques, uno por cheque; si no, el único.
+    const parts = multi
+      ? multi.parts.map(p => ({ amount: p.amount, check: p }))
+      : [{ amount: amountDecimal, check: resolvedPaymentMethod === 'check' ? check : null }]
+    const paymentGroup = multi ? randomUUID() : null
 
-      if (resolvedPaymentMethod === 'check') {
-        // Con cheque, el bloque de impuestos se oculta en el modal y se
-        // completa recién al acreditar (ver checks.controller.js, Etapa 5) —
-        // cualquier taxIds que haya llegado igual se ignora a propósito.
-        await tx.financeCheck.create({
+    const movementIds = await prisma.$transaction(async (tx) => {
+      const ids = []
+      for (const [i, part] of parts.entries()) {
+        const first = i === 0
+        const movement = await tx.financeMovement.create({
           data: {
-            workspaceId, movementId: movement.id, number: check.number.trim(),
-            invoiceNumber: !item.tracksAccount ? (check.invoiceNumber?.trim() || null) : null,
-            estimatedCollectionDate: parseDate(check.estimatedCollectionDate) || new Date(check.estimatedCollectionDate),
+            workspaceId, type, date: parsedDate, itemId, categoryId, accountId,
+            amount: part.amount.toString(), note: note?.trim() || null,
+            withholdingAmount: first && withholdingDecimal ? withholdingDecimal.toString() : null,
+            paymentMethod: resolvedPaymentMethod, accountApplication: resolvedAccountApplication, invoiceId: resolvedInvoiceId,
+            createdById: req.user.userId,
           },
         })
-      } else if (cleanTaxIds.length > 0) {
-        await resolveAndApplyTaxes(tx, {
-          workspaceId, accountId, taxIds: cleanTaxIds, baseAmount: amountDecimal, currency: account.currency,
-          date: movement.date, itemId: movement.itemId, movementId: movement.id,
-        })
-      }
 
-      if (extraPayment) {
-        await tx.financeExtraPayment.update({ where: { id: extraPayment.id }, data: { movementId: movement.id } })
-        // Estado pasa a "cobrado" automáticamente cuando todos los pagos están cobrados (3.6).
-        const remaining = await tx.financeExtraPayment.count({ where: { extraId: extraPayment.extraId, movementId: null } })
-        if (remaining === 0) await tx.financeExtra.update({ where: { id: extraPayment.extraId }, data: { status: 'collected' } })
-      }
+        if (part.check) {
+          // Con cheque, el bloque de impuestos se oculta en el modal y se
+          // completa recién al acreditar (ver checks.controller.js, Etapa 5) —
+          // cualquier taxIds que haya llegado igual se ignora a propósito.
+          await tx.financeCheck.create({
+            data: {
+              workspaceId, movementId: movement.id, number: part.check.number.trim(),
+              invoiceNumber: !item.tracksAccount ? (part.check.invoiceNumber?.trim() || null) : null,
+              estimatedCollectionDate: parseDate(part.check.estimatedCollectionDate) || new Date(part.check.estimatedCollectionDate),
+              paymentGroup,
+            },
+          })
+        } else if (cleanTaxIds.length > 0) {
+          await resolveAndApplyTaxes(tx, {
+            workspaceId, accountId, taxIds: cleanTaxIds, baseAmount: part.amount, currency: account.currency,
+            date: movement.date, itemId: movement.itemId, movementId: movement.id,
+          })
+        }
 
-      return movement.id
+        if (extraPayment && first) {
+          await tx.financeExtraPayment.update({ where: { id: extraPayment.id }, data: { movementId: movement.id } })
+          // Estado pasa a "cobrado" automáticamente cuando todos los pagos están cobrados (3.6).
+          const remaining = await tx.financeExtraPayment.count({ where: { extraId: extraPayment.extraId, movementId: null } })
+          if (remaining === 0) await tx.financeExtra.update({ where: { id: extraPayment.extraId }, data: { status: 'collected' } })
+        }
+
+        ids.push(movement.id)
+      }
+      return ids
     })
 
-    await logFinanceAudit({
-      workspaceId, entityType: 'movement', entityId: movementId, action: 'create', userId: req.user.userId,
-      entityLabel: `${type === 'income' ? 'ingreso' : 'egreso'} de ${item.name}`,
-    })
+    for (const [i, movementId] of movementIds.entries()) {
+      await logFinanceAudit({
+        workspaceId, entityType: 'movement', entityId: movementId, action: 'create', userId: req.user.userId,
+        entityLabel: multi
+          ? `ingreso de ${item.name} (cheque ${i + 1} de ${movementIds.length})`
+          : `${type === 'income' ? 'ingreso' : 'egreso'} de ${item.name}`,
+      })
+    }
 
-    const full = await prisma.financeMovement.findUnique({ where: { id: movementId }, include: MOVEMENT_INCLUDE })
-    res.status(201).json(full)
+    if (!multi) {
+      const full = await prisma.financeMovement.findUnique({ where: { id: movementIds[0] }, include: MOVEMENT_INCLUDE })
+      return res.status(201).json(full)
+    }
+    const all = await prisma.financeMovement.findMany({ where: { id: { in: movementIds } }, orderBy: { id: 'asc' }, include: MOVEMENT_INCLUDE })
+    res.status(201).json(all)
   } catch (err) { next(err) }
 }
 

@@ -5999,6 +5999,10 @@ model FinanceCheck {
   // FinanceMovement.invoiceId (accountApplication='invoice'), no acá.
   invoiceNumber           String?
   estimatedCollectionDate DateTime
+  // Un pago entregado en varios cheques: los que se cargaron juntos comparten
+  // este id (uuid). Cada cheque sigue siendo su propio movimiento (se acredita
+  // o se rechaza por separado); esto solo dice que forman el mismo pago.
+  paymentGroup            String?
   status                  String          @default("pending") // pending | credited | rejected
   creditedAt              DateTime?
   creditedAccountId       Int?
@@ -6012,6 +6016,7 @@ model FinanceCheck {
 
   @@index([workspaceId])
   @@index([workspaceId, status])
+  @@index([workspaceId, paymentGroup])
 }
 
 // Movimiento de dinero entre cuentas (o entre disponible y fondos de UNA

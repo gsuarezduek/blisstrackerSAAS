@@ -21,8 +21,34 @@ async function listChecks(req, res, next) {
     const where = { workspaceId, deletedAt: null }
     if (status) where.status = status
     const checks = await prisma.financeCheck.findMany({ where, orderBy: { estimatedCollectionDate: 'asc' }, include: CHECK_INCLUDE })
-    res.json(checks)
+    res.json(await attachPaymentGroups(workspaceId, checks))
   } catch (err) { next(err) }
+}
+
+// Un pago entregado en varios cheques: a cada cheque de un grupo le suma
+// `paymentGroupChecks` (todos los del grupo, él incluido, en el orden en que se
+// cargaron, con su estado) — así la lista dice "cheque 2 de 3" aunque los otros
+// ya estén acreditados o rechazados y no aparezcan en el filtro pedido.
+async function attachPaymentGroups(workspaceId, checks) {
+  const groups = [...new Set(checks.map(c => c.paymentGroup).filter(Boolean))]
+  if (groups.length === 0) return checks
+  const siblings = await prisma.financeCheck.findMany({
+    where: { workspaceId, deletedAt: null, paymentGroup: { in: groups } },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true, number: true, status: true, paymentGroup: true, estimatedCollectionDate: true,
+      movement: { select: { amount: true, account: { select: { currency: true } } } },
+    },
+  })
+  const byGroup = new Map()
+  for (const s of siblings) {
+    if (!byGroup.has(s.paymentGroup)) byGroup.set(s.paymentGroup, [])
+    byGroup.get(s.paymentGroup).push({
+      id: s.id, number: s.number, status: s.status, estimatedCollectionDate: s.estimatedCollectionDate,
+      amount: s.movement.amount, currency: s.movement.account?.currency || null,
+    })
+  }
+  return checks.map(c => (c.paymentGroup && byGroup.has(c.paymentGroup) ? { ...c, paymentGroupChecks: byGroup.get(c.paymentGroup) } : c))
 }
 
 // PATCH /api/finanzas/checks/:id/credit — sección 4.8 "Acreditar cheque". Recién
