@@ -3,6 +3,7 @@ const stripe  = require('../lib/stripe')
 const { getSetting } = require('../lib/platformSettings')
 const { oauthReturnBase } = require('../lib/publicUrls')
 const { isLiveSubscription } = require('../lib/stripeSubscriptions')
+const { reconcileWorkspaceTier } = require('../services/billingTier.service')
 
 // ── Status map compartido con el webhook ─────────────────────────────────────
 const STRIPE_STATUS_MAP = {
@@ -91,8 +92,9 @@ async function getStatus(req, res, next) {
       trialDaysLeft = Math.max(0, Math.ceil(msLeft / (1000 * 60 * 60 * 24)))
     }
 
-    // Plan derivado: Pro si hay suscripción paga; si no, Gratis (post-trial) o trial en curso.
-    const plan = sub?.stripeSubId
+    // Plan derivado: Pro si hay suscripción viva; si no (nunca hubo o terminó), Gratis
+    // (post-trial) o trial en curso.
+    const plan = sub?.stripeSubId && isLiveSubscription(sub)
       ? 'pro'
       : workspace.status === 'trialing'
         ? 'trial'
@@ -233,13 +235,15 @@ async function syncFromStripe(req, res, next) {
     }
 
     const sub      = subs.find(isLiveSubscription) ?? subs[0]
+    const ended    = !isLiveSubscription(sub)
     const wsStatus = STRIPE_STATUS_MAP[sub.status] ?? 'past_due'
 
     await prisma.$transaction([
-      prisma.workspace.update({
+      // Si terminó, el estado lo decide la regla de Gratis (abajo), no el mapa.
+      ...(ended ? [] : [prisma.workspace.update({
         where: { id: workspace.id },
         data:  { status: wsStatus },
-      }),
+      })]),
       prisma.subscription.upsert({
         where:  { workspaceId: workspace.id },
         update: {
@@ -261,7 +265,10 @@ async function syncFromStripe(req, res, next) {
       }),
     ])
 
-    res.json({ synced: true, status: wsStatus })
+    const status = ended
+      ? (await reconcileWorkspaceTier(workspace.id)) ?? workspace.status
+      : wsStatus
+    res.json({ synced: true, status })
   } catch (err) { next(err) }
 }
 

@@ -69,6 +69,9 @@ describe('inactivityState', () => {
     expect(state(ws({ subscription: { stripeSubId: 'sub_1', status: 'past_due' } }))).toMatchObject({ exempt: 'paid', eligible: false })
     // Una suscripción cancelada ya no protege.
     expect(state(ws({ subscription: { stripeSubId: 'sub_1', status: 'cancelled' } }))).toMatchObject({ exempt: null, eligible: true })
+    // Tampoco una que terminó con el nombre de Stripe (la guarda así subscription.updated).
+    expect(state(ws({ subscription: { stripeSubId: 'sub_1', status: 'canceled' } }))).toMatchObject({ exempt: null, eligible: true })
+    expect(state(ws({ subscription: { stripeSubId: 'sub_1', status: 'incomplete_expired' } }))).toMatchObject({ exempt: null, eligible: true })
   })
 
   it('no vuelve a marcar uno que ya tiene una solicitud viva', () => {

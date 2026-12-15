@@ -117,11 +117,12 @@ export default function Billing() {
   const isAdmin = billing?.isAdmin
   const status  = billing?.status
   const sub     = billing?.subscription
-  const isFree   = status === 'active' && !sub          // plan Gratis: activo sin suscripción
-  const planName = sub ? 'Pro' : status === 'trialing' ? 'Pro (trial)' : 'Gratis'
+  // Sin suscripción o con una que terminó (cancelar Pro pasa a las reglas de Gratis).
+  const subEnded = !sub?.stripeSubId || ['cancelled', 'canceled', 'incomplete_expired'].includes(sub.status)
+  const isFree   = status === 'active' && subEnded      // plan Gratis: activo sin suscripción viva
+  const planName = !subEnded ? 'Pro' : status === 'trialing' ? 'Pro (trial)' : 'Gratis'
   // Con la suscripción todavía viva en Stripe (pago atrasado o primer pago sin completar)
   // el botón no crea otra: el backend manda a pagar la factura pendiente o al portal.
-  const subEnded   = !sub?.stripeSubId || ['cancelled', 'canceled', 'incomplete_expired'].includes(sub.status)
   const upgradeLabel = !sub?.stripeSubId ? 'Activar plan Pro'
     : subEnded ? 'Reactivar suscripción'
     : 'Pagar lo pendiente'
@@ -213,7 +214,7 @@ export default function Billing() {
           )}
 
           {/* Suscripción activa */}
-          {status === 'active' && sub && (
+          {status === 'active' && !subEnded && (
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <p className="text-xs text-gray-400 dark:text-gray-500">Próxima facturación</p>
@@ -231,7 +232,7 @@ export default function Billing() {
           {/* Pago pendiente */}
           {status === 'past_due' && (
             <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-              {sub
+              {!subEnded
                 ? 'Hay un pago pendiente en tu cuenta. Regularizá tu método de pago para evitar la suspensión del workspace.'
                 : <>Superaste el límite del plan Gratis{billing?.freeSeatLimit > 0 ? ` (${billing.freeSeatLimit} usuario${billing.freeSeatLimit !== 1 ? 's' : ''})` : ''} — tenés {billing?.seats} usuarios activos. Activá el plan Pro para seguir usando el workspace con todo el equipo.</>}
             </div>
@@ -247,7 +248,7 @@ export default function Billing() {
           {/* Acciones */}
           {isAdmin && (
             <div className="flex flex-wrap gap-3 pt-1">
-              {(status === 'trialing' || status === 'past_due' || status === 'cancelled') && (
+              {(status === 'trialing' || status === 'past_due' || status === 'cancelled' || isFree) && (
                 <button
                   onClick={handleUpgrade}
                   disabled={redirecting}
@@ -257,7 +258,7 @@ export default function Billing() {
                 </button>
               )}
 
-              {(status === 'active' || status === 'past_due') && sub?.stripeSubId && (
+              {(status === 'active' || status === 'past_due') && !subEnded && (
                 <button
                   onClick={handlePortal}
                   disabled={redirecting}

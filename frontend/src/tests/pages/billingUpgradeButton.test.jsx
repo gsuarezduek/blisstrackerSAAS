@@ -40,6 +40,15 @@ describe('Facturación: botón principal', () => {
     expect(await screen.findByRole('button', { name: 'Reactivar suscripción' })).toBeInTheDocument()
   })
 
+  test('Pro cancelado y ya en Gratis: muestra plan Gratis y ofrece reactivar, sin datos de la suscripción vieja', async () => {
+    mount('active', { stripeSubId: 'sub_1', status: 'cancelled', seats: 3, periodEnd: '2026-11-01' })
+    expect(await screen.findByText('Gratis')).toBeInTheDocument()
+    expect(screen.getByText(/plan Gratis/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reactivar suscripción' })).toBeInTheDocument()
+    expect(screen.queryByText('Próxima facturación')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Gestionar suscripción' })).toBeNull()
+  })
+
   test('nunca tuvo suscripción: "Activar plan Pro"', async () => {
     mount('past_due', null)
     expect(await screen.findByRole('button', { name: 'Activar plan Pro' })).toBeInTheDocument()

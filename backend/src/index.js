@@ -277,6 +277,7 @@ cron.schedule('0 3 * * *', () => runCron('billingTier', 30 * 60 * 1000, async ()
           { status: 'trialing', trialEndsAt: { lt: now } },
           { status: 'past_due' },
           { status: 'active' }, // re-evaluar gratis por si bajaron usuarios o cambió el límite
+          { status: 'cancelled' }, // Pro que terminó → Gratis (las cancelaciones manuales se saltean)
         ],
       },
       select: { id: true },

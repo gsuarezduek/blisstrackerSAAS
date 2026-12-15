@@ -29,6 +29,7 @@
  * workspace activo hace 40 días perdería el rastro de sus ingresos y parecería
  * inactivo desde su creación — así que el barrido no corre.
  */
+const { isLiveSubscription } = require('../lib/stripeSubscriptions')
 const prisma = require('../lib/prisma')
 const { getSettings } = require('../lib/platformSettings')
 const { workspaceUrl } = require('../lib/publicUrls')
@@ -60,7 +61,9 @@ async function getInactivityConfig() {
 function exemptionReason(w) {
   if (w.billingExempt) return 'billing'
   if (w.inactivityDeletionExempt) return 'manual'
-  if (w.subscription?.stripeSubId && w.subscription.status !== 'cancelled') return 'paid'
+  // Paga = suscripción viva. Una que terminó ('cancelled', 'canceled', 'incomplete_expired')
+  // deja al workspace en Gratis, sujeto a la regla de inactividad como cualquier otro.
+  if (w.subscription?.stripeSubId && isLiveSubscription(w.subscription)) return 'paid'
   return null
 }
 

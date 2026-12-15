@@ -1,3 +1,4 @@
+const { isLiveSubscription } = require('../../lib/stripeSubscriptions')
 const prisma = require('../../lib/prisma')
 const jwt = require('jsonwebtoken')
 const { getSettings } = require('../../lib/platformSettings')
@@ -267,8 +268,8 @@ async function updateWorkspaceStatus(req, res, next) {
     // el cron diario de trials vencidos lo pasaría a past_due (trialEndsAt ya quedó
     // en el pasado desde que se convirtió a pago), cortando el acceso a un cliente pagando.
     if (status === 'trialing') {
-      const sub = await prisma.subscription.findUnique({ where: { workspaceId: id }, select: { stripeSubId: true } })
-      if (sub?.stripeSubId) {
+      const sub = await prisma.subscription.findUnique({ where: { workspaceId: id }, select: { stripeSubId: true, status: true } })
+      if (sub?.stripeSubId && isLiveSubscription(sub)) {
         return res.status(409).json({ error: 'Este workspace tiene una suscripción de Stripe activa — no se puede volver a "trialing".' })
       }
     }
@@ -317,7 +318,7 @@ async function extendTrial(req, res, next) {
       return res.status(409).json({ error: 'El workspace está exento de billing: no necesita trial.' })
     }
     const sub = await prisma.subscription.findUnique({ where: { workspaceId: id }, select: { stripeSubId: true, status: true } })
-    if (sub?.stripeSubId && sub.status === 'active') {
+    if (sub?.stripeSubId && isLiveSubscription(sub)) {
       return res.status(409).json({ error: 'Este workspace tiene una suscripción de Stripe activa — no se puede volver a trial.' })
     }
 

@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const stripe  = require('../lib/stripe')
 const { sendPaymentSuccessEmail, sendPaymentFailedEmail, sendPlatformNotification, platformCard, escHtml } = require('../services/email.service')
 const { isLiveSubscription } = require('../lib/stripeSubscriptions')
+const { reconcileWorkspaceTier } = require('../services/billingTier.service')
 
 // Formatea un monto de Stripe (centavos) a string legible.
 function fmtAmount(cents, currency) {
@@ -286,9 +287,12 @@ async function processEvent(event) {
       }
       const wsStatus = statusMap[sub.status] ?? 'past_due'
       if (await ignoreUnlessCurrent(event, workspaceId, sub)) break
+      // Terminó (cancelada o primer pago vencido): el workspace pasa a las reglas de
+      // Gratis en vez de quedar 'cancelled' (decisión del dueño, dic 2026).
+      const ended = !isLiveSubscription(sub)
 
       await prisma.$transaction([
-        prisma.workspace.update({ where: { id: workspaceId }, data: { status: wsStatus } }),
+        ...(ended ? [] : [prisma.workspace.update({ where: { id: workspaceId }, data: { status: wsStatus } })]),
         prisma.subscription.upsert({
           where:  { workspaceId },
           update: {
@@ -313,6 +317,7 @@ async function processEvent(event) {
           },
         }),
       ])
+      if (ended) await reconcileWorkspaceTier(workspaceId)
       break
     }
 
@@ -323,10 +328,11 @@ async function processEvent(event) {
       if (!workspaceId) break
       if (await ignoreUnlessCurrent(event, workspaceId, sub)) break
 
-      await prisma.$transaction([
-        prisma.workspace.update({ where: { id: workspaceId }, data: { status: 'cancelled' } }),
-        prisma.subscription.updateMany({ where: { workspaceId }, data: { status: 'cancelled' } }),
-      ])
+      // Pasa a las reglas de Gratis (hasta N usuarios: active; más: past_due, se lee
+      // pero no se escribe hasta desactivar gente o volver a pagar). Antes quedaba
+      // 'cancelled' y el middleware bloqueaba hasta la lectura.
+      await prisma.subscription.updateMany({ where: { workspaceId }, data: { status: 'cancelled' } })
+      await reconcileWorkspaceTier(workspaceId)
 
       // Aviso interno: churn.
       const cancelledWs = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true } })

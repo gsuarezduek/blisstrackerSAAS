@@ -73,10 +73,11 @@ describe('subscription.deleted', () => {
     expect(sendPlatformNotification).not.toHaveBeenCalled()
   })
 
-  test('de la vigente: cancela como siempre', async () => {
+  test('de la vigente: se procesa (pasa a las reglas de Gratis) y avisa la baja', async () => {
     storedSub('sub_old')
     await deliver('customer.subscription.deleted', { id: 'sub_old', object: 'subscription' })
-    expect(prisma.workspace.update).toHaveBeenCalledWith({ where: { id: 10 }, data: { status: 'cancelled' } })
+    expect(prisma.subscription.updateMany).toHaveBeenCalledWith({ where: { workspaceId: 10 }, data: { status: 'cancelled' } })
+    expect(prisma.workspace.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'cancelled' } }))
     expect(sendPlatformNotification).toHaveBeenCalledWith('cancellation', expect.anything())
   })
 })

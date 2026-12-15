@@ -17,7 +17,7 @@
 | `0 8 * * *` (diario 08:00) | ART | Recordatorios de Ventas: email al responsable con próximas acciones para hoy/vencidas (solo workspaces con flag `ventas`, dedup diario) |
 | `5 8 * * *` (diario 08:05) | ART | Motor de reglas de WhatsApp: reabre conversaciones vencidas con plantillas según criterios configurados (solo workspaces con flags `ventas` **y** `whatsapp`) |
 | `0 2 * * *` (diario 02:00) | ART | Acumulación automática de vacaciones (regla "+N días cada M meses" por aniversario de ingreso, solo workspaces con `vacationAccrualEnabled`) |
-| `0 3 * * *` (diario 03:00) | ART | Marca trials expirados como `past_due` |
+| `0 3 * * *` (diario 03:00) | ART | Regla del plan Gratis (`reconcileWorkspaceTier`): trials vencidos, `active`, `past_due` y los `cancelled` con la suscripción Pro terminada pasan a `active` (≤ límite) o `past_due` (> límite) |
 | `0 0 * * *` (medianoche) | ART | Auto-pausa tareas `IN_PROGRESS` al cierre del día |
 | `0 3 * * 0` (domingos 03:00) | ART | Limpia notificaciones antiguas (leídas >30d, no leídas >90d) |
 | `30 4 * * *` (diario 04:30) | ART | `cardStatementPurge`: borra de R2 los PDFs de resúmenes de tarjeta de Finanzas con más de un año (`FinanceCardStatement.fileExpiresAt`); los movimientos importados quedan |
