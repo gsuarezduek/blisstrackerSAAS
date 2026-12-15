@@ -119,6 +119,12 @@ export default function Billing() {
   const sub     = billing?.subscription
   const isFree   = status === 'active' && !sub          // plan Gratis: activo sin suscripción
   const planName = sub ? 'Pro' : status === 'trialing' ? 'Pro (trial)' : 'Gratis'
+  // Con la suscripción todavía viva en Stripe (pago atrasado o primer pago sin completar)
+  // el botón no crea otra: el backend manda a pagar la factura pendiente o al portal.
+  const subEnded   = !sub?.stripeSubId || ['cancelled', 'canceled', 'incomplete_expired'].includes(sub.status)
+  const upgradeLabel = !sub?.stripeSubId ? 'Activar plan Pro'
+    : subEnded ? 'Reactivar suscripción'
+    : 'Pagar lo pendiente'
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
@@ -247,7 +253,7 @@ export default function Billing() {
                   disabled={redirecting}
                   className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors"
                 >
-                  {redirecting ? 'Redirigiendo…' : sub?.stripeSubId ? 'Reactivar suscripción' : 'Activar plan Pro'}
+                  {redirecting ? 'Redirigiendo…' : upgradeLabel}
                 </button>
               )}
 

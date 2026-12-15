@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma')
 const stripe  = require('../lib/stripe')
 const { getSetting } = require('../lib/platformSettings')
+const { oauthReturnBase } = require('../lib/publicUrls')
 
 // ── Status map compartido con el webhook ─────────────────────────────────────
 const STRIPE_STATUS_MAP = {
@@ -12,6 +13,45 @@ const STRIPE_STATUS_MAP = {
   incomplete:         'trialing',
   incomplete_expired: 'past_due',
   unpaid:             'past_due',
+}
+
+// Estados de Stripe en los que la suscripción sigue viva: un checkout nuevo crearía una
+// segunda y se cobrarían las dos.
+const LIVE_SUB_STATUSES = new Set(['active', 'past_due', 'unpaid', 'trialing', 'incomplete', 'paused'])
+
+/** La suscripción viva del customer en Stripe (con su última factura), o null. */
+async function findLiveSubscription(customerId) {
+  const { data } = await stripe.subscriptions.list({
+    customer: customerId,
+    status:   'all',
+    limit:    20,
+    expand:   ['data.latest_invoice'],
+  })
+  return data.find(s => LIVE_SUB_STATUSES.has(s.status)) ?? null
+}
+
+/**
+ * A dónde mandar a quien pide pagar teniendo ya una suscripción viva: a pagar la
+ * factura pendiente si la hay (past_due, unpaid, incomplete); si no, al Customer Portal.
+ */
+async function liveSubscriptionUrl(sub, customerId, base) {
+  const invoice = sub.latest_invoice
+  if (invoice && typeof invoice === 'object' && invoice.status === 'open' && invoice.hosted_invoice_url) {
+    return { url: invoice.hosted_invoice_url, action: 'pay_invoice' }
+  }
+  const session = await stripe.billingPortal.sessions.create({ customer: customerId, return_url: `${base}/billing` })
+  return { url: session.url, action: 'portal' }
+}
+
+/**
+ * Vence los checkouts abiertos del customer antes de crear otro: si quedaron dos pestañas
+ * con un checkout cada una, solo el último se puede pagar.
+ */
+async function expireOpenCheckouts(customerId) {
+  const { data } = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 20 })
+  for (const session of data) {
+    await stripe.checkout.sessions.expire(session.id)
+  }
 }
 
 function stripeRequired(res) {
@@ -73,8 +113,10 @@ async function getStatus(req, res, next) {
 
 /**
  * POST /api/billing/checkout
- * Crea una sesión de Stripe Checkout para suscribirse.
- * Solo owner.
+ * Crea una sesión de Stripe Checkout para suscribirse. Si el workspace ya tiene una
+ * suscripción viva en Stripe no crea otra: devuelve el link para pagar la factura
+ * pendiente o el del Customer Portal (`existing: true`).
+ * Solo admin/owner.
  */
 async function createCheckout(req, res, next) {
   if (stripeRequired(res)) return
@@ -99,10 +141,16 @@ async function createCheckout(req, res, next) {
       customerId = customer.id
     }
 
-    // Construir URLs de retorno — funciona tanto en localhost como en prod
-    const base = process.env.NODE_ENV === 'production'
-      ? `https://${workspace.slug}.${process.env.APP_DOMAIN || 'blisstracker.app'}`
-      : (process.env.FRONTEND_URL || 'http://localhost:5173')
+    const base = oauthReturnBase(workspace.slug)
+
+    // Se mira en Stripe y no en la tabla local: la fila puede estar atrasada (webhook
+    // pendiente) y el costo de equivocarse es cobrar dos veces.
+    const live = await findLiveSubscription(customerId)
+    if (live) {
+      const { url, action } = await liveSubscriptionUrl(live, customerId, base)
+      return res.json({ url, existing: true, action, subscriptionStatus: live.status })
+    }
+    await expireOpenCheckouts(customerId)
 
     // Código de invitación redimido al registrarse (descuento/meses gratis): se aplica solo,
     // vía el cupón de Stripe que se creó al dar de alta el código (ver lib/invitationCodes.js).
@@ -144,9 +192,7 @@ async function createPortal(req, res, next) {
       return res.status(400).json({ error: 'No hay suscripción de Stripe asociada a este workspace' })
     }
 
-    const base = process.env.NODE_ENV === 'production'
-      ? `https://${workspace.slug}.${process.env.APP_DOMAIN || 'blisstracker.app'}`
-      : (process.env.FRONTEND_URL || 'http://localhost:5173')
+    const base = oauthReturnBase(workspace.slug)
 
     const session = await stripe.billingPortal.sessions.create({
       customer:   workspace.stripeCustomerId,
