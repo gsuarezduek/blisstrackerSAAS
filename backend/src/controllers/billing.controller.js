@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const stripe  = require('../lib/stripe')
 const { getSetting } = require('../lib/platformSettings')
 const { oauthReturnBase } = require('../lib/publicUrls')
+const { isLiveSubscription } = require('../lib/stripeSubscriptions')
 
 // ── Status map compartido con el webhook ─────────────────────────────────────
 const STRIPE_STATUS_MAP = {
@@ -15,11 +16,10 @@ const STRIPE_STATUS_MAP = {
   unpaid:             'past_due',
 }
 
-// Estados de Stripe en los que la suscripción sigue viva: un checkout nuevo crearía una
-// segunda y se cobrarían las dos.
-const LIVE_SUB_STATUSES = new Set(['active', 'past_due', 'unpaid', 'trialing', 'incomplete', 'paused'])
-
-/** La suscripción viva del customer en Stripe (con su última factura), o null. */
+/**
+ * La suscripción viva del customer en Stripe (con su última factura), o null. Con una
+ * viva, un checkout nuevo crearía una segunda y se cobrarían las dos.
+ */
 async function findLiveSubscription(customerId) {
   const { data } = await stripe.subscriptions.list({
     customer: customerId,
@@ -27,7 +27,7 @@ async function findLiveSubscription(customerId) {
     limit:    20,
     expand:   ['data.latest_invoice'],
   })
-  return data.find(s => LIVE_SUB_STATUSES.has(s.status)) ?? null
+  return data.find(isLiveSubscription) ?? null
 }
 
 /**
@@ -219,10 +219,12 @@ async function syncFromStripe(req, res, next) {
       return res.json({ synced: false, status: workspace.status })
     }
 
-    // Buscar la suscripción más reciente del customer
+    // La suscripción viva del customer; si no hay ninguna, la más reciente. Tomar solo
+    // la más reciente dejaba como vigente una cancelada más nueva que la que se cobra.
     const { data: subs } = await stripe.subscriptions.list({
       customer: workspace.stripeCustomerId,
-      limit:    1,
+      status:   'all',
+      limit:    20,
       expand:   ['data.items'],
     })
 
@@ -230,7 +232,7 @@ async function syncFromStripe(req, res, next) {
       return res.json({ synced: false, status: workspace.status })
     }
 
-    const sub      = subs[0]
+    const sub      = subs.find(isLiveSubscription) ?? subs[0]
     const wsStatus = STRIPE_STATUS_MAP[sub.status] ?? 'past_due'
 
     await prisma.$transaction([

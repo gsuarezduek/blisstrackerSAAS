@@ -19,7 +19,7 @@ jest.mock('../../src/lib/stripe', () => ({
 }))
 jest.mock('../../src/lib/prisma', () => ({
   workspace:       { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ name: 'Acme' }) },
-  subscription:    { upsert: jest.fn(), updateMany: jest.fn() },
+  subscription:    { findUnique: jest.fn(), upsert: jest.fn(), updateMany: jest.fn() },
   workspaceMember: { findMany: jest.fn().mockResolvedValue([]) },
   $transaction:    jest.fn(async (ops) => ops),
   stripeEvent:     { create: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn(), deleteMany: jest.fn() },

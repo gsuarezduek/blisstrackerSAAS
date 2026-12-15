@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma')
 const stripe  = require('../lib/stripe')
 const { sendPaymentSuccessEmail, sendPaymentFailedEmail, sendPlatformNotification, platformCard, escHtml } = require('../services/email.service')
+const { isLiveSubscription } = require('../lib/stripeSubscriptions')
 
 // Formatea un monto de Stripe (centavos) a string legible.
 function fmtAmount(cents, currency) {
@@ -43,6 +44,55 @@ async function freshObject(event) {
 function invoiceSubscriptionId(invoice) {
   const id = invoice.subscription ?? invoice.parent?.subscription_details?.subscription
   return id ? String(id?.id ?? id) : null
+}
+
+/**
+ * Qué es `sub` para el workspace, comparada con la suscripción guardada:
+ * - 'current':   es la guardada, o todavía no hay ninguna.
+ * - 'successor': es otra, está viva y la guardada ya terminó (se volvió a suscribir).
+ * - 'stale':     es otra y ya terminó (una vieja).
+ * - 'duplicate': es otra y las dos están vivas: se está cobrando dos veces.
+ * La guardada se consulta en Stripe y no en la tabla, que puede estar atrasada.
+ */
+async function subscriptionRole(workspaceId, sub) {
+  const row = await prisma.subscription.findUnique({ where: { workspaceId }, select: { stripeSubId: true } })
+  if (!row?.stripeSubId || row.stripeSubId === sub.id) return 'current'
+  if (!isLiveSubscription(sub)) return 'stale'
+  let stored = null
+  try {
+    stored = await stripe.subscriptions.retrieve(row.stripeSubId)
+  } catch (err) {
+    if (err?.code !== 'resource_missing') throw err
+  }
+  return isLiveSubscription(stored) ? 'duplicate' : 'successor'
+}
+
+/**
+ * true si el evento es de una suscripción que no es la vigente y no debe tocar nada.
+ * Sin esto, `subscription.deleted` de una suscripción vieja dejaba 'cancelled' a un
+ * workspace que paga con otra.
+ */
+async function ignoreUnlessCurrent(event, workspaceId, sub) {
+  const role = await subscriptionRole(workspaceId, sub)
+  if (role === 'current' || role === 'successor') return false
+
+  if (role === 'stale') {
+    console.warn(`[Stripe Webhook] ${event.type}: ${sub.id} no es la suscripción vigente del workspace ${workspaceId}, se ignora`)
+    return true
+  }
+  console.error(`[Stripe Webhook] ${event.type}: el workspace ${workspaceId} tiene dos suscripciones vivas; se ignora ${sub.id}`)
+  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true } })
+  sendPlatformNotification('duplicateSubscription', {
+    workspaceId,
+    subject: `⚠️ Suscripción duplicada: ${ws?.name ?? `#${workspaceId}`}`,
+    bodyHtml: platformCard('⚠️ Dos suscripciones vivas para un workspace', [
+      ['Workspace',         escHtml(ws?.name ?? `#${workspaceId}`)],
+      ['Suscripción nueva', escHtml(sub.id)],
+      ['Evento',            escHtml(event.type)],
+      ['Qué hacer',         'Cancelar y reembolsar la que sobra en el dashboard de Stripe'],
+    ], '#d97706'),
+  })
+  return true
 }
 
 const HANDLED = new Set([
@@ -161,8 +211,9 @@ async function processEvent(event) {
       const workspaceId = Number(session.metadata?.workspaceId)
       if (!workspaceId) break
 
-      const stripeSubId = String(session.subscription)
+      const stripeSubId = String(session.subscription?.id ?? session.subscription)
       const stripeSub   = await stripe.subscriptions.retrieve(stripeSubId)
+      if (await ignoreUnlessCurrent(event, workspaceId, stripeSub)) break
 
       const seats     = stripeSub.items.data[0]?.quantity ?? 1
       const periodEnd = stripeSub.current_period_end
@@ -234,12 +285,14 @@ async function processEvent(event) {
         unpaid:             'past_due',
       }
       const wsStatus = statusMap[sub.status] ?? 'past_due'
+      if (await ignoreUnlessCurrent(event, workspaceId, sub)) break
 
       await prisma.$transaction([
         prisma.workspace.update({ where: { id: workspaceId }, data: { status: wsStatus } }),
         prisma.subscription.upsert({
           where:  { workspaceId },
           update: {
+            stripeSubId: sub.id,   // la misma, o la que reemplaza a una que terminó
             status: sub.status,
             seats:  sub.items.data[0]?.quantity ?? 1,
             periodStart: sub.current_period_start
@@ -268,6 +321,7 @@ async function processEvent(event) {
       const sub         = object
       const workspaceId = Number(sub.metadata?.workspaceId)
       if (!workspaceId) break
+      if (await ignoreUnlessCurrent(event, workspaceId, sub)) break
 
       await prisma.$transaction([
         prisma.workspace.update({ where: { id: workspaceId }, data: { status: 'cancelled' } }),
@@ -295,6 +349,7 @@ async function processEvent(event) {
       const sub         = await stripe.subscriptions.retrieve(subId)
       const workspaceId = Number(sub.metadata?.workspaceId)
       if (!workspaceId) break
+      if (await ignoreUnlessCurrent(event, workspaceId, sub)) break
 
       await prisma.workspace.update({ where: { id: workspaceId }, data: { status: 'active' } })
 
@@ -323,6 +378,7 @@ async function processEvent(event) {
       const sub         = await stripe.subscriptions.retrieve(subId)
       const workspaceId = Number(sub.metadata?.workspaceId)
       if (!workspaceId) break
+      if (await ignoreUnlessCurrent(event, workspaceId, sub)) break
 
       await prisma.workspace.update({ where: { id: workspaceId }, data: { status: 'past_due' } })
 
@@ -352,4 +408,4 @@ async function processEvent(event) {
   }
 }
 
-module.exports = { handleWebhook, invoiceSubscriptionId }
+module.exports = { handleWebhook, invoiceSubscriptionId, subscriptionRole }
