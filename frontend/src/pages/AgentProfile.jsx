@@ -13,6 +13,7 @@ import { fmtMins } from '../utils/format'
 import useMembers from '../hooks/useMembers'
 import { Webhook, AlarmClock, KeyRound } from 'lucide-react'
 import { WAKE_UI_ENABLED } from '../utils/agentWake'
+import { WEBHOOK_UI_ENABLED } from '../utils/agentWebhook'
 import { Icon } from '../components/ui/Icon'
 
 // Ficha de un agente de IA — el espejo de /users/:id para la otra mitad del equipo.
@@ -274,8 +275,9 @@ export default function AgentProfile() {
           )}
         </div>
 
-        {/* Canales — solo el dueño o un admin. Booleanos, nunca la URL ni el secret. */}
-        {channels && (
+        {/* Canales — solo el dueño o un admin. Booleanos, nunca la URL ni el secret.
+            Con el webhook y el despertador ocultos, solo aparece si ya tiene un webhook. */}
+        {channels && (WEBHOOK_UI_ENABLED || WAKE_UI_ENABLED || channels.hasWebhook) && (
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5">
             <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Cómo se le avisa</p>
             <div className="flex flex-wrap gap-4 text-sm text-gray-600 dark:text-gray-300">

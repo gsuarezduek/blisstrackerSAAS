@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api/client'
 import { WAKE_UI_ENABLED } from '../../utils/agentWake'
+import { WEBHOOK_UI_ENABLED } from '../../utils/agentWebhook'
 
 // Canales de SALIDA hacia un agente de IA — Preferencias → Agentes IA.
 //
@@ -12,6 +13,8 @@ import { WAKE_UI_ENABLED } from '../../utils/agentWake'
 //   · Despertador: BlissTracker invoca al agente por la API del proveedor. Es el único
 //     que funciona solo, y consume la API key del workspace. Hoy está ESCONDIDO, ver
 //     utils/agentWake.js.
+// El webhook también está oculto (utils/agentWebhook.js), salvo para el agente que ya
+// tiene una URL cargada: ese la sigue viendo para poder revisarla o quitarla.
 
 function fmtWhen(dateStr) {
   if (!dateStr) return null
@@ -53,7 +56,11 @@ export function AgentChannels({ token, onSaved }) {
     }
   }
 
+  const showWebhook = WEBHOOK_UI_ENABLED || !!token.webhookUrl
   const active = [token.webhookUrl && 'webhook', WAKE_UI_ENABLED && token.wakeEnabled && 'despertador'].filter(Boolean)
+
+  // Con los dos canales ocultos no queda nada que ofrecer: ni el desplegable.
+  if (!showWebhook && !WAKE_UI_ENABLED) return null
 
   return (
     <div className="mt-2 border-t border-gray-200 dark:border-gray-600 pt-2">
@@ -65,6 +72,7 @@ export function AgentChannels({ token, onSaved }) {
 
       {open && (
         <div className="mt-3 space-y-4">
+          {showWebhook && (
           <div>
             <label htmlFor={`wh-${token.id}`} className="block text-xs font-medium text-gray-700 dark:text-gray-300">
               Webhook <span className="font-normal text-gray-400">(opcional)</span>
@@ -94,6 +102,7 @@ export function AgentChannels({ token, onSaved }) {
               </p>
             )}
           </div>
+          )}
 
           {WAKE_UI_ENABLED && (
           <div>

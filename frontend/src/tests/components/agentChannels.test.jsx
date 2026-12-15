@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { AgentChannels, WakeConfigCard } from '../../components/preferences/agentChannels'
 import { WAKE_UI_ENABLED } from '../../utils/agentWake'
+import { WEBHOOK_UI_ENABLED } from '../../utils/agentWebhook'
 
 vi.mock('../../api/client', () => ({
   default: { get: vi.fn(), patch: vi.fn(), put: vi.fn() },
@@ -24,7 +25,22 @@ describe('AgentChannels', () => {
     return onSaved
   }
 
-  it('guarda la URL del webhook', async () => {
+  // El webhook está oculto (utils/agentWebhook.js): cargar uno desde cero solo se puede
+  // con el flag prendido. Al que ya tiene uno se le sigue mostrando, para quitarlo.
+  it.skipIf(WEBHOOK_UI_ENABLED || WAKE_UI_ENABLED)('sin webhook cargado y con los dos canales ocultos, no muestra nada', () => {
+    const { container } = render(<AgentChannels token={token} onSaved={() => {}} />)
+    expect(container.textContent).toBe('')
+  })
+
+  it('con un webhook ya cargado se puede quitar aunque esté oculto', async () => {
+    const onSaved = open({ ...token, webhookUrl: 'https://hooks.example.com/x' })
+    fireEvent.change(screen.getByLabelText(/Webhook/), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/mcp-tokens/7', { webhookUrl: '' }))
+    expect(onSaved).toHaveBeenCalled()
+  })
+
+  it.runIf(WEBHOOK_UI_ENABLED)('guarda la URL del webhook', async () => {
     const onSaved = open()
     fireEvent.change(screen.getByLabelText(/Webhook/), { target: { value: 'https://hooks.example.com/x' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -42,7 +58,7 @@ describe('AgentChannels', () => {
   })
 
   it.skipIf(WAKE_UI_ENABLED)('con el despertador escondido, no ofrece prenderlo', () => {
-    open({ ...token, wakeEnabled: true })
+    open({ ...token, wakeEnabled: true, webhookUrl: 'https://hooks.example.com/x' })
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByText(/[Dd]espert/)).toBeNull()
   })

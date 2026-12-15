@@ -12,6 +12,7 @@ vi.mock('../../hooks/useRoles', () => ({ default: () => ({ labelFor: r => r }) }
 import api from '../../api/client'
 import AgentProfile from '../../pages/AgentProfile'
 import { WAKE_UI_ENABLED } from '../../utils/agentWake'
+import { WEBHOOK_UI_ENABLED } from '../../utils/agentWebhook'
 
 const agent = {
   id: 2, label: 'Grok SEO', color: 'violet', teamRole: 'DESIGNER',
@@ -73,6 +74,19 @@ describe('AgentProfile', () => {
     // la ficha no lo nombra. Si se vuelve a prender, esta línea lo vuelve a exigir.
     if (WAKE_UI_ENABLED) expect(screen.getByText(/Despertador: apagado/)).toBeTruthy()
     else expect(screen.queryByText(/Despertador/)).toBeNull()
+  })
+
+  // Con el webhook oculto (utils/agentWebhook.js), un agente sin webhook no tiene nada
+  // que mostrar en "Cómo se le avisa".
+  it.skipIf(WEBHOOK_UI_ENABLED || WAKE_UI_ENABLED)('sin webhook cargado, la ficha no muestra el bloque de canales', async () => {
+    api.get.mockImplementation(url =>
+      url.includes('/completed')
+        ? Promise.resolve({ data: { period: 'day', items: [], total: { count: 0, minutes: 0 } } })
+        : Promise.resolve({ data: { ...ficha, channels: { hasWebhook: false, wakeEnabled: false } } })
+    )
+    renderFicha()
+    await screen.findByText('Grok SEO')
+    expect(screen.queryByText(/Cómo se le avisa/)).toBeNull()
   })
 
   it('a quien no puede editar no le muestra el bloque de canales', async () => {

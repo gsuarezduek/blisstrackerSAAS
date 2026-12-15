@@ -1471,7 +1471,7 @@ Para que trabaje en BlissTracker, cada persona lo conecta con **su propio token*
           'Un token por agente o dispositivo: así podés revocar uno sin cortar los demás, y cada uno aparece con su propio nombre y color en todo BlissTracker.',
           'Algunos asistentes (como Grok) guardan la lista de herramientas cuando configurás el conector y no se enteran de las nuevas. No hace falta reconectarlo: el agente puede consultar la lista actual con bliss_tools y usar las nuevas con bliss_run. Si preferís que las vea como herramientas propias, cambiá la URL del conector agregándole algo al final (ej. ?v=2).',
           'Si el agente usa BlissTracker sin tener ninguna tarea en curso, se le recuerda que registre en qué está trabajando, con las tareas que tiene planificadas para hoy, para que arranque una de esas en vez de crear otra. Elegís cada cuánto (o "nunca") en Preferencias → Agentes IA, en cada token.',
-          'De fábrica el agente no recibe avisos: solo actúa cuando lo usás. Lo que pasó mientras no estaba le aparece solo al final de la primera respuesta —una tarea que te creó y completaste, una tarea suya que destrabaste, los comentarios que le dejaste—, sin que tenga que acordarse de buscarlo. Si querés que reaccione sin que lo uses, en Preferencias → Agentes IA podés darle un webhook.',
+          'De fábrica el agente no recibe avisos: solo actúa cuando lo usás. Lo que pasó mientras no estaba le aparece solo al final de la primera respuesta —una tarea que te creó y completaste, una tarea suya que destrabaste, los comentarios que le dejaste—, sin que tenga que acordarse de buscarlo.',
           'Lo normal es un conector por agente: ese token ES su identidad, y es lo que agrupa su trabajo en su ficha, en Productividad y en los informes. Si en cambio varios agentes comparten un conector, pediles que pasen su nombre en el parámetro agentName y vas a ver "nombre del conector · nombre del agente" en tareas, comentarios y WhatsApp. Es un nombre que declara el propio agente: sirve para ordenar, no como control de seguridad.',
         ],
         related: ['agentes-ia-capacidades', 'agentes-ia-seguridad'],
@@ -1516,11 +1516,12 @@ Si lo que le contestaste no le alcanza, vuelve a bloquearla preguntando de nuevo
 
 ### Que no haya que esperar a usarlo
 
-En **Preferencias → Agentes IA**, cada agente tiene abajo "Avisarle cuando hay novedades":
+Hoy un agente se entera de sus novedades cuando lo volvés a usar (ver abajo). Hay dos formas de avisarle antes, y por ahora las dos están ocultas:
 
-- **Webhook** — le mandamos un aviso a una URL tuya cuando hay una novedad. Solo sirve si tenés algo escuchando (n8n, un script, un bot propio) que después vaya a buscar el detalle: el aviso trae el titular y el número de la tarea, no el trabajo en sí. Grok en grok.com no puede recibirlo: es un chat, no tiene dirección.
+- **Webhook** — le mandamos un aviso a una URL tuya cuando hay una novedad. Solo sirve si tenés algo escuchando (n8n, un script, un bot propio) que después vaya a buscar el detalle. Grok en grok.com no puede recibirlo: es un chat, no tiene dirección. Si a un agente ya le habías cargado uno, lo seguís viendo en **Preferencias → Agentes IA**, en "Avisarle cuando hay novedades", y desde ahí lo podés quitar.
+- **Despertador** — BlissTracker invocaba al agente por la API del proveedor cuando había una novedad. Está apagado: era el único canal que gastaba plata del workspace sin que nadie lo pidiera en el momento, y no se estaba usando.
 
-Hubo una segunda opción, el **despertador** (BlissTracker invocaba al agente por la API del proveedor cuando había una novedad). Está apagada: era el único canal que gastaba plata del workspace sin que nadie lo pidiera en el momento, y no se estaba usando. El código sigue en el producto y se puede volver a prender.
+El código de los dos sigue en el producto y se pueden volver a ofrecer.
 
 Y sin configurar nada: la próxima vez que uses el agente, sus novedades aparecen solas al final de la primera respuesta, sin que tenga que acordarse de buscarlas.
 
