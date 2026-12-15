@@ -4,6 +4,8 @@ const { seedWorkspace, removeDemoProject } = require('../../services/workspaceSe
 const { DEFAULT_TZ } = require('../../utils/dates')
 const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
 const objectStorage = require('../../services/objectStorage.service')
+const stripe = require('../../lib/stripe')
+const { isLiveSubscription } = require('../../lib/stripeSubscriptions')
 
 /**
  * GET /api/workspaces/current/deletion-request
@@ -145,6 +147,54 @@ async function deleteWorkspaceImageObjects(workspaceId) {
   if (rows.length) await objectStorage.deleteObjects(rows.map(r => r.objectKey))
 }
 
+function deletionError(message) {
+  return Object.assign(new Error(message), { status: 502, isOperational: true })
+}
+
+/**
+ * Cancela en Stripe las suscripciones vivas del workspace. Antes el borrado solo
+ * eliminaba la fila local y Stripe seguía cobrando todos los meses a un workspace que
+ * ya no existía. Decisión del dueño (dic 2026): se cancela al instante y sin reembolso
+ * automático (un reembolso, si corresponde, se hace a mano en Stripe). El Customer no
+ * se borra: conserva el historial de facturas. Si Stripe falla se lanza y el borrado no
+ * empieza; el cron vuelve a intentar en la próxima corrida.
+ */
+async function cancelStripeSubscriptions(workspaceId) {
+  const [ws, local] = await Promise.all([
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { stripeCustomerId: true } }),
+    prisma.subscription.findUnique({ where: { workspaceId }, select: { stripeSubId: true } }),
+  ])
+  if (!ws?.stripeCustomerId && !local?.stripeSubId) return 0
+  if (!stripe) {
+    throw deletionError('El workspace tiene una cuenta de Stripe y Stripe no está configurado en este entorno: no se borró')
+  }
+  try {
+    const ids = new Set()
+    if (ws?.stripeCustomerId) {
+      const { data } = await stripe.subscriptions.list({ customer: ws.stripeCustomerId, status: 'all', limit: 100 })
+      data.filter(isLiveSubscription).forEach(s => ids.add(s.id))
+    }
+    // La guardada, por si quedó colgada de otro customer.
+    if (local?.stripeSubId && !ids.has(local.stripeSubId)) {
+      const sub = await stripe.subscriptions.retrieve(local.stripeSubId).catch(err => {
+        if (err?.code === 'resource_missing') return null
+        throw err
+      })
+      if (isLiveSubscription(sub)) ids.add(sub.id)
+    }
+    for (const id of ids) {
+      await stripe.subscriptions.cancel(id, {
+        invoice_now: false,
+        prorate:     false,
+        cancellation_details: { comment: `Workspace ${workspaceId} eliminado` },
+      })
+    }
+    return ids.size
+  } catch (err) {
+    throw deletionError(`No se pudo cancelar la suscripción en Stripe (${err.message}): el workspace no se borró`)
+  }
+}
+
 /**
  * Ejecuta la eliminación de un workspace y todos sus datos. Llamado desde el cron
  * job (solicitud de owner vencida a las 48hs) y desde SuperAdmin → Workspaces
@@ -159,6 +209,10 @@ async function deleteWorkspaceImageObjects(workspaceId) {
  */
 async function executeWorkspaceDeletion(workspaceId) {
   console.log(`[deletion] Eliminando workspace ${workspaceId}...`)
+
+  // Primero Stripe: si no se puede cancelar el cobro, no se borra nada.
+  const cancelled = await cancelStripeSubscriptions(workspaceId)
+  if (cancelled) console.log(`[deletion] Workspace ${workspaceId}: ${cancelled} suscripción(es) de Stripe cancelada(s).`)
 
   // Conexiones de Google (integraciones de proyecto + Calendar de cada persona):
   // se sueltan antes del borrado para revocar en Google el acceso de las cuentas
@@ -264,7 +318,7 @@ async function createDemoProject(req, res, next) {
 }
 
 module.exports = {
-  getDeletionRequest, scheduleDeletion, cancelDeletion, executeWorkspaceDeletion,
+  getDeletionRequest, scheduleDeletion, cancelDeletion, executeWorkspaceDeletion, cancelStripeSubscriptions,
   createDemoProject,
   deleteDemoProject,
 }
