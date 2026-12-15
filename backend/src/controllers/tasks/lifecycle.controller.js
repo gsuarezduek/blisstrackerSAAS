@@ -1040,18 +1040,36 @@ async function remove(req, res, next) {
     })
     if (!task) return res.status(404).json({ error: 'Tarea no encontrada' })
 
-    // Vía MCP un agente solo borra tareas de agente ABIERTAS de su dueño que le tocan
-    // (las suyas o las delegadas a "cualquiera") — nunca tareas de personas, aunque el
-    // dueño sea admin, ni completadas (son historial: informe al cliente, métricas).
+    // Vía MCP un agente borra tareas de agente ABIERTAS de su dueño que le tocan (las
+    // suyas o las delegadas a "cualquiera"), y además las tareas de su dueño que creó
+    // un agente de él — para unificar duplicadas (ver "Tareas sin duplicados" en
+    // mcp/guide.js) —, siempre que no tengan tiempo registrado: ese tiempo ya cuenta
+    // como horas del proyecto frente al cliente. Nunca tareas que creó una persona,
+    // de otra persona aunque el dueño sea admin, ni completadas (son historial:
+    // informe al cliente, métricas).
     const agentId = requestAgentId(req)
     const isOwnAgentWork = (row) => row.isAgentTask && row.userId === req.user.userId
       && (row.agentId === null || row.agentId === agentId)
+    // createdById queda null cuando quien crea se asigna la tarea a sí mismo: con
+    // createdByAgentId seteado, fue un agente del dueño creándosela a su dueño.
+    const isAgentMadeForOwner = !task.isAgentTask && task.userId === req.user.userId
+      && task.createdByAgentId != null
+      && (task.createdById == null || task.createdById === req.user.userId)
     if (agentId !== null) {
-      if (!isOwnAgentWork(task)) {
-        return res.status(403).json({ error: 'Un agente solo puede eliminar tareas de agente de su lista de trabajo' })
+      if (!isOwnAgentWork(task) && !isAgentMadeForOwner) {
+        return res.status(403).json({ error: 'Un agente solo puede eliminar tareas de agente de su lista de trabajo, o tareas de su dueño que creó un agente' })
       }
       if (task.status === 'COMPLETED') {
-        return res.status(400).json({ error: 'No se puede eliminar una tarea de agente ya completada' })
+        return res.status(400).json({ error: 'No se puede eliminar una tarea ya completada' })
+      }
+      if (isAgentMadeForOwner && !isOwnAgentWork(task)) {
+        if (task.recurrenceId) {
+          return res.status(403).json({ error: 'Una tarea recurrente de la persona no se elimina por MCP: dejale un comentario y que lo decida ella' })
+        }
+        const sessions = await prisma.taskSession.count({ where: { taskId: id } })
+        if (sessions > 0) {
+          return res.status(409).json({ error: 'La persona ya registró tiempo en esta tarea: no se elimina. Dejale un comentario ("Duplicada de #id") y que lo decida ella' })
+        }
       }
     } else if (!isAdmin(req) && task.userId !== req.user.userId && task.createdById !== req.user.userId) {
       // Puede borrar: admin/owner del workspace, el dueño de la tarea, o quien la delegó (creador)

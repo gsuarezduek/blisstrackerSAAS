@@ -16,7 +16,7 @@ jest.mock('../../src/lib/prisma', () => {
     deleteMany: jest.fn(),
   },
   taskRecurrence: { update: jest.fn(), findMany: jest.fn(), count: jest.fn(), findUnique: jest.fn(), delete: jest.fn() },
-  taskSession:    { create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  taskSession:    { create: jest.fn(), update: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
   workDay: {
     findUnique: jest.fn(),
     create:     jest.fn(),
@@ -910,8 +910,54 @@ describe('DELETE /api/tasks/:id — agentes', () => {
     expect(prisma.task.delete).toHaveBeenCalled()
   })
 
-  it('403 sobre una tarea humana, aunque sea de su dueño', async () => {
-    prisma.task.findFirst.mockResolvedValue(makeTask({ createdById: 1 }))
+  it('403 sobre una tarea humana que creó la persona', async () => {
+    prisma.task.findFirst.mockResolvedValue(makeTask({ createdById: null, createdByAgentId: null }))
+    const res = await del(1)
+    expect(res.status).toBe(403)
+    expect(prisma.task.delete).not.toHaveBeenCalled()
+  })
+
+  // Unificar duplicadas: las tareas que un agente le creó a su dueño sí se borran,
+  // mientras la persona no haya registrado tiempo en ellas.
+  it('borra una tarea de su dueño que creó un agente, sin tiempo registrado', async () => {
+    prisma.task.findFirst.mockResolvedValue(makeTask({ createdById: null, createdByAgentId: AGENT_ID + 1 }))
+    prisma.taskSession.count.mockResolvedValue(0)
+    const res = await del(1)
+    expect(res.status).toBe(200)
+    expect(prisma.task.delete).toHaveBeenCalledWith({ where: { id: 1 } })
+  })
+
+  it('409 si la persona ya registró tiempo en esa tarea', async () => {
+    prisma.task.findFirst.mockResolvedValue(makeTask({ status: 'PAUSED', createdById: null, createdByAgentId: AGENT_ID }))
+    prisma.taskSession.count.mockResolvedValue(2)
+    const res = await del(1)
+    expect(res.status).toBe(409)
+    expect(prisma.task.delete).not.toHaveBeenCalled()
+  })
+
+  it('400 si esa tarea ya está completada', async () => {
+    prisma.task.findFirst.mockResolvedValue(makeTask({ status: 'COMPLETED', createdById: null, createdByAgentId: AGENT_ID }))
+    const res = await del(1)
+    expect(res.status).toBe(400)
+    expect(prisma.task.delete).not.toHaveBeenCalled()
+  })
+
+  it('403 si es recurrente', async () => {
+    prisma.task.findFirst.mockResolvedValue(makeTask({ recurrenceId: 5, createdById: null, createdByAgentId: AGENT_ID }))
+    const res = await del(1)
+    expect(res.status).toBe(403)
+    expect(prisma.task.delete).not.toHaveBeenCalled()
+  })
+
+  it('403 si un agente la creó para OTRA persona', async () => {
+    prisma.task.findFirst.mockResolvedValue(makeTask({ userId: 2, createdById: 1, createdByAgentId: AGENT_ID }))
+    const res = await del(1)
+    expect(res.status).toBe(403)
+    expect(prisma.task.delete).not.toHaveBeenCalled()
+  })
+
+  it('403 si el agente de otra persona se la creó al dueño', async () => {
+    prisma.task.findFirst.mockResolvedValue(makeTask({ createdById: 2, createdByAgentId: 99 }))
     const res = await del(1)
     expect(res.status).toBe(403)
     expect(prisma.task.delete).not.toHaveBeenCalled()

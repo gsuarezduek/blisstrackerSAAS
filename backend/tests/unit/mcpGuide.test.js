@@ -11,6 +11,16 @@ describe('MCP guide', () => {
     expect(missing).toEqual([])
   })
 
+  test('las reglas contra tareas duplicadas están en la guía y en las instructions', () => {
+    const guide = buildGuide(tools)
+    expect(guide).toContain('## Tareas sin duplicados')
+    expect(guide).toContain('Una tarea por tema, no por día')
+    expect(buildGuide(tools, 'tareas')).toContain('## Tareas sin duplicados')
+    expect(INSTRUCTIONS).toContain('Tareas sin duplicados')
+    // La guía es la misma para todos los workspaces: nada de nombres propios.
+    expect(guide).not.toMatch(/Gast[oó]n/)
+  })
+
   test('el server manda instructions en initialize y expone bliss_guide', async () => {
     const server = buildServer({ userId: 1, workspaceSlug: 'test' })
     const [clientT, serverT] = InMemoryTransport.createLinkedPair()

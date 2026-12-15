@@ -1430,7 +1430,7 @@ const tools = [
   },
   {
     name: 'task_delete',
-    description: 'Elimina una tarea de agente abierta de tu lista de trabajo (las tuyas o las delegadas a "cualquiera de mis agentes"). No sirve para tareas de personas ni para tareas ya completadas. scope "series" en una tarea recurrente elimina la serie y sus instancias abiertas (las completadas quedan en el historial).',
+    description: 'Elimina una tarea de agente abierta de tu lista de trabajo (las tuyas o las delegadas a "cualquiera de mis agentes"), o una tarea de tu dueño que creó un agente y en la que todavía no registró tiempo (para unificar duplicadas: pasá antes lo vigente a la tarea que queda). No sirve para tareas que creó una persona, de otras personas, recurrentes de la persona ni ya completadas. scope "series" en una tarea recurrente elimina la serie y sus instancias abiertas (las completadas quedan en el historial).',
     inputSchema: {
       taskId: z.number().int(),
       scope: z.enum(['this', 'series']).optional().describe('Solo tareas recurrentes: "series" = esta y toda la serie'),
