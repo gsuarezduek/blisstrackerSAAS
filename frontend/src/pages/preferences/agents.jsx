@@ -12,6 +12,7 @@ import {
 import useAgentRoster from '../../hooks/useAgentRoster'
 import AgentAvatar from '../../components/ui/AgentAvatar'
 import AgentShareActions from '../../components/AgentShareActions'
+import AgentGuideCard from '../../components/preferences/AgentGuideCard'
 
 const MCP_URL = `${import.meta.env.VITE_API_URL}/api/mcp`
 const DRAG_TYPE = 'application/x-bliss-agent'
@@ -460,6 +461,9 @@ export default function AgentsTab() {
           el agente que corresponda — te da uno nuevo y el agente conserva su nombre, sus proyectos y su historial.
         </p>
       </div>
+
+      {/* Lo que reciben los agentes (instrucciones + bliss_guide) */}
+      <AgentGuideCard />
 
       {/* Agentes */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl border dark:border-gray-700 p-4 sm:p-6">

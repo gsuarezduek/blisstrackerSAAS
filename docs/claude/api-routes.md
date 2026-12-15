@@ -115,6 +115,7 @@ POST   /api/agents/:id/rotate            # solo el dueño: credencial nueva en l
 
 # Agentes IA — la CREDENCIAL y sus canales (self-service, cada uno gestiona SOLO los propios)
 GET    /api/mcp-tokens
+GET    /api/mcp-tokens/guide             # la guía que reciben los agentes (INSTRUCTIONS + cada sección de bliss_guide, mcp/guide.js#guideForPeople), para Preferencias → Agentes IA; cualquier miembro
 POST   /api/mcp-tokens                   # body { label?, folderId? } — devuelve el token en claro UNA sola vez; con folderId nace en esa carpeta (y en el equipo de su proyecto)
 POST   /api/mcp-tokens/:id/duplicate     # { label?, folderId? } — solo el dueño, agente vivo: copia config (secret de webhook nuevo, sin shareUrl ni proyectos); devuelve el token en claro UNA vez
 POST   /api/mcp-tokens/bulk-revoke       # { agentIds } — revoca varios propios; todo o nada (un ajeno → 404)

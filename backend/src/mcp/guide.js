@@ -287,4 +287,20 @@ function buildGuide(tools, topic) {
 
 const GUIDE_TOPICS = ['all', ...AREAS.map(a => a.key), 'limites']
 
-module.exports = { INSTRUCTIONS, AREAS, buildGuide, GUIDE_TOPICS }
+// Lo mismo que reciben los agentes, partido para mostrárselo a las personas en
+// Preferencias → Agentes IA (GET /api/mcp-tokens/guide). Sale de buildGuide por
+// sección para que lo que se ve sea, letra por letra, lo que el agente lee.
+function guideForPeople(tools) {
+  const header = '# Guía de BlissTracker para agentes MCP\n\n'
+  const strip = text => text.startsWith(header) ? text.slice(header.length) : text
+  return {
+    instructions: INSTRUCTIONS,
+    sections: [
+      ...AREAS.map(a => ({ key: a.key, label: a.label, text: strip(buildGuide(tools, a.key)) })),
+      { key: 'limites', label: 'Lo que no está disponible', text: strip(buildGuide(tools, 'limites')) },
+    ],
+    toolCount: tools.length,
+  }
+}
+
+module.exports = { INSTRUCTIONS, AREAS, buildGuide, GUIDE_TOPICS, guideForPeople }

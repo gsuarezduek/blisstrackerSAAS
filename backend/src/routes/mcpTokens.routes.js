@@ -5,9 +5,16 @@ const {
 } = require('../controllers/mcpTokens.controller')
 const { auth } = require('../middleware/auth')
 const { resolveWorkspace, workspaceAdminOnly } = require('../middleware/workspace')
+const { guideForPeople } = require('../mcp/guide')
+const { tools: mcpTools } = require('../mcp/toolCatalog')
 
 router.use(auth)
 router.use(resolveWorkspace)
+
+// La guía que reciben los agentes (instrucciones del handshake + bliss_guide), para
+// que la persona vea qué se les dice. Es la misma para todos los workspaces y no
+// tiene datos de nadie: cualquier miembro la puede leer.
+router.get('/guide', (req, res) => res.json(guideForPeople(mcpTools)))
 
 // Antes de /:id, que si no se come "wake-config" como id.
 router.get('/wake-config',  getWakeConfig)

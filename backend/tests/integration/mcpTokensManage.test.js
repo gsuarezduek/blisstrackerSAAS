@@ -144,3 +144,28 @@ describe('POST /api/mcp-tokens/bulk-move', () => {
     expect(prisma.mcpToken.updateMany).not.toHaveBeenCalled()
   })
 })
+
+// La guía que reciben los agentes, para que la persona la lea en Preferencias →
+// Agentes IA. Tiene que ser letra por letra lo que sirve bliss_guide.
+describe('GET /api/mcp-tokens/guide', () => {
+  const { INSTRUCTIONS, buildGuide, AREAS } = require('../../src/mcp/guide')
+  const { tools } = require('../../src/mcp/toolCatalog')
+
+  it('devuelve las instrucciones del handshake y cada sección tal cual las lee el agente', async () => {
+    const token = jwt.sign({ userId: ME, workspaceId: WS, role: 'member', isSuperAdmin: false, name: 'Yo', email: 'yo@a.com' }, SECRET)
+    const res = await request(app).get('/api/mcp-tokens/guide')
+      .set('Authorization', `Bearer ${token}`).set('X-Workspace', 'bliss')
+    expect(res.status).toBe(200)
+    expect(res.body.instructions).toBe(INSTRUCTIONS)
+    expect(res.body.sections.map(s => s.key)).toEqual([...AREAS.map(a => a.key), 'limites'])
+    for (const s of res.body.sections) {
+      expect(buildGuide(tools, s.key)).toBe(`# Guía de BlissTracker para agentes MCP\n\n${s.text}`)
+    }
+    expect(res.body.sections.find(s => s.key === 'tareas').text).toContain('## Tareas sin duplicados')
+  })
+
+  it('pide sesión', async () => {
+    const res = await request(app).get('/api/mcp-tokens/guide').set('X-Workspace', 'bliss')
+    expect(res.status).toBe(401)
+  })
+})
