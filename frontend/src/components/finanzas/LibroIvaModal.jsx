@@ -118,9 +118,9 @@ export default function LibroIvaModal({ issuers, defaultIssuerId, defaultMonth, 
                       ].filter(Boolean).join(', ')})
                     </span>
                   </p>
-                  <div className="flex justify-between text-gray-600 dark:text-gray-300"><span>Neto gravado</span><span>{fmtMoney(summary.amounts.netTaxed, 'ARS')}</span></div>
-                  <div className="flex justify-between text-gray-600 dark:text-gray-300"><span>IVA débito fiscal</span><span>{fmtMoney(summary.amounts.vat, 'ARS')}</span></div>
-                  <div className="flex justify-between text-gray-900 dark:text-white font-medium"><span>Total</span><span>{fmtMoney(summary.amounts.total, 'ARS')}</span></div>
+                  <div className="flex justify-between text-gray-600 dark:text-gray-300"><span>Neto gravado</span><span>{fmtMoney(summary.amounts.netTaxed, 'ARS', { cents: true })}</span></div>
+                  <div className="flex justify-between text-gray-600 dark:text-gray-300"><span>IVA débito fiscal</span><span>{fmtMoney(summary.amounts.vat, 'ARS', { cents: true })}</span></div>
+                  <div className="flex justify-between text-gray-900 dark:text-white font-medium"><span>Total</span><span>{fmtMoney(summary.amounts.total, 'ARS', { cents: true })}</span></div>
                   <p className="text-xs text-gray-400 pt-1">Las notas de crédito restan. Solo entran los comprobantes emitidos desde BlissTracker con este emisor: si facturás también desde otro sistema, esos no están acá.</p>
                 </div>
               )}

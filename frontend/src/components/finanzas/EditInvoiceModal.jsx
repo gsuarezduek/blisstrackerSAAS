@@ -40,7 +40,7 @@ export default function EditInvoiceModal({ invoice, onClose, onSaved }) {
     if (!concept.trim()) { setError('Concepto requerido'); return }
     if (!amount || Number(amount) <= 0) { setError('Monto inválido'); return }
     if (collected > 0 && Number(amount) < collected) {
-      setError(`Ya se cobraron ${fmtMoney(collected, inv.currency)} de esta factura — el monto no puede quedar por debajo.`)
+      setError(`Ya se cobraron ${fmtMoney(collected, inv.currency, { cents: true })} de esta factura — el monto no puede quedar por debajo.`)
       return
     }
     setSaving(true); setError('')
@@ -86,7 +86,7 @@ export default function EditInvoiceModal({ invoice, onClose, onSaved }) {
             <label className={label}>Monto</label>
             <input type="number" step="any" className={input} value={amount} onChange={e => setAmount(e.target.value)} />
             {collected > 0 && (
-              <p className="text-xs text-gray-400 mt-1">Ya cobrado: <strong className="text-gray-600 dark:text-gray-300">{fmtMoney(collected, inv.currency)}</strong> — el monto no puede quedar por debajo.</p>
+              <p className="text-xs text-gray-400 mt-1">Ya cobrado: <strong className="text-gray-600 dark:text-gray-300">{fmtMoney(collected, inv.currency, { cents: true })}</strong> — el monto no puede quedar por debajo.</p>
             )}
           </div>
 

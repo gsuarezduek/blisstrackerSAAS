@@ -127,43 +127,77 @@ async function getBalances(req, res, next) {
   } catch (err) { next(err) }
 }
 
-function monthKeyOf(date) { return new Date(date).toISOString().slice(0, 7) }
-function shiftMonthKey(key, delta) {
-  const [y, m] = key.split('-').map(Number)
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1))
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+const DAY_MS = 24 * 60 * 60 * 1000
+// Lunes (UTC) de la semana de una fecha, como "YYYY-MM-DD". Las fechas de
+// Finanzas se guardan a las 12:00 UTC, así que el día UTC es el día cargado.
+function weekKeyOf(date) {
+  const d = new Date(date)
+  const monday = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - ((d.getUTCDay() + 6) % 7) * DAY_MS
+  return new Date(monday).toISOString().slice(0, 10)
+}
+function shiftWeekKey(key, delta) {
+  return new Date(Date.parse(`${key}T00:00:00Z`) + delta * 7 * DAY_MS).toISOString().slice(0, 10)
+}
+
+// ¿El registro (fecha + alta) es posterior a la valuación? Mismo criterio que
+// `transfersAfterValuation`, en memoria.
+function isAfterValuation(row, valuation) {
+  const rd = new Date(row.date).getTime()
+  const vd = new Date(valuation.date).getTime()
+  return rd > vd || (rd === vd && new Date(row.createdAt).getTime() > new Date(valuation.createdAt).getTime())
 }
 
 /**
- * GET /api/finanzas/balances/history?months=12 — el disponible operativo al
- * cierre de cada mes, por moneda: los `months` meses que terminan en el mes
- * en curso. Mismo criterio que la tarjeta "Disponible" de Saldos — saldo
- * inicial + ingresos (sin cheques pendientes) − egresos ± transferencias de/
- * hacia disponible ± ajustes —, solo cuentas activas y operativas
- * (`balanceGroup` ≠ investment: la inversión va aparte) y sin fondos.
+ * Fondos de una cuenta con todo lo fechado antes de `end` (exclusivo), o con
+ * todo si `end` es null. Mismo criterio que la tarjeta: la última valuación
+ * (snapshot absoluto) + aportes − rescates posteriores a ella; sin valuación,
+ * aportes − rescates acumulados. `valuations` viene ordenada por fecha y alta.
+ */
+function fundsAt({ valuations, flows }, end) {
+  const inRange = r => end == null || new Date(r.date).getTime() < end
+  const last = valuations.filter(inRange).at(-1)
+  let total = toDecimal(last?.value || 0)
+  for (const f of flows) {
+    if (!inRange(f)) continue
+    if (last && !isAfterValuation(f, last)) continue
+    total = total.plus(f.amount)
+  }
+  return total
+}
+
+/**
+ * GET /api/finanzas/balances/history?weeks=26 — el total operativo al cierre
+ * de cada semana (lunes a domingo), por moneda: las `weeks` semanas que
+ * terminan en la semana en curso. Mismo criterio que las tarjetas "Total en
+ * pesos" / "Dólares" / "Bitcoin" de Saldos: disponible (saldo inicial +
+ * ingresos sin cheques pendientes − egresos ± transferencias de/hacia
+ * disponible ± ajustes) + fondos (última valuación + aportes − rescates
+ * posteriores), solo cuentas activas y operativas (`balanceGroup` ≠
+ * investment: la inversión va aparte). Cada punto trae el total y, aparte,
+ * cuánto de eso está en fondos.
  *
- * El último punto es el saldo de hoy con TODO lo cargado (también lo fechado
+ * El último punto es el total de hoy con TODO lo cargado (también lo fechado
  * más adelante), para que coincida exacto con la tarjeta de arriba; los
- * anteriores son cierres de mes (todo lo de fecha anterior al 1° del
+ * anteriores son cierres de semana (todo lo fechado antes del lunes
  * siguiente). El saldo inicial no tiene fecha: cuenta desde el principio.
  */
 async function getBalanceHistory(req, res, next) {
   try {
     const workspaceId = req.workspace.id
-    const months = Math.min(24, Math.max(2, Number(req.query.months) || 12))
-    const now = new Date()
-    const current = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
-    const keys = Array.from({ length: months }, (_, i) => shiftMonthKey(current, i - months + 1))
+    const weeks = Math.min(104, Math.max(2, Number(req.query.weeks) || 26))
+    const current = weekKeyOf(new Date())
+    const keys = Array.from({ length: weeks }, (_, i) => shiftWeekKey(current, i - weeks + 1))
 
     const accounts = await prisma.financeAccount.findMany({
       where: { workspaceId, active: true, NOT: { balanceGroup: 'investment' } },
-      select: { id: true, currency: true, initialBalance: true },
+      select: { id: true, currency: true, initialBalance: true, hasInvestments: true },
     })
     const ids = accounts.map(a => a.id)
     const currencyOf = new Map(accounts.map(a => [a.id, a.currency]))
-    if (ids.length === 0) return res.json({ months: keys, currencies: [] })
+    if (ids.length === 0) return res.json({ weeks: keys, currencies: [] })
+    const fundIds = accounts.filter(a => a.hasInvestments).map(a => a.id)
 
-    const [movements, transfersIn, transfersOut, adjustments] = await Promise.all([
+    const [movements, transfersIn, transfersOut, adjustments, valuations, fundsIn, fundsOut] = await Promise.all([
       prisma.financeMovement.findMany({
         where: { workspaceId, deletedAt: null, accountId: { in: ids }, NOT: { check: { status: 'pending' } } },
         select: { accountId: true, type: true, amount: true, date: true },
@@ -180,18 +214,31 @@ async function getBalanceHistory(req, res, next) {
         where: { workspaceId, deletedAt: null, accountId: { in: ids } },
         select: { accountId: true, amount: true, date: true },
       }),
+      fundIds.length ? prisma.financeFundValuation.findMany({
+        where: { workspaceId, deletedAt: null, accountId: { in: fundIds } },
+        select: { accountId: true, value: true, date: true, createdAt: true },
+        orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      }) : [],
+      fundIds.length ? prisma.financeTransfer.findMany({
+        where: { workspaceId, deletedAt: null, toAccountId: { in: fundIds }, toIsFund: true },
+        select: { toAccountId: true, toAmount: true, date: true, createdAt: true },
+      }) : [],
+      fundIds.length ? prisma.financeTransfer.findMany({
+        where: { workspaceId, deletedAt: null, fromAccountId: { in: fundIds }, fromIsFund: true },
+        select: { fromAccountId: true, fromAmount: true, date: true, createdAt: true },
+      }) : [],
     ])
 
-    // Por moneda: lo previo a la ventana (apertura), el cambio de cada mes de
-    // la ventana y lo fechado después del mes en curso.
+    // Disponible, por moneda: lo previo a la ventana (apertura), el cambio de
+    // cada semana de la ventana y lo fechado después de la semana en curso.
     const byCurrency = new Map()
     const bucket = (cur) => {
-      if (!byCurrency.has(cur)) byCurrency.set(cur, { opening: toDecimal(0), deltas: new Map(keys.map(k => [k, toDecimal(0)])), later: toDecimal(0) })
+      if (!byCurrency.has(cur)) byCurrency.set(cur, { opening: toDecimal(0), deltas: new Map(keys.map(k => [k, toDecimal(0)])), later: toDecimal(0), funds: [] })
       return byCurrency.get(cur)
     }
     const add = (accountId, date, amount) => {
       const b = bucket(currencyOf.get(accountId))
-      const key = monthKeyOf(date)
+      const key = weekKeyOf(date)
       if (key < keys[0]) b.opening = b.opening.plus(amount)
       else if (key > current) b.later = b.later.plus(amount)
       else b.deltas.set(key, b.deltas.get(key).plus(amount))
@@ -202,17 +249,32 @@ async function getBalanceHistory(req, res, next) {
     for (const t of transfersOut) add(t.fromAccountId, t.date, toDecimal(t.fromAmount).negated())
     for (const a of adjustments) add(a.accountId, a.date, toDecimal(a.amount))
 
+    // Fondos: no son un acumulado (cada valuación pisa lo anterior), así que se
+    // calculan por cuenta al cierre de cada semana.
+    for (const id of fundIds) {
+      bucket(currencyOf.get(id)).funds.push({
+        valuations: valuations.filter(v => v.accountId === id),
+        flows: [
+          ...fundsIn.filter(t => t.toAccountId === id).map(t => ({ date: t.date, createdAt: t.createdAt, amount: toDecimal(t.toAmount) })),
+          ...fundsOut.filter(t => t.fromAccountId === id).map(t => ({ date: t.date, createdAt: t.createdAt, amount: toDecimal(t.fromAmount).negated() })),
+        ],
+      })
+    }
+
     const currencies = [...byCurrency.entries()].map(([currency, b]) => {
       let running = b.opening
       const points = keys.map((k, i) => {
         running = running.plus(b.deltas.get(k))
-        const balance = i === keys.length - 1 ? running.plus(b.later) : running
-        return { month: k, balance: balance.toString() }
+        const isLast = i === keys.length - 1
+        const available = isLast ? running.plus(b.later) : running
+        const end = isLast ? null : Date.parse(`${shiftWeekKey(k, 1)}T00:00:00Z`)
+        const funds = b.funds.reduce((sum, f) => sum.plus(fundsAt(f, end)), toDecimal(0))
+        return { week: k, balance: available.plus(funds).toString(), funds: funds.toString() }
       })
-      return { currency, points }
+      return { currency, hasFunds: b.funds.length > 0, points }
     }).sort((a, b) => (a.currency === 'ARS' ? -1 : b.currency === 'ARS' ? 1 : a.currency.localeCompare(b.currency)))
 
-    res.json({ months: keys, currencies })
+    res.json({ weeks: keys, currencies })
   } catch (err) { next(err) }
 }
 

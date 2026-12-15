@@ -7,6 +7,7 @@ jest.mock('../../src/lib/prisma', () => ({
   financeMovement: { findMany: jest.fn() },
   financeTransfer: { findMany: jest.fn() },
   financeBalanceAdjustment: { findMany: jest.fn() },
+  financeFundValuation: { findMany: jest.fn() },
   financeItem:     { findMany: jest.fn(), findFirst: jest.fn() },
 }))
 
@@ -89,45 +90,74 @@ describe('GET /summary/invoicing — facturado vs. cobrado', () => {
   })
 })
 
-describe('GET /balances/history — evolución del disponible', () => {
+describe('GET /balances/history — evolución semanal del total', () => {
+  // Hoy: viernes 27/11/2026 → la semana en curso arranca el lunes 23/11.
   beforeAll(() => { jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] }); jest.setSystemTime(Date.UTC(2026, 10, 27, 15)) })
   afterAll(() => jest.useRealTimers())
 
   beforeEach(() => {
     prisma.financeAccount.findMany.mockResolvedValue([
-      { id: 1, currency: 'ARS', initialBalance: '1000' },
-      { id: 2, currency: 'USD', initialBalance: '0' },
+      { id: 1, currency: 'ARS', initialBalance: '1000', hasInvestments: false },
+      { id: 2, currency: 'USD', initialBalance: '0', hasInvestments: false },
     ])
     prisma.financeMovement.findMany.mockResolvedValue([
       { accountId: 1, type: 'income', amount: '500', date: d('2026-01-10') },   // antes de la ventana
-      { accountId: 1, type: 'expense', amount: '200', date: d('2026-10-05') },
+      { accountId: 1, type: 'expense', amount: '200', date: d('2026-11-15') },  // domingo: cierra la semana del 9/11
       { accountId: 1, type: 'income', amount: '50', date: d('2026-12-15') },    // fechado más adelante
-      { accountId: 2, type: 'income', amount: '30', date: d('2026-11-02') },
+      { accountId: 2, type: 'income', amount: '30', date: d('2026-11-23') },
     ])
     prisma.financeTransfer.findMany
-      .mockResolvedValueOnce([{ toAccountId: 1, toAmount: '100', date: d('2026-11-03') }])  // entradas
-      .mockResolvedValueOnce([{ fromAccountId: 1, fromAmount: '40', date: d('2026-11-04') }]) // salidas
-    prisma.financeBalanceAdjustment.findMany.mockResolvedValue([{ accountId: 1, amount: '-10', date: d('2026-10-20') }])
+      .mockResolvedValueOnce([{ toAccountId: 1, toAmount: '100', date: d('2026-11-16') }])  // entradas
+      .mockResolvedValueOnce([{ fromAccountId: 1, fromAmount: '40', date: d('2026-11-24') }]) // salidas
+    prisma.financeBalanceAdjustment.findMany.mockResolvedValue([{ accountId: 1, amount: '-10', date: d('2026-11-18') }])
+    prisma.financeFundValuation.findMany.mockResolvedValue([])
   })
 
-  it('arma el cierre de cada mes por moneda; el último punto es el saldo de hoy con todo', async () => {
-    const res = await get('/balances/history', { months: 3 })
+  it('arma el cierre de cada semana por moneda; el último punto es el total de hoy con todo', async () => {
+    const res = await get('/balances/history', { weeks: 3 })
     expect(res.status).toBe(200)
-    expect(res.body.months).toEqual(['2026-09', '2026-10', '2026-11'])
+    expect(res.body.weeks).toEqual(['2026-11-09', '2026-11-16', '2026-11-23'])
     const ars = res.body.currencies.find(c => c.currency === 'ARS').points.map(p => Number(p.balance))
-    // apertura 1000 + 500 = 1500 · oct −200 −10 · nov +100 −40 y +50 fechado en diciembre
-    expect(ars).toEqual([1500, 1290, 1400])
+    // apertura 1000 + 500 · sem. 9/11 −200 · sem. 16/11 +100 −10 · sem. 23/11 −40 y +50 fechado en diciembre
+    expect(ars).toEqual([1300, 1390, 1400])
     const usd = res.body.currencies.find(c => c.currency === 'USD').points.map(p => Number(p.balance))
     expect(usd).toEqual([0, 0, 30])
     expect(res.body.currencies[0].currency).toBe('ARS')
+    expect(prisma.financeFundValuation.findMany).not.toHaveBeenCalled()
   })
 
-  it('solo cuentas activas y operativas, sin cheques pendientes ni fondos', async () => {
+  it('solo cuentas activas y operativas, sin cheques pendientes', async () => {
     await get('/balances/history')
     expect(prisma.financeAccount.findMany.mock.calls[0][0].where).toEqual({ workspaceId: 1, active: true, NOT: { balanceGroup: 'investment' } })
     expect(prisma.financeMovement.findMany.mock.calls[0][0].where).toMatchObject({ NOT: { check: { status: 'pending' } } })
     expect(prisma.financeTransfer.findMany.mock.calls[0][0].where).toMatchObject({ toIsFund: false })
     expect(prisma.financeTransfer.findMany.mock.calls[1][0].where).toMatchObject({ fromIsFund: false })
+  })
+
+  it('suma los fondos: la última valuación de cada cierre + aportes − rescates posteriores', async () => {
+    prisma.financeAccount.findMany.mockResolvedValue([{ id: 1, currency: 'ARS', initialBalance: '0', hasInvestments: true }])
+    prisma.financeMovement.findMany.mockResolvedValue([])
+    prisma.financeTransfer.findMany.mockReset()
+    prisma.financeTransfer.findMany
+      .mockResolvedValueOnce([])  // entradas al disponible
+      .mockResolvedValueOnce([])  // salidas del disponible
+      .mockResolvedValueOnce([    // aportes a fondos
+        { toAccountId: 1, toAmount: '100', date: d('2026-11-02'), createdAt: d('2026-11-02') },
+        { toAccountId: 1, toAmount: '20', date: d('2026-11-17'), createdAt: d('2026-11-17') },
+      ])
+      .mockResolvedValueOnce([    // rescates
+        { fromAccountId: 1, fromAmount: '5', date: d('2026-11-25'), createdAt: d('2026-11-25') },
+      ])
+    prisma.financeBalanceAdjustment.findMany.mockResolvedValue([])
+    // Valuación del 10/11: el aporte del 2/11 ya está adentro; el del 17/11 se suma encima.
+    prisma.financeFundValuation.findMany.mockResolvedValue([{ accountId: 1, value: '150', date: d('2026-11-10'), createdAt: d('2026-11-10') }])
+
+    const res = await get('/balances/history', { weeks: 4 })
+    const points = res.body.currencies[0].points
+    expect(points.map(p => Number(p.balance))).toEqual([100, 150, 170, 165])
+    expect(points.map(p => Number(p.funds))).toEqual([100, 150, 170, 165])
+    expect(res.body.currencies[0].hasFunds).toBe(true)
+    expect(prisma.financeFundValuation.findMany.mock.calls[0][0].where).toMatchObject({ deletedAt: null, accountId: { in: [1] } })
   })
 })
 

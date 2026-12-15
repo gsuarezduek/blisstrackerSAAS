@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
 const get = vi.fn()
@@ -32,8 +32,8 @@ describe('Facturado vs. cobrado', () => {
     render(<InvoicedCollectedChart series={series} currency="ARS" />)
     fireEvent.focus(screen.getByLabelText(/^Oct 26: facturado/))
     const tip = screen.getByRole('tooltip')
-    expect(within(tip).getByText('$ 1.000,00')).toBeTruthy()
-    expect(within(tip).getByText('$ 400,00')).toBeTruthy()
+    expect(within(tip).getByText('$ 1.000')).toBeTruthy()
+    expect(within(tip).getByText('$ 400')).toBeTruthy()
     expect(within(tip).getByText(/Quedó por cobrar/)).toBeTruthy()
   })
 
@@ -41,8 +41,8 @@ describe('Facturado vs. cobrado', () => {
     render(<InvoicedCollectedChart series={series} currency="ARS" />)
     const rows = screen.getAllByRole('row').slice(1).map(r => [...r.querySelectorAll('td')].map(td => td.textContent))
     expect(rows).toEqual([
-      ['Oct 26', '$ 1.000,00', '$ 400,00', '$ 600,00'],
-      ['Nov 26', '$ 500,00', '$ 900,00', '$ -400,00'],
+      ['Oct 26', '$ 1.000', '$ 400', '$ 600'],
+      ['Nov 26', '$ 500', '$ 900', '$ -400'],
     ])
   })
 
@@ -67,10 +67,10 @@ describe('Antigüedad de saldos', () => {
   it('un tramo se elige y otro click lo saca; los vacíos no se pueden elegir', () => {
     const onSelect = vi.fn()
     const { rerender } = render(<AgingBar data={agingData} selected={null} onSelect={onSelect} />)
-    fireEvent.click(screen.getByRole('button', { name: /31–60 días \$ 200,00/ }))
+    fireEvent.click(screen.getByRole('button', { name: /31–60 días \$ 200/ }))
     expect(onSelect).toHaveBeenCalledWith('d31_60')
     rerender(<AgingBar data={agingData} selected="d31_60" onSelect={onSelect} />)
-    fireEvent.click(screen.getByRole('button', { name: /31–60 días \$ 200,00/ }))
+    fireEvent.click(screen.getByRole('button', { name: /31–60 días \$ 200/ }))
     expect(onSelect).toHaveBeenLastCalledWith(null)
     expect(screen.getByRole('button', { name: /1–30 días/ }).disabled).toBe(true)
   })
@@ -86,7 +86,7 @@ describe('Antigüedad de saldos', () => {
     render(<CustomersTab accounts={[]} categories={[]} items={[]} taxes={[]} issuers={[]} refreshKey={0} />)
     await screen.findByText('Antigüedad de lo que te deben')
     await screen.findByText('Pastiza')
-    fireEvent.click(screen.getByRole('button', { name: /31–60 días \$ 200,00/ }))
+    fireEvent.click(screen.getByRole('button', { name: /31–60 días \$ 200/ }))
     expect(screen.queryByText('Pastiza')).toBeNull()
     expect(screen.getByText('Hosting')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Quitar filtro de antigüedad' }))
@@ -94,24 +94,59 @@ describe('Antigüedad de saldos', () => {
   })
 })
 
-describe('Saldos: evolución del disponible', () => {
+describe('Saldos: evolución semanal del total', () => {
+  const history = {
+    weeks: ['2026-11-16', '2026-11-23'],
+    currencies: [
+      { currency: 'ARS', hasFunds: true, points: [{ week: '2026-11-16', balance: '100.4', funds: '40' }, { week: '2026-11-23', balance: '250.6', funds: '50' }] },
+      { currency: 'USD', hasFunds: false, points: [{ week: '2026-11-16', balance: '10', funds: '0' }, { week: '2026-11-23', balance: '30', funds: '0' }] },
+    ],
+  }
+  // happy-dom no da un localStorage con la API completa: un doble en memoria.
+  let store
   beforeEach(() => {
-    try { localStorage.removeItem('bliss_finanzas_balance_history_open') } catch { /* */ }
+    store = {}
+    vi.stubGlobal('localStorage', { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v) }, removeItem: k => { delete store[k] } })
     get.mockReset()
     get.mockImplementation(url => Promise.resolve({ data: {
       '/finanzas/balances': { accounts: [], totalsByCurrency: {} },
-      '/finanzas/balances/history': { months: ['2026-10', '2026-11'], currencies: [{ currency: 'ARS', points: [{ month: '2026-10', balance: '100' }, { month: '2026-11', balance: '250' }] }] },
+      '/finanzas/balances/history': history,
     }[url] ?? [] }))
   })
 
-  it('arranca plegada y recién al abrirla pide los datos', async () => {
+  it('arranca abierta en pesos, sin centavos, y muestra una sola moneda a la vez', async () => {
     render(<BalancesTab accounts={[]} taxes={[]} />)
-    const toggle = await screen.findByRole('button', { name: /Evolución del disponible/ })
+    const toggle = await screen.findByRole('button', { name: /Evolución semanal del total en pesos/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/finanzas/balances/history', { params: { weeks: 26 } }))
+    expect((await screen.findAllByText('$ 251')).length).toBeGreaterThan(0)
+    expect(screen.getByText(/\$ 50 en fondos/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dólares' }))
+    expect(await screen.findByRole('button', { name: /Evolución semanal del total en dólares/ })).toBeTruthy()
+    expect(screen.getAllByText('US$ 30').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/en fondos/)).toBeNull()
+    expect(localStorage.getItem('bliss_finanzas_balance_history_currency')).toBe('USD')
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('cambiar el rango pide otra cantidad de semanas; plegada no pide nada', async () => {
+    render(<BalancesTab accounts={[]} taxes={[]} />)
+    fireEvent.click(await screen.findByRole('button', { name: '1 año' }))
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/finanzas/balances/history', { params: { weeks: 52 } }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Evolución semanal/ }))
+    expect(localStorage.getItem('bliss_finanzas_balance_history_open')).toBe('0')
+    expect(screen.queryByRole('button', { name: '1 año' })).toBeNull()
+  })
+
+  it('plegada (recordado) no pide el historial', async () => {
+    localStorage.setItem('bliss_finanzas_balance_history_open', '0')
+    render(<BalancesTab accounts={[]} taxes={[]} />)
+    const toggle = await screen.findByRole('button', { name: /Evolución semanal/ })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(get).not.toHaveBeenCalledWith('/finanzas/balances/history', expect.anything())
-    fireEvent.click(toggle)
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/finanzas/balances/history', { params: { months: 12 } }))
-    expect(await screen.findByText('Disponible en pesos')).toBeTruthy()
   })
 })
 
@@ -136,5 +171,16 @@ describe('Resumen: facturado vs. cobrado por entidad', () => {
     await waitFor(() => expect(invoicingCalls().at(-1)[1].params.issuerId).toBe('none'))
     fireEvent.change(select, { target: { value: '3' } })
     await waitFor(() => expect(invoicingCalls().at(-1)[1].params.issuerId).toBe('3'))
+  })
+})
+
+describe('fmtMoney de Finanzas', () => {
+  it('ARS/USD sin centavos; con { cents } los muestra; BTC con sus decimales', async () => {
+    const { fmtMoney } = await import('../../utils/format')
+    expect(fmtMoney('1234567.5', 'ARS')).toBe('$ 1.234.568')
+    expect(fmtMoney('-0.4', 'ARS')).toBe('$ 0')
+    expect(fmtMoney('1500', 'USD')).toBe('US$ 1.500')
+    expect(fmtMoney('1234567.5', 'ARS', { cents: true })).toBe('$ 1.234.567,50')
+    expect(fmtMoney('0.0125', 'BTC')).toBe('₿ 0,0125')
   })
 })

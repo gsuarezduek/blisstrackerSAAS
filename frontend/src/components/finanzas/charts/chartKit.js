@@ -47,6 +47,13 @@ export function shortMonth(key) {
   return `${MONTHS[Number(m) - 1]} ${y.slice(2)}`
 }
 
+const MONTHS_LOWER = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+// "2026-11-23" (lunes de la semana) → "23 nov"; con `withYear`, "23 nov 26".
+export function shortWeek(key, withYear = false) {
+  const [y, m, d] = key.split('-')
+  return `${Number(d)} ${MONTHS_LOWER[Number(m) - 1]}${withYear ? ` ${y.slice(2)}` : ''}`
+}
+
 // Escala "linda" para el eje Y: límites redondos que contienen [min, max] y
 // sus marcas (≈ `count` intervalos). Incluye siempre el 0.
 export function niceScale(min, max, count = 4) {

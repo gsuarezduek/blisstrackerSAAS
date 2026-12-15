@@ -1,8 +1,11 @@
 // Formato de moneda del módulo Finanzas (es-AR). `amount` acepta string
 // (Decimal de Prisma serializado) o number — nunca se usa para aritmética acá,
-// solo para pintar, por eso el Number() final es seguro. ARS/USD muestran
-// siempre 2 decimales, sin redondear a entero ("$ 1.234.567,50" / "$ 1.500,00");
-// BTC muestra hasta 8 recortando ceros finales ("₿ 0,0125"). No reemplaza al `fmtMoney` propio de
+// solo para pintar, por eso el Number() final es seguro. ARS/USD se muestran
+// SIN centavos, redondeados al entero ("$ 1.234.568"): en saldos, totales y
+// listados los centavos son ruido. Lo que es un comprobante fiscal (el monto de
+// una factura, el Libro IVA) pide `{ cents: true }` para coincidir con el PDF y
+// con ARCA ("$ 1.234.567,50"). BTC muestra siempre hasta 8 decimales
+// recortando ceros finales ("₿ 0,0125"). No reemplaza al `fmtMoney` propio de
 // Ventas/Billing (formatos distintos para esos módulos), es específico de Finanzas.
 const FINANCE_CURRENCY_META = {
   ARS: { prefix: '$ ',   decimals: 2 },
@@ -10,13 +13,18 @@ const FINANCE_CURRENCY_META = {
   BTC: { prefix: '₿ ',   decimals: 8, trim: true },
 }
 
-export function fmtMoney(amount, currency = 'ARS') {
+export function fmtMoney(amount, currency = 'ARS', { cents = false } = {}) {
   if (amount == null || amount === '') return '—'
-  const n = Number(amount)
+  let n = Number(amount)
   if (Number.isNaN(n)) return '—'
   const meta = FINANCE_CURRENCY_META[currency] || { prefix: `${currency} `, decimals: 2 }
-  const opts = { minimumFractionDigits: meta.trim ? 0 : meta.decimals, maximumFractionDigits: meta.decimals }
-  return `${meta.prefix}${n.toLocaleString('es-AR', opts)}`
+  if (meta.trim) {
+    return `${meta.prefix}${n.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: meta.decimals })}`
+  }
+  const decimals = cents ? meta.decimals : 0
+  // Sin centavos, -0,40 no tiene que verse "$ -0".
+  if (!cents) n = Math.round(n) || 0
+  return `${meta.prefix}${n.toLocaleString('es-AR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`
 }
 
 export function fmtMins(mins) {
