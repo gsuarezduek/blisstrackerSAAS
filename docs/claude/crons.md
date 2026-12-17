@@ -19,6 +19,7 @@
 | `0 2 * * *` (diario 02:00) | ART | Acumulación automática de vacaciones (regla "+N días cada M meses" por aniversario de ingreso, solo workspaces con `vacationAccrualEnabled`) |
 | `0 3 * * *` (diario 03:00) | ART | Regla del plan Gratis (`reconcileWorkspaceTier`): trials vencidos, `active`, `past_due` y los `cancelled` con la suscripción Pro terminada pasan a `active` (≤ límite) o `past_due` (> límite) |
 | `0 0 * * *` (medianoche) | ART | Auto-pausa tareas `IN_PROGRESS` al cierre del día |
+| `0 4 * * *` (diario 04:00) | ART | Conciliación con Stripe (`stripeReconcile.service.js`): alinea la base con Stripe y avisa al SuperAdmin lo que no es seguro tocar (ver `billing-admin.md`) |
 | `0 3 * * 0` (domingos 03:00) | ART | Limpia notificaciones antiguas (leídas >30d, no leídas >90d) |
 | `30 4 * * *` (diario 04:30) | ART | `cardStatementPurge`: borra de R2 los PDFs de resúmenes de tarjeta de Finanzas con más de un año (`FinanceCardStatement.fileExpiresAt`); los movimientos importados quedan |
 | `*/15 * * * *` (cada 15 min) | — | Ejecuta eliminaciones de workspaces programadas vencidas (`executeDueDeletions` de `services/inactiveWorkspaces.service.js`): las que pidió el owner (48 h) y las marcadas por inactividad, que se re-verifican antes de borrar (ver `billing-admin.md` → "Borrado por inactividad") |

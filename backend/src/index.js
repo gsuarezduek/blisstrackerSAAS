@@ -292,6 +292,19 @@ cron.schedule('0 3 * * *', () => runCron('billingTier', 30 * 60 * 1000, async ()
   }
 }), { timezone: DEFAULT_TZ })
 
+// Conciliación con Stripe: alinea la base con lo que Stripe cobra (estado, suscripción
+// vigente, seats) y avisa al SuperAdmin de lo que no es seguro tocar solo (cobro doble,
+// suscripción sin workspace, seats distintos). Después de billingTier. Ver
+// services/stripeReconcile.service.js.
+cron.schedule('0 4 * * *', () => runCron('stripeReconcile', 30 * 60 * 1000, async () => {
+  try {
+    const { reconcileStripeBilling } = require('./services/stripeReconcile.service')
+    await reconcileStripeBilling()
+  } catch (err) {
+    console.error('[StripeReconcile] Error en la conciliación con Stripe:', err.message)
+  }
+}), { timezone: DEFAULT_TZ })
+
 // Cron: capturar stories de Instagram — cada 6 horas.
 // Las stories viven 24h y no tienen histórico en la API, así que hay que leerlas
 // antes de que expiren. Corriendo cada 6h vemos toda story y refinamos sus insights

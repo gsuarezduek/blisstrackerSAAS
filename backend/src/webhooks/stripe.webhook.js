@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma')
 const stripe  = require('../lib/stripe')
 const { sendPaymentSuccessEmail, sendPaymentFailedEmail, sendPlatformNotification, platformCard, escHtml } = require('../services/email.service')
-const { isLiveSubscription } = require('../lib/stripeSubscriptions')
+const { isLiveSubscription, workspaceStatusFor } = require('../lib/stripeSubscriptions')
 const { reconcileWorkspaceTier } = require('../services/billingTier.service')
 
 // Formatea un monto de Stripe (centavos) a string legible.
@@ -276,16 +276,7 @@ async function processEvent(event) {
       const workspaceId = Number(sub.metadata?.workspaceId)
       if (!workspaceId) break
 
-      const statusMap = {
-        active:             'active',
-        past_due:           'past_due',
-        canceled:           'cancelled',
-        trialing:           'trialing',
-        incomplete:         'trialing',
-        incomplete_expired: 'past_due',
-        unpaid:             'past_due',
-      }
-      const wsStatus = statusMap[sub.status] ?? 'past_due'
+      const wsStatus = workspaceStatusFor(sub.status)
       if (await ignoreUnlessCurrent(event, workspaceId, sub)) break
       // Terminó (cancelada o primer pago vencido): el workspace pasa a las reglas de
       // Gratis en vez de quedar 'cancelled' (decisión del dueño, dic 2026).

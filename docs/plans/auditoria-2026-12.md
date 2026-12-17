@@ -182,9 +182,10 @@ Leer antes `docs/claude/billing-admin.md` y `docs/claude/deploy.md`. Probar todo
 - [x] **3.5 Cancelar en Stripe al borrar el workspace.** `controllers/workspace/deletion.controller.js` `executeWorkspaceDeletion` (~155-228) borra la suscripción local sin llamar a Stripe; no hay ningún `subscriptions.cancel` en el backend. Cancelar primero en Stripe y, si falla, abortar el borrado con un error claro. Hacer lo mismo en cualquier otro camino de borrado (SuperAdmin, cierre de trial).
 - [x] **3.6 Cancelado pasa a Gratis.** `middleware/workspace.js` responde 402 en `cancelled` incluso al leer, y `services/billingTier.service.js:37` nunca lo pasa a Gratis. Implementar la decisión 1 y la 2.
 - [x] **3.7 `past_due` sin trampa.** Permitir siempre, aunque la escritura esté bloqueada: desactivar miembros, entrar a Billing y al portal, y exportar datos. Armar una lista blanca de rutas explícita.
-- [ ] **3.8 Seats y conciliación.** `syncSeatsToStripe` (`billing.controller.js:260-285`) solo loguea errores. Agregar un cron diario (con el lock de `lib/cronLock.js`) que compare, por workspace pago, el estado, `stripeSubId` y cantidad de seats contra Stripe, corrija lo seguro y avise al SuperAdmin de lo demás.
+- [x] **3.8 Seats y conciliación.** `syncSeatsToStripe` (`billing.controller.js:260-285`) solo loguea errores. Agregar un cron diario (con el lock de `lib/cronLock.js`) que compare, por workspace pago, el estado, `stripeSubId` y cantidad de seats contra Stripe, corrija lo seguro y avise al SuperAdmin de lo demás.
 - [x] **3.9 Secreto obligatorio.** `STRIPE_WEBHOOK_SECRET || ''`: sin secreto en producción, el webhook tiene que fallar en vez de aceptar.
-- [ ] Tests de cada caso con eventos de ejemplo. Actualizar `docs/claude/billing-admin.md`.
+- [x] Tests de cada caso con eventos de ejemplo. Actualizar `docs/claude/billing-admin.md`.
+  - *Falta para "Listo": ver en producción la primera corrida de la conciliación (cron 04:00 ART, logs `[StripeReconcile]`) y revisar las diferencias que reporte. Decisión tomada: los seats distintos se avisan y no se corrigen solos, porque ajustarlos cobra o acredita al cliente.*
 
 **Listo cuando:** los casos de doble suscripción, borrado, cancelación y fallo del webhook tienen test, y la conciliación corre en producción sin diferencias inesperadas.
 

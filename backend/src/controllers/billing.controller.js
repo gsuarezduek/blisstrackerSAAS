@@ -2,20 +2,8 @@ const prisma = require('../lib/prisma')
 const stripe  = require('../lib/stripe')
 const { getSetting } = require('../lib/platformSettings')
 const { oauthReturnBase } = require('../lib/publicUrls')
-const { isLiveSubscription } = require('../lib/stripeSubscriptions')
+const { isLiveSubscription, workspaceStatusFor } = require('../lib/stripeSubscriptions')
 const { reconcileWorkspaceTier } = require('../services/billingTier.service')
-
-// ── Status map compartido con el webhook ─────────────────────────────────────
-const STRIPE_STATUS_MAP = {
-  active:             'active',
-  past_due:           'past_due',
-  canceled:           'cancelled',
-  cancelled:          'cancelled',
-  trialing:           'trialing',
-  incomplete:         'trialing',
-  incomplete_expired: 'past_due',
-  unpaid:             'past_due',
-}
 
 /**
  * La suscripción viva del customer en Stripe (con su última factura), o null. Con una
@@ -236,7 +224,7 @@ async function syncFromStripe(req, res, next) {
 
     const sub      = subs.find(isLiveSubscription) ?? subs[0]
     const ended    = !isLiveSubscription(sub)
-    const wsStatus = STRIPE_STATUS_MAP[sub.status] ?? 'past_due'
+    const wsStatus = workspaceStatusFor(sub.status)
 
     await prisma.$transaction([
       // Si terminó, el estado lo decide la regla de Gratis (abajo), no el mapa.
