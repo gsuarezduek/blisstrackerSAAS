@@ -53,4 +53,11 @@ describe('Facturación: botón principal', () => {
     mount('past_due', null)
     expect(await screen.findByRole('button', { name: 'Activar plan Pro' })).toBeInTheDocument()
   })
+
+  test('por encima del límite gratis: ofrece también desactivar usuarios (se permite con el pago pendiente)', async () => {
+    mount('past_due', { stripeSubId: 'sub_1', status: 'cancelled', seats: 3 })
+    const link = await screen.findByRole('link', { name: 'Admin → Equipo' })
+    expect(link).toHaveAttribute('href', '/admin?tab=team')
+    expect(screen.getByText(/hasta quedar en 2 para volver al plan Gratis/)).toBeInTheDocument()
+  })
 })

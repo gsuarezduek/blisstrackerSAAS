@@ -243,6 +243,15 @@ async function toggleMemberActive(req, res, next) {
 
     const newActive = !member.active
 
+    // Con la escritura bloqueada por billing solo se permite desactivar (para volver al
+    // límite del plan Gratis): activar sumaría usuarios. Ver PAST_DUE_WRITE_ALLOWED.
+    if (newActive && req.workspace.status === 'past_due') {
+      return res.status(402).json({
+        error: 'Tu workspace tiene un pago pendiente. Activá el plan Pro para sumar usuarios.',
+        code:  'BILLING_PAST_DUE',
+      })
+    }
+
     // Validación: si se está desactivando y se eligió reasignar, el destino debe existir y estar activo
     if (!newActive && taskAction === 'reassign') {
       const targetId = Number(reassignToUserId)

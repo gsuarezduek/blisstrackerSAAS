@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import api from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import Navbar from '../components/Navbar'
@@ -234,7 +234,7 @@ export default function Billing() {
             <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
               {!subEnded
                 ? 'Hay un pago pendiente en tu cuenta. Regularizá tu método de pago para evitar la suspensión del workspace.'
-                : <>Superaste el límite del plan Gratis{billing?.freeSeatLimit > 0 ? ` (${billing.freeSeatLimit} usuario${billing.freeSeatLimit !== 1 ? 's' : ''})` : ''} — tenés {billing?.seats} usuarios activos. Activá el plan Pro para seguir usando el workspace con todo el equipo.</>}
+                : <>Superaste el límite del plan Gratis{billing?.freeSeatLimit > 0 ? ` (${billing.freeSeatLimit} usuario${billing.freeSeatLimit !== 1 ? 's' : ''})` : ''} — tenés {billing?.seats} usuarios activos. Activá el plan Pro para seguir usando el workspace con todo el equipo{billing?.freeSeatLimit > 0 && isAdmin && <>, o desactivá usuarios desde <Link to="/admin?tab=team" className="underline font-medium">Admin → Equipo</Link> hasta quedar en {billing.freeSeatLimit} para volver al plan Gratis</>}.</>}
             </div>
           )}
 

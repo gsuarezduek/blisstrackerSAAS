@@ -5,12 +5,32 @@ const { isImpersonation } = require('../lib/jwt')
 // Métodos HTTP de solo lectura — nunca se bloquean por billing.
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-// Base paths exentos del bloqueo de escritura en past_due:
-//  - /api/billing → el workspace tiene que poder pagar para salir de past_due
+// Base paths que siguen andando aunque el workspace esté bloqueado por billing
+// (past_due, y también suspended/cancelled manual):
+//  - /api/billing → el workspace tiene que poder pagar para salir del bloqueo
 //  - /api/profile → gestión de cuenta propia (password, preferencias), no es "trabajo del producto"
 //  - /api/mcp-tokens → gestión de los propios tokens de Agentes IA (ej. revocar uno
 //    comprometido no debería depender de estar al día con el pago)
 const PAST_DUE_WRITE_EXEMPT = new Set(['/api/billing', '/api/profile', '/api/mcp-tokens'])
+
+// Escrituras puntuales que se permiten en past_due (lista blanca explícita: método +
+// ruta completa). Sin esto, quien queda por encima del límite gratis no podía salir
+// sin pagar, y no podía llevarse sus archivos (las descargas en zip son POST).
+//  - desactivar un miembro: para volver al límite del plan Gratis. Activar uno lo
+//    rechaza el controller (sumaría usuarios).
+//  - descargas en zip de la Nube del proyecto y de facturas de Finanzas.
+// El resto de las exportaciones son GET y nunca se bloquean.
+const PAST_DUE_WRITE_ALLOWED = [
+  { method: 'PATCH', path: /^\/api\/workspaces\/current\/members\/\d+\/toggle-active$/ },
+  { method: 'POST',  path: /^\/api\/projects\/\d+\/files\/download-zip$/ },
+  { method: 'POST',  path: /^\/api\/finanzas\/invoices\/download-zip$/ },
+]
+
+function isPastDueWriteAllowed(req) {
+  if (PAST_DUE_WRITE_EXEMPT.has(req.baseUrl)) return true
+  const path = (req.originalUrl || '').split('?')[0].replace(/\/+$/, '')
+  return PAST_DUE_WRITE_ALLOWED.some(r => r.method === req.method && r.path.test(path))
+}
 
 /**
  * Resuelve el workspace a partir del header X-Workspace (slug).
@@ -77,7 +97,7 @@ async function resolveWorkspace(req, res, next) {
     if (
       workspace.status === 'past_due' &&
       !SAFE_METHODS.has(req.method) &&
-      !PAST_DUE_WRITE_EXEMPT.has(req.baseUrl) &&
+      !isPastDueWriteAllowed(req) &&
       !req.user?.isSuperAdmin
     ) {
       return res.status(402).json({
