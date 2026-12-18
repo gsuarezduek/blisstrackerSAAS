@@ -3,6 +3,7 @@ const { privateTaskError } = require('../lib/projectAccess')
 const { todayString } = require('../utils/dates')
 const { assertActiveMember } = require('../lib/assertActiveMember')
 const { buildRecurrenceParams, firstScheduledDate, spawnInstance } = require('../services/recurrence.service')
+const { textToHtml } = require('../lib/htmlText')
 
 const VALID_ROCK_STATUS = ['not_started', 'on_track', 'off_track', 'complete']
 const VALID_MEETING_TYPE = ['weekly', 'quarterly', 'annual']
@@ -46,7 +47,6 @@ function formatRock(r) {
     ownerId:     r.ownerId,
     quarter:     r.quarter,
     status:      r.status,
-    notes:       r.notes,
     order:       r.order,
     createdAt:   r.createdAt,
   }
@@ -185,7 +185,7 @@ async function createRock(req, res, next) {
         title:   title.trim().slice(0, 300),
         quarter,
         ownerId: ownerId ? Number(ownerId) : null,
-        description: typeof description === 'string' && description.trim() ? description.trim() : null,
+        description: typeof description === 'string' ? (textToHtml(description) || null) : null,
         order:   count,
       },
     })
@@ -195,12 +195,14 @@ async function createRock(req, res, next) {
 }
 
 // PATCH /api/eos/traction/rocks/:id
-// body: { title?, description?, status?, notes?, ownerId?, order? }
+// body: { title?, description?, status?, ownerId?, order? }
+// `description` es HTML del editor (qué incluye + notas/avances en un solo texto); si
+// llega texto plano (agente por MCP) se arma en párrafos.
 async function updateRock(req, res, next) {
   try {
     const workspaceId = req.workspace.id
     const id = Number(req.params.id)
-    const { title, description, status, notes, ownerId, order } = req.body
+    const { title, description, status, ownerId, order } = req.body
 
     const existing = await prisma.eOSRock.findFirst({ where: { id, workspaceId } })
     if (!existing) return res.status(404).json({ error: 'Roca no encontrada' })
@@ -213,9 +215,8 @@ async function updateRock(req, res, next) {
 
     const data = {}
     if (title       !== undefined) data.title       = title.trim().slice(0, 300)
-    if (description !== undefined) data.description = description?.trim() || null
+    if (description !== undefined) data.description = typeof description === 'string' ? (textToHtml(description) || null) : null
     if (status      !== undefined) data.status      = status
-    if (notes       !== undefined) data.notes       = notes?.trim() || null
     if (ownerId     !== undefined) data.ownerId     = ownerId ? Number(ownerId) : null
     if (order       !== undefined) data.order       = Number(order)
 

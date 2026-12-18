@@ -4,6 +4,7 @@ import { adminMemberOptions } from '../../utils/adminMembers'
 import { avatarUrl } from '../../utils/avatarUrl'
 import { Mountain } from 'lucide-react'
 import { Icon } from '../ui/Icon'
+import AutosaveNotes from '../AutosaveNotes'
 
 export const STATUS_ROCK = {
   not_started: {
@@ -69,21 +70,11 @@ export function adjQuarter(q, delta) {
   return `${y}-Q${n}`
 }
 
-export function RockCard({ rock, members, onUpdate, onDelete }) {
-  const [expanded, setExpanded]     = useState(false)
-  const [descDraft, setDescDraft]   = useState(rock.description || '')
-  const [notesDraft, setNotesDraft] = useState(rock.notes || '')
-  const descDirty  = useRef(false)
-  const notesDirty = useRef(false)
-
-  useEffect(() => { setDescDraft(rock.description || '');  descDirty.current  = false }, [rock.description])
-  useEffect(() => { setNotesDraft(rock.notes || '');       notesDirty.current = false }, [rock.notes])
+export function RockCard({ rock, members, onUpdate, onDelete, onSaveText }) {
+  const [expanded, setExpanded] = useState(false)
 
   const st    = STATUS_ROCK[rock.status] || STATUS_ROCK.not_started
   const owner = members.find(m => m.id === rock.ownerId)
-
-  function commitDesc()  { if (descDirty.current)  { descDirty.current  = false; onUpdate(rock.id, { description: descDraft }) } }
-  function commitNotes() { if (notesDirty.current) { notesDirty.current = false; onUpdate(rock.id, { notes: notesDraft })       } }
 
   return (
     <div className={`rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 ${st.border} bg-white dark:bg-gray-800 transition-all`}>
@@ -136,31 +127,17 @@ export function RockCard({ rock, members, onUpdate, onDelete }) {
             ))}
           </div>
 
-          {/* Descripción */}
-          <div>
-            <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">¿Qué incluye esta roca?</label>
-            <textarea
-              className="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 text-gray-800 dark:text-gray-200 resize-none focus:outline-none focus:ring-1 focus:ring-primary-400"
-              rows={2}
-              placeholder="Descripción, alcance, criterio de éxito..."
-              value={descDraft}
-              onChange={e => { setDescDraft(e.target.value); descDirty.current = true }}
-              onBlur={commitDesc}
-            />
-          </div>
-
-          {/* Notas del trimestre */}
-          <div>
-            <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Notas / Avances</label>
-            <textarea
-              className="w-full text-sm bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 text-gray-800 dark:text-gray-200 resize-none focus:outline-none focus:ring-1 focus:ring-primary-400"
-              rows={2}
-              placeholder="Registro de progreso durante el trimestre..."
-              value={notesDraft}
-              onChange={e => { setNotesDraft(e.target.value); notesDirty.current = true }}
-              onBlur={commitNotes}
-            />
-          </div>
+          {/* Qué incluye + notas/avances: un solo texto enriquecido, mismo editor con
+              autoguardado que la Situación de la cuenta. En lectura se ve entero. */}
+          <AutosaveNotes
+            editorKey={rock.id}
+            content={rock.description || ''}
+            onSave={html => onSaveText(rock.id, html)}
+            label="Qué incluye la roca · Notas y avances"
+            emptyText="Sin descripción todavía: alcance, criterio de éxito y avances del trimestre."
+            addLabel="+ Escribir"
+            minHeight={180}
+          />
 
           {/* Owner + Delete */}
           <div className="flex items-center gap-3 flex-wrap">
@@ -306,6 +283,13 @@ export function RocasSection() {
     } catch { loadRocks() }
   }
 
+  // Guardado del texto de la roca desde el editor con autoguardado: a diferencia de
+  // handleUpdate, propaga el error para que el editor muestre "No se pudo guardar".
+  async function handleSaveText(id, description) {
+    const { data } = await api.patch(`/eos/traction/rocks/${id}`, { description })
+    setRocks(prev => prev.map(r => r.id === id ? data : r))
+  }
+
   async function handleDelete(id) {
     setRocks(prev => prev.filter(r => r.id !== id))
     try {
@@ -389,6 +373,7 @@ export function RocasSection() {
                 members={members}
                 onUpdate={handleUpdate}
                 onDelete={handleDelete}
+                onSaveText={handleSaveText}
               />
             ))}
           </div>

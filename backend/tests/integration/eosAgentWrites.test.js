@@ -109,7 +109,7 @@ describe('alta con descripción en un solo paso', () => {
     prisma.eOSRock.count.mockResolvedValue(0)
     prisma.eOSRock.create.mockImplementation(({ data }) => Promise.resolve({ id: 1, ...data }))
     await req('post', '/api/eos/traction/rocks').send({ title: 'Lanzar SEO', quarter: '2026-Q4', description: '3 clientes firmados' })
-    expect(prisma.eOSRock.create.mock.calls[0][0].data.description).toBe('3 clientes firmados')
+    expect(prisma.eOSRock.create.mock.calls[0][0].data.description).toBe('<p>3 clientes firmados</p>')
   })
 
   it('proceso (sin descripción queda null, como antes)', async () => {

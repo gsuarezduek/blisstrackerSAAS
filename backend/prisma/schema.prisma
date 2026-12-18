@@ -3981,11 +3981,12 @@ model EOSRock {
   id          Int      @id @default(autoincrement())
   workspaceId Int
   title       String
+  // HTML del editor: qué incluye la roca + notas/avances del trimestre, en un solo texto
+  // (antes eran dos campos de texto plano, `description` y `notes`).
   description String?
   ownerId     Int?
   quarter     String // "2026-Q2"
   status      String   @default("not_started") // not_started | on_track | off_track | complete
-  notes       String?
   order       Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
