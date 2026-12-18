@@ -8,6 +8,7 @@ import StarButton from './StarButton'
 import { Repeat, CalendarDays, MessageSquare, Paperclip } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 import TaskChecklist from './TaskChecklist'
+import DueDateBadge from './DueDateBadge'
 
 // Tarjeta "Ahora" — arriba de todo del Dashboard. Responde la primera pregunta del
 // día: ¿en qué estoy trabajando? Con una tarea en curso muestra el cronómetro en vivo
@@ -31,6 +32,7 @@ function Meta({ task, onOpenComments }) {
   return (
     <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm text-gray-500 dark:text-gray-400">
       <Link to={`/proyectos/${task.project.id}`} className="font-medium text-gray-700 dark:text-gray-300 hover:text-primary-600">{task.project.name}</Link>
+      <DueDateBadge task={task} size={14} />
       {task.recurrenceId && <span className="inline-flex items-center gap-1"><Icon as={Repeat} size={14} />Recurrente</span>}
       {task.contentPiece && (
         <Link

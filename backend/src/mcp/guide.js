@@ -112,6 +112,7 @@ Crear tareas (\`task_create\`):
 - Escribí la descripción como acción concreta y verificable ("Enviar propuesta de pauta a Juan", no "Pauta").
 - Por defecto se asigna a la persona del token; \`targetUserId\` la asigna a otro miembro (ID de \`team_list\`). Se le notifica.
 - \`scheduledFor\` (YYYY-MM-DD) = tarea futura: no aparece hasta esa fecha. \`recurrence\` = serie recurrente (diaria/semanal con días/mensual/anual, con \`endDate\` opcional). Son excluyentes.
+- \`dueDate\` (YYYY-MM-DD) = **fecha límite real**: para cuándo tiene que estar (entrega al cliente, publicación, plazo acordado). Es otra cosa que \`scheduledFor\`: no esconde la tarea, la marca en el dashboard y entra al aviso diario de vencimientos. Ponela solo si alguien la pidió o hay una fecha externa — **nunca la inventes**: una fecha falsa le quita crédito a las verdaderas. Una tarea puede tener las dos (aparece el lunes, vence el viernes). Cada tarea trae su \`dueDate\`: si trabajás una lista, lo vencido y lo que vence hoy va primero.
 - **\`executor\`: decidí SIEMPRE quién la va a hacer.** \`executor: "agent"\` si la vas a ejecutar VOS (el agente): queda en tu lista de trabajo, separada de las tareas de la persona, no ocupa su lugar de "1 en curso" y su tiempo no se mezcla con el de ella. \`executor: "user"\` (default) si es trabajo para la persona (o para otro miembro con \`targetUserId\`). Una tarea de agente no se puede asignar a otra persona.
 
 ## Tareas sin duplicados (obligatorio)

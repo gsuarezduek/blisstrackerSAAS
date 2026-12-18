@@ -385,6 +385,15 @@ cron.schedule('0 8 * * *', () => runCron('salesReminders', 30 * 60 * 1000, async
   catch (err) { console.error('[SalesReminders] Error en cron diario:', err.message) }
 }), { timezone: DEFAULT_TZ })
 
+// Cron: resumen diario de vencimientos de tareas (Task.dueDate) — diario 08:10 ART.
+// Una notificación por persona ("Hoy vencen 2 tareas y tenés 1 vencida") + un aviso a
+// quien delegó una tarea que venció ayer. Idempotente por día.
+cron.schedule('10 8 * * *', () => runCron('taskDueDigest', 30 * 60 * 1000, async () => {
+  const { sendAllDueDigests } = require('./services/taskDueDigest.service')
+  try { await sendAllDueDigests() }
+  catch (err) { console.error('[TaskDueDigest] Error en cron diario:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
 // Cron: motor de reglas de WhatsApp (reactivación automática con plantillas) — diario 08:05 ART
 cron.schedule('5 8 * * *', () => runCron('whatsappAutomation', 30 * 60 * 1000, async () => {
   const { runAllWhatsappAutomations } = require('./services/whatsappAutomation.service')

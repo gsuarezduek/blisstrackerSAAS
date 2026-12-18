@@ -231,6 +231,7 @@ export default function EnlacesTab({ projectId, projects, view = 'nuestros' }) {
           <CreateTaskModal
             projectId={projectId} projectName={selected?.name || ''}
             defaultDescription={`Link building - Conseguir enlace de ${taskFor.domain}`}
+            defaultDueDate={taskFor.dueDate || undefined}
             onClose={() => setTaskFor(null)}
             onCreated={task => linkTask(taskFor, task)} />
         )}

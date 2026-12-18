@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../api/client'
 import { avatarUrl } from '../utils/avatarUrl'
 import { useAuth } from '../context/AuthContext'
-import { Lock, LockOpen, Handshake, AtSign, MessageSquare, Eye, Bell, Check, TriangleAlert, Trash2, Plus, Briefcase, CalendarDays, Smartphone, Hand, Palmtree, Trophy, Pencil, UserRound, Bot, Play, CalendarX, Mail } from 'lucide-react'
+import { Lock, LockOpen, Handshake, AtSign, MessageSquare, Eye, Bell, Check, TriangleAlert, Trash2, Plus, Briefcase, CalendarDays, Smartphone, Hand, Palmtree, Trophy, Pencil, UserRound, Bot, Play, CalendarX, Mail, AlarmClock } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
 
@@ -20,6 +20,9 @@ const isFollowedCompleted = n => n.type === 'COMPLETED' && (n.relation === 'foll
 // (misma idea: "te mencionaron/asignaron algo" — el mismo ícono @ para cualquier mención).
 const FILTERS = [
   { key: 'BLOCKED',      icon: Lock, title: 'Bloqueos',                  match: n => n.type === 'BLOCKED' || n.type === 'UNBLOCKED' },
+  // Fecha límite (Task.dueDate): el resumen diario (TASK_DUE) y los cambios de vencimiento
+  // de una tarea delegada (TASK_DUE_CHANGED).
+  { key: 'DUE',          icon: AlarmClock, title: 'Vencimientos',        match: n => n.type === 'TASK_DUE' || n.type === 'TASK_DUE_CHANGED' },
   { key: 'CLIENT',       icon: Handshake, title: 'Actividad del cliente',     match: n => n.type === 'CONTENT_APPROVED' || n.type === 'CONTENT_CHANGES_REQUESTED' || n.type === 'PORTAL_CLIENT_LOGIN' },
   { key: 'TASK_MENTION', icon: AtSign, title: 'Asignaciones y menciones',  match: n => n.type === 'TASK_MENTION' || n.type === 'LEAD_ASSIGNED' || n.type === 'CHAT_MENTION' || n.type === 'CONTENT_MENTION' || n.type === 'WHATSAPP_MESSAGE' || n.type === 'CALENDAR_INVITE' },
   { key: 'TASK_COMMENT', icon: MessageSquare, title: 'Comentarios',               match: n => n.type === 'TASK_COMMENT' },
@@ -249,6 +252,10 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 const isCompleted      = n.type === 'COMPLETED'
                 const isStarted        = n.type === 'STARTED'
                 const isTaskDeleted    = n.type === 'TASK_DELETED'
+                // Resumen diario de vencimientos / aviso de una delegada vencida (services/taskDueDigest.service.js).
+                const isTaskDue        = n.type === 'TASK_DUE'
+                // Alguien cambió la fecha límite de una tarea delegada (lib/taskDueDate.js).
+                const isDueChanged     = n.type === 'TASK_DUE_CHANGED'
                 // El WhatsApp del workspace dejó de recibir mensajes (services/whatsappWebhookHealth.service.js).
                 const isWhatsappConnection = n.type === 'WHATSAPP_CONNECTION'
                 // Tu Google Calendar se desconectó (services/googleCalendarToken.service.js#markNeedsReconnect).
@@ -258,9 +265,9 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 // Un agente lanzó o programó una campaña de Mailing (services/mailing/agentLaunchNotify.js).
                 const isMailingLaunched = n.type === 'MAILING_LAUNCHED'
                 const isAssignment     = isMention || isLeadAssigned || isChatMention || isContentMention || isWhatsappMessage
-                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isLeadCreated || isMailingLaunched
+                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isLeadCreated || isMailingLaunched || isDueChanged
                 // Aviso de tarea delegada eliminada: misma urgencia visual que un bloqueo.
-                const isRedFamily      = isBlocked || isTaskDeleted || isWhatsappConnection || isCalendarConnection || isYouTubeData
+                const isRedFamily      = isBlocked || isTaskDeleted || isWhatsappConnection || isCalendarConnection || isYouTubeData || isTaskDue
 
                 const isGreenFamily = isUnblocked || isAddedProject || isContentApproved
 
@@ -319,6 +326,10 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                     ? `/marketing?tab=rrss&sub=youtube&projectId=${n.projectId}`
                   : (isMailingLaunched && n.projectId)
                     ? `/marketing?tab=mailing&sub=campanas&projectId=${n.projectId}`
+                  // Resumen de varias tareas (sin una tarea puntual): el Dashboard, donde
+                  // están con el semáforo. Con una sola tarea cae en el link al proyecto.
+                  : (isTaskDue && !n.taskId)
+                    ? '/'
                   : n.calendarEvent
                     ? `/calendario?view=semana&date=${n.calendarEvent.date}`
                     : n.type === 'VACATION_REQUEST'
@@ -376,7 +387,7 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                           />
                         ) : (
                           <div className="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 flex items-center justify-center text-gray-500 dark:text-gray-400">
-                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isLeadCreated ? Briefcase : (isBlocked || isMailingLaunched || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
+                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isTaskDue ? AlarmClock : isLeadCreated ? Briefcase : (isBlocked || isMailingLaunched || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
                           </div>
                         )}
                         {isBlocked && (
@@ -384,6 +395,9 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                         )}
                         {isUnblocked && (
                           <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-green-500 rounded-full flex items-center justify-center text-white text-[8px] leading-none"><Icon as={LockOpen} size={9} strokeWidth={2.75} /></span>
+                        )}
+                        {(isTaskDue || isDueChanged) && n.actor && (
+                          <span className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 ${isTaskDue ? 'bg-red-500' : 'bg-amber-500'} rounded-full flex items-center justify-center text-white text-[8px] leading-none`}><Icon as={AlarmClock} size={9} strokeWidth={2.75} /></span>
                         )}
                         {isTaskDeleted && (
                           <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-red-500 rounded-full flex items-center justify-center text-white text-[8px] leading-none"><Icon as={Trash2} size={9} strokeWidth={2.75} /></span>

@@ -1,16 +1,17 @@
 import { describe, it, expect } from 'vitest'
-import { orderTodayTasks, groupBacklogByProject, publishUrgency, groupFutureTasks, recurrenceRuleLabel } from '../../pages/DashboardParts'
+import { orderTodayTasks, groupBacklogByProject, dueUrgency, normalizeTodaySort, groupFutureTasks, recurrenceRuleLabel } from '../../pages/DashboardParts'
 
-// Fábrica mínima: lo único que miran estas funciones es status, createdAt, project y la
-// fecha de publicación de la pieza vinculada.
+// Fábrica mínima: lo único que miran estas funciones es status, createdAt, project, la
+// fecha límite (dueDate) y la fecha de publicación de la pieza vinculada.
 let seq = 0
-function task({ status = 'PENDING', created = '2026-12-01T12:00:00Z', publish = null, project = 1 } = {}) {
+function task({ status = 'PENDING', created = '2026-12-01T12:00:00Z', publish = null, due = null, project = 1 } = {}) {
   seq++
   return {
     id: seq,
     status,
     createdAt: created,
     project: { id: project, name: `P${project}` },
+    dueDate: due,
     contentPiece: publish ? { id: seq, scheduledDate: publish } : null,
   }
 }
@@ -22,21 +23,44 @@ describe('orderTodayTasks', () => {
     const p2 = task({ publish: '2026-12-04', created: '2026-12-01T10:00:00Z' })
     const p3 = task({ publish: '2026-12-07', created: '2026-12-01T11:00:00Z' })
     const p6 = task({ publish: '2026-12-14', created: '2026-12-01T12:00:00Z' })
-    expect(ids(orderTodayTasks([p6, p3, p2], 'publish'))).toEqual([p2.id, p3.id, p6.id])
+    expect(ids(orderTodayTasks([p6, p3, p2], 'due'))).toEqual([p2.id, p3.id, p6.id])
+  })
+
+  it('por fecha límite: mezcla dueDate y publicación en un solo orden, lo vencido arriba', () => {
+    const vencida = task({ due: '2026-12-01' })
+    const pieza = task({ publish: '2026-12-05' })
+    const vence = task({ due: '2026-12-08' })
+    const sinFecha = task({ created: '2026-12-10T12:00:00Z' })
+    expect(ids(orderTodayTasks([sinFecha, vence, pieza, vencida], 'due'))).toEqual([vencida.id, pieza.id, vence.id, sinFecha.id])
+  })
+
+  it('una pieza con dueDate propio usa la más próxima de las dos fechas', () => {
+    const a = task({ publish: '2026-12-20', due: '2026-12-03' })
+    const b = task({ due: '2026-12-10' })
+    expect(ids(orderTodayTasks([b, a], 'due'))).toEqual([a.id, b.id])
+  })
+
+  it("la preferencia vieja 'publish' se sigue entendiendo", () => {
+    const p2 = task({ publish: '2026-12-04' })
+    const p6 = task({ publish: '2026-12-14' })
+    expect(ids(orderTodayTasks([p6, p2], 'publish'))).toEqual([p2.id, p6.id])
+    expect(normalizeTodaySort('publish')).toBe('due')
+    expect(normalizeTodaySort('asc')).toBe('asc')
+    expect(normalizeTodaySort(null)).toBe('due')
   })
 
   it('por publicación: las tareas sin pieza van después, más nuevas primero', () => {
     const vieja = task({ created: '2026-11-01T12:00:00Z' })
     const nueva = task({ created: '2026-11-20T12:00:00Z' })
     const pieza = task({ publish: '2026-12-20', created: '2026-10-01T12:00:00Z' })
-    expect(ids(orderTodayTasks([vieja, pieza, nueva], 'publish'))).toEqual([pieza.id, nueva.id, vieja.id])
+    expect(ids(orderTodayTasks([vieja, pieza, nueva], 'due'))).toEqual([pieza.id, nueva.id, vieja.id])
   })
 
   it('las pausadas van primero en cualquier orden', () => {
     const pausada = task({ status: 'PAUSED', created: '2026-01-01T12:00:00Z' })
     const pieza = task({ publish: '2026-12-02' })
     const nueva = task({ created: '2026-12-10T12:00:00Z' })
-    for (const sort of ['publish', 'desc', 'asc']) {
+    for (const sort of ['due', 'desc', 'asc']) {
       expect(orderTodayTasks([nueva, pieza, pausada], sort)[0].id).toBe(pausada.id)
     }
   })
@@ -52,7 +76,7 @@ describe('orderTodayTasks', () => {
   it('no muta la lista recibida', () => {
     const list = [task({ publish: '2026-12-10' }), task({ publish: '2026-12-01' })]
     const before = ids(list)
-    orderTodayTasks(list, 'publish')
+    orderTodayTasks(list, 'due')
     expect(ids(list)).toEqual(before)
   })
 })
@@ -73,19 +97,25 @@ describe('groupBacklogByProject', () => {
     expect(ids(groupBacklogByProject([vieja, nueva, pieza], 'desc')[0].tasks)).toEqual([pieza.id, nueva.id, vieja.id])
     expect(ids(groupBacklogByProject([vieja, nueva, pieza], 'asc')[0].tasks)).toEqual([pieza.id, vieja.id, nueva.id])
   })
+
+  it('una tarea con fecha límite sube su proyecto como lo hace una pieza', () => {
+    const pieza = task({ project: 1, publish: '2026-12-20' })
+    const conFecha = task({ project: 2, due: '2026-12-06' })
+    expect(groupBacklogByProject([pieza, conFecha], 'desc').map(g => g.project.id)).toEqual([2, 1])
+  })
 })
 
-describe('publishUrgency', () => {
+describe('dueUrgency', () => {
   const now = new Date('2026-12-04T15:00:00Z') // mediodía del 4 dic en Buenos Aires
 
   it('sin contenido próximo → sin nivel', () => {
-    const r = publishUrgency([task(), task({ publish: '2026-12-10' })], now)
+    const r = dueUrgency([task(), task({ publish: '2026-12-10' })], now)
     expect(r).toMatchObject({ urgent: 0, soon: 0, level: null })
     expect(r.tasks).toEqual([])
   })
 
   it('mañana o en 2 días → naranja', () => {
-    const r = publishUrgency([task({ publish: '2026-12-05' }), task({ publish: '2026-12-06' }), task({ publish: '2026-12-07' })], now)
+    const r = dueUrgency([task({ publish: '2026-12-05' }), task({ publish: '2026-12-06' }), task({ publish: '2026-12-07' })], now)
     expect(r).toMatchObject({ urgent: 0, soon: 2, level: 'orange' })
     expect(r.tasks).toHaveLength(2)
   })
@@ -94,9 +124,18 @@ describe('publishUrgency', () => {
     const hoy = task({ publish: '2026-12-04' })
     const vencida = task({ publish: '2026-12-01' })
     const manana = task({ publish: '2026-12-05' })
-    const r = publishUrgency([hoy, vencida, manana], now)
+    const r = dueUrgency([hoy, vencida, manana], now)
     expect(r).toMatchObject({ urgent: 2, soon: 1, level: 'red' })
     expect(ids(r.tasks)).toEqual([hoy.id, vencida.id, manana.id])
+  })
+
+  it('cuenta las fechas límite igual que las publicaciones, y separa cuántas son piezas', () => {
+    const vencida = task({ due: '2026-12-02' })
+    const pieza = task({ publish: '2026-12-04' })
+    const lejos = task({ due: '2026-12-20' })
+    const r = dueUrgency([vencida, pieza, lejos], now)
+    expect(r).toMatchObject({ urgent: 2, soon: 0, content: 1, level: 'red' })
+    expect(ids(r.tasks)).toEqual([vencida.id, pieza.id])
   })
 })
 

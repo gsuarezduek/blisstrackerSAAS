@@ -14,6 +14,7 @@ import useMyAgents, { agentName } from '../hooks/useMyAgents'
 import DelegateAgentModal from './dashboard/DelegateAgentModal'
 import DelegatePersonModal from './dashboard/DelegatePersonModal'
 import TaskChecklist from './dashboard/TaskChecklist'
+import DueDateBadge from './dashboard/DueDateBadge'
 
 // Fila de tarea del Dashboard (foco del día, Backlog y Programadas). Una sola acción
 // principal visible según el estado — el resto (mover al Backlog, eliminar) vive en
@@ -193,6 +194,7 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
           {future && seriesLabel && scheduledLabel && <span className="text-indigo-600 dark:text-indigo-300">Próxima: {scheduledLabel}</span>}
           {future && !seriesLabel && scheduledLabel && <span className="text-indigo-600 dark:text-indigo-300 capitalize">Aparece el {scheduledLabel}</span>}
           {isPaused && <span className="text-amber-700 dark:text-amber-400">Pausada · {fmtMins(activeMinutes(task))} trabajadas</span>}
+          <DueDateBadge task={task} />
           {task.recurrenceId && !seriesLabel && <span className="inline-flex items-center gap-1" title="Tarea recurrente"><Icon as={Repeat} size={13} />Recurrente</span>}
           {task.contentPiece && (
             <Link

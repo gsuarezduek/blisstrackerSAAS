@@ -1193,6 +1193,7 @@ const tools = [
       description: z.string().describe('Descripción de la tarea'),
       targetUserId: z.number().int().optional().describe('Asignar a otro miembro del workspace (default: el usuario conectado)'),
       scheduledFor: z.string().optional().describe('YYYY-MM-DD — tarea futura (one-off): no aparece en foco/backlog hasta esa fecha. Una fecha <= hoy se trata como tarea normal.'),
+      dueDate: z.string().optional().describe('YYYY-MM-DD — fecha límite REAL (entrega al cliente, publicación, plazo acordado): para cuándo tiene que estar. No la esconde (eso es scheduledFor): la marca en el dashboard y entra al aviso diario de vencimientos. No inventes una si nadie la pidió. No antes de hoy ni antes de scheduledFor; no se combina con recurrence.'),
       recurrence: z.object({
         frequency: z.enum(['daily', 'weekly', 'monthly', 'annual']).describe('daily=diaria, weekly=semanal, monthly=mensual, annual=anual'),
         weekdays: z.array(z.number().int().min(0).max(6)).optional().describe('Solo weekly: días de la semana, 0=domingo..6=sábado'),
@@ -1202,10 +1203,10 @@ const tools = [
       }).optional().describe('Si se manda, crea una serie recurrente en vez de una tarea normal'),
       executor: z.enum(['agent', 'user']).optional().describe('Quién la ejecuta: "agent" = la hacés vos (el agente) — va a tu lista de trabajo y no ocupa el lugar de "1 en curso" de la persona; "user" (default) = la hace la persona. "agent" no se combina con targetUserId.'),
     },
-    request: ({ projectId, description, targetUserId, scheduledFor, recurrence, executor }) => ({
+    request: ({ projectId, description, targetUserId, scheduledFor, dueDate, recurrence, executor }) => ({
       method: 'POST',
       path: '/tasks',
-      body: { projectId, description, targetUserId, scheduledFor, recurrence, executor },
+      body: { projectId, description, targetUserId, scheduledFor, dueDate, recurrence, executor },
     }),
   },
   {
@@ -1331,18 +1332,19 @@ const tools = [
   {
     name: 'task_update',
     shape: 'task',
-    description: 'Corrige una tarea de la persona para la que trabajás (incluidas tus tareas de agente): el texto (la descripción ES el título de la tarea, no hay campos separados), el proyecto o la fecha de una tarea futura. Las @menciones nuevas en el texto avisan a quien se menciona. scope "series" en una tarea recurrente aplica texto y proyecto a toda la serie abierta. En una tarea completada solo se puede corregir el texto.',
+    description: 'Corrige una tarea de la persona para la que trabajás (incluidas tus tareas de agente): el texto (la descripción ES el título de la tarea, no hay campos separados), el proyecto, la fecha de una tarea futura o la fecha límite (dueDate). Las @menciones nuevas en el texto avisan a quien se menciona. scope "series" en una tarea recurrente aplica texto y proyecto a toda la serie abierta. En una tarea completada solo se puede corregir el texto.',
     inputSchema: {
       taskId: z.number().int(),
       description: z.string().optional().describe('Texto nuevo de la tarea (reemplaza al anterior)'),
       projectId: z.number().int().optional().describe('Moverla a otro proyecto'),
       scheduledFor: z.string().optional().describe('YYYY-MM-DD — solo tareas futuras one-off: nueva fecha de aparición (posterior a hoy)'),
+      dueDate: z.string().nullable().optional().describe('YYYY-MM-DD — nueva fecha límite (no antes de hoy); null la quita. Si la tarea la delegó otra persona, se le avisa del cambio. No se cambia en una tarea completada.'),
       scope: z.enum(['this', 'series']).optional().describe('Solo tareas recurrentes: "series" = esta y toda la serie'),
     },
-    request: ({ taskId, description, projectId, scheduledFor, scope }) => ({
+    request: ({ taskId, description, projectId, scheduledFor, dueDate, scope }) => ({
       method: 'PATCH', path: `/tasks/${taskId}`,
       query: { scope: scope === 'series' ? 'series' : undefined },
-      body: { description, projectId, scheduledFor },
+      body: { description, projectId, scheduledFor, dueDate },
     }),
   },
   {

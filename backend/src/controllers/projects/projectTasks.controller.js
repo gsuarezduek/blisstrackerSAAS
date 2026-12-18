@@ -67,6 +67,7 @@ async function projectTasks(req, res, next) {
       blockedReason: task.blockedReason, createdAt: task.createdAt, startedAt: task.startedAt,
       pausedAt: task.pausedAt, pausedMinutes: task.pausedMinutes, sessions: task.sessions,
       projectId: task.projectId, _count: task._count, recurrenceId: task.recurrenceId,
+      dueDate: task.dueDate, // fecha límite (lib/taskDueDate.js): chip + filtro "Vencidas"
       // `userId`/`createdById` van en la fila además del agrupador `byUser`: el detalle
       // (`TaskCommentsModal`) decide con ellos quién puede completar y quién editar, y
       // sin ellos el responsable abría su propia tarea desde acá sin ninguna de las dos
@@ -153,7 +154,7 @@ async function projectCompletedHistory(req, res, next) {
         id: t.id, description: t.description, completedAt: t.completedAt, user: t.user,
         userId: t.user.id, createdById: t.createdById, // mismo motivo que en `shape`: el detalle los usa para los permisos
         startedAt: t.startedAt, pausedMinutes: t.pausedMinutes, minutesOverride: t.minutesOverride,
-        _count: t._count,
+        _count: t._count, dueDate: t.dueDate,
         isAgentTask: t.isAgentTask, agent: t.agent, agentName: t.agentName,
       })),
       hasMore,

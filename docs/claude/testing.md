@@ -12,6 +12,7 @@ backend/
       publicUrls.test.js                  # criterio único de las tres bases (lib/publicUrls.js): el sitio público es el apex, la app es app.<dominio>, el workspace su subdominio; que sin slug caiga a la app y no al apex (ahí no existe /reset-password ni /oauth-result), y la regla de retorno de OAuth en dev vs producción
       assertNoActiveTask.test.js
       workdaysFutureTasks.test.js         # las programadas de GET /workdays/today traen la regla de su serie (tarea recurrente o reunión recurrente del Calendario) en las DOS consultas — la propia y la de un admin mirando a otra persona; sin eso la pestaña Programadas muestra una fila por fecha
+      taskDueDate.test.js                 # fecha límite (lib/taskDueDate.js): fecha real, no antes de hoy salvo la que ya tiene, no antes de aparecer, textos del aviso, a quién avisar (la otra parte / las dos si es un admin / nadie si es propia), no avisa sin cambio ni si la tarea no apareció; y buildDueDigest (agrupa por persona, a quien delegó solo lo que venció ayer)
       taskChecklist.test.js               # criterio único de las subtareas (lib/taskChecklist.js): parte por líneas y limpia viñetas/tildes de una lista pegada, tope de 20 ítems y 200 caracteres, plantilla de recurrencia que exige un array (un JSON escalar no genera un ítem basura), y nested create undefined si no hay subtareas
       geoCompare.test.js                  # comparación GEO con un competidor (lib/geoCompare.js): la tarea sale solo donde el competidor va adelante, noindex/SPA invertidas para que ✓ sea lo bueno, bots de citación bloqueados con detalle, una cantidad cuenta como ventaja solo si la diferencia se nota, llms.txt no suma al resumen, tipos de schema por lado; computeGeoSignals junta el home con las páginas leídas (no las caídas); normalizeSiteUrl/sameSite
       analyticsSnapshot.helpers.test.js   # monthBounds, prevMonth, delta helpers
@@ -103,6 +104,7 @@ backend/
       taskChecklist.test.js               # subtareas (checklist): agregar de a una y pegando varias líneas sin viñetas, tope de 20, tildar guarda quién/cuándo y destildar lo borra, un ítem de otra tarea → 404, sin acceso → 403, convertir en tarea (mismo proyecto/responsable, hereda isBacklog, el ítem se borra), y el reorder (ids ajenos y repetidos se ignoran, los que no vinieron van al final)
       checklistTemplates.test.js          # plantillas de subtareas por proyecto: listar/crear (limpia viñetas, nombre repetido → 409, tope 30), editar cualquier miembro, borrar solo quien la creó o admin, y aplicar a una tarea (solo del mismo proyecto, copia al final sin tildar, si no entran todos no agrega ninguno)
       geoCompetitorAudits.test.js         # GEO de un competidor: URL pegada (normaliza, el dominio como nombre) o competidor de Visibilidad IA (sin dominio → 400), el sitio propio con/sin www → 400, una corrida en curso por proyecto (409, la colgada >15 min no traba), sin presupuesto → 429; el detalle con scores lado a lado, señales con quién va adelante y la tarea, sin diagnóstico propio el score viene null
+      taskDueDate.test.js                 # fecha límite: alta (pasada → 400, antes de aparecer → 400, con recurrencia → 400), PATCH /:id/due-date (quien delegó la fija y avisa, el responsable la cambia y avisa, null la quita, ajeno → 403, admin avisa a las dos partes, vía MCP solo el dueño, completada → 409) y la edición general (una vencida conserva su fecha)
       taskCompleteDirect.test.js          # completar directo una pendiente/pausada: no toca la tarea en curso, conserva lo trabajado de la pausada, duración opcional solo en la pendiente, sale de Backlog/Programadas, bloqueada → 400, vía MCP la tarea sigue siendo de quien era y la delegada a "cualquiera" queda del agente que la cierra
       taskSearch.test.js                  # búsqueda de tareas: filas recortadas, atajo "open", admin para ver las de otra persona, proyectos privados afuera
       cannibalResolution.test.js          # marcar/desmarcar un conflicto como resuelto (persona y agente), el split abierto/resuelto en la lectura del reporte con los conteos recalculados, y los permisos (canWrite)
@@ -134,6 +136,7 @@ frontend/
   src/tests/
     setup.js
     utils/
+      dueDate.test.js                     # fecha límite: textos de fmtDueDate (hoy/mañana/en 2 días/el viernes/venció ayer/hace N días), semáforo, effectiveDueDate (dueDate o publicación, la más próxima) y los atajos del selector según el día de la semana
       format.test.js                      # incluye fmtPublishDate (hoy/mañana/en 2 días/vencida) y publishToneClass (rojo/naranja/celeste)
       textSearch.test.js                  # búsqueda sin tildes del lado del browser (normalizeText/matchesSearch/matchesAnyField)
       linkify.test.jsx
@@ -154,6 +157,7 @@ frontend/
       finanzasMultiCheck.test.jsx       # "+ Agregar otro cheque": manda `checks` con la suma como monto, el monto cargado pasa al primer cheque, error si a uno le falta el monto, quitar el segundo vuelve al cheque simple; `checkGroupLabel`
       finanzasWithholding.test.jsx      # Registrar cobro → "Tiene retenciones": sugiere pendiente − recibido y lo manda aparte del monto, sigue al monto hasta que se edita a mano, destildado no manda nada, aviso si supera el pendiente
       finanzasCharts.test.jsx           # gráficos de Finanzas: `niceScale`/`fmtCompactMoney`, tooltip y tabla de facturado vs. cobrado, tramos de antigüedad que filtran Clientes, evolución del disponible plegada que se pide al abrir, selector de entidad de Resumen (`none`)
+      taskDueDateEditor.test.jsx        # fecha límite en el detalle: quien delegó la pone (endpoint propio, avisa a la otra parte), "Quitar" manda null, un ajeno la ve sin poder cambiarla (y sin fecha no ve nada), una completada no se cambia, el error del backend se muestra
       taskCommentsModalComplete.test.jsx # "Completar" en el detalle de la tarea: la pendiente pide duración opcional, en curso/pausada en un click, no aparece en ajenas/bloqueadas/completadas
       preferencesAgentFolders.test.jsx  # Preferencias → Agentes IA: secciones por carpeta (Sin carpeta al final), plegado recordado, fila que se despliega, Mover a… sin desplegar la fila, nueva carpeta con sugerencia de proyectos o por nombre, aviso al borrar una vinculada, token que nace en la carpeta, búsqueda
       agentShare.test.jsx               # agentes compartidos: insignia + "Agregar a mi cuenta" (nada sin shareUrl, propio solo insignia, el click no sube), el switch y el link del dueño (apagar conserva el link guardado, error del backend) y teamShareableAgents (solo de otros, en proyectos donde estoy, sin privados ajenos)
@@ -170,7 +174,7 @@ frontend/
       youtubeTermsNote.test.jsx         # conexión de YouTube: linkea los YouTube ToS, la Google Privacy Policy y /privacidad en pestaña aparte (YouTube Developer Policy III.A.1)
     pages/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
-      dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por publicación / más nuevas / más antiguas), grupos del Backlog (el proyecto con la publicación más próxima primero) y publishUrgency (rojo/naranja)
+      dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)
     hooks/
       useRoles.test.js
 ```

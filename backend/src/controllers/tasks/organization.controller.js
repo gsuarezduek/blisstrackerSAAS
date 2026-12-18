@@ -1,7 +1,9 @@
 const prisma = require('../../lib/prisma')
 const { todayString } = require('../../utils/dates')
-const { taskInclude, handleActiveTaskConflict } = require('./_shared')
+const { taskInclude, handleActiveTaskConflict, requestAgentId } = require('./_shared')
 const { getOrCreateWorkDay } = require('../../lib/workDay')
+const { isAdmin } = require('../../lib/projectAccess')
+const { parseDueDateInput, notifyDueChange } = require('../../lib/taskDueDate')
 
 async function starTask(req, res, next) {
   try {
@@ -123,6 +125,50 @@ async function bringToToday(req, res, next) {
   }
 }
 
+// Fecha límite (Task.dueDate) — PATCH /tasks/:id/due-date { dueDate: 'YYYY-MM-DD' | null }.
+// Endpoint propio, aparte de PATCH /tasks/:id, porque lo puede tocar MÁS gente que la
+// edición general: además del responsable y admin/owner, quien delegó la tarea
+// (createdById) — fijar o renegociar el plazo es justamente lo que hacen las dos partes
+// de una tarea delegada, y quien la creó no puede editar el resto (descripción,
+// proyecto). Avisa a la otra parte (lib/taskDueDate.js#notifyDueChange).
+// Vía MCP, como en editTask, un agente solo toca tareas de su dueño.
+async function setDueDate(req, res, next) {
+  try {
+    const requesterId = req.user.userId
+    const workspaceId = req.workspace.id
+    const tz = req.workspace.timezone
+    const taskId = Number(req.params.id)
+
+    const task = await prisma.task.findFirst({ where: { id: taskId, workDay: { workspaceId } } })
+    if (!task) return res.status(404).json({ error: 'Tarea no encontrada' })
+    const viaAgent = requestAgentId(req) !== null
+    const allowed = viaAgent
+      ? task.userId === requesterId
+      : (task.userId === requesterId || task.createdById === requesterId || isAdmin(req))
+    if (!allowed) return res.status(403).json({ error: 'Solo el responsable, quien delegó la tarea o un admin pueden cambiar su fecha límite' })
+    if (task.status === 'COMPLETED') return res.status(409).json({ error: 'No se puede cambiar la fecha límite de una tarea completada' })
+
+    if (req.body.dueDate === undefined) return res.status(400).json({ error: 'Falta dueDate (YYYY-MM-DD, o null para quitarla)' })
+    const today = todayString(tz)
+    const parsed = parseDueDateInput(req.body.dueDate, { today, scheduledFor: task.scheduledFor, current: task.dueDate })
+    if (parsed.error) return res.status(400).json({ error: parsed.error })
+
+    const updated = await prisma.task.update({
+      where: { id: taskId },
+      data: { dueDate: parsed.value },
+      include: taskInclude,
+    })
+    await notifyDueChange(prisma, {
+      task, prev: task.dueDate, next: parsed.value,
+      actorId: requesterId, actorName: req.user.name, workspaceId, today,
+    })
+    res.json(updated)
+  } catch (err) {
+    if (err.code === 'P2025') return res.status(404).json({ error: 'Tarea no encontrada' })
+    next(err)
+  }
+}
+
 async function moveToBacklog(req, res, next) {
   try {
     const userId = req.user.userId
@@ -145,4 +191,4 @@ async function moveToBacklog(req, res, next) {
   }
 }
 
-module.exports = { starTask, addToToday, bringToToday, moveToBacklog }
+module.exports = { starTask, addToToday, bringToToday, moveToBacklog, setDueDate }

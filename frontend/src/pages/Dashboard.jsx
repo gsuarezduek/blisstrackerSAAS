@@ -19,12 +19,12 @@ import AgentsWorkingStrip from '../components/dashboard/AgentsWorkingStrip'
 import TodayEventsCard from '../components/dashboard/TodayEventsCard'
 import useMyAgents from '../hooks/useMyAgents'
 import { useAuth } from '../context/AuthContext'
-import { completedMinutes, fmtMins, fmtPublishDate } from '../utils/format'
+import { completedMinutes, fmtMins, fmtDueDate, effectiveDueDate } from '../utils/format'
 import WorkedTime from '../components/ui/WorkedTime'
 import {
   SEGUIMIENTO_STATUS_PRIORITY, seguimientoSeenKey, loadSeguimientoSeen, seguimientoSignature, isSeguimientoNew,
   CompletedTaskRow, DailyInsightBlock, SeguimientoSection,
-  TODAY_SORT_OPTIONS, orderTodayTasks, groupBacklogByProject, publishUrgency, groupFutureTasks,
+  TODAY_SORT_OPTIONS, normalizeTodaySort, orderTodayTasks, groupBacklogByProject, dueUrgency, isOverdueOpen, groupFutureTasks,
 } from './DashboardParts'
 
 function todayLabel() {
@@ -39,7 +39,7 @@ function greeting() {
 
 const LATER_TAB_KEY = 'bliss_dashboard_later_tab'
 const BACKLOG_SORT_KEY = 'bliss_dashboard_backlog_sort' // 'desc' (más nuevas primero) | 'asc'
-const TODAY_SORT_KEY = 'bliss_dashboard_today_sort' // 'publish' (default) | 'desc' | 'asc'
+const TODAY_SORT_KEY = 'bliss_dashboard_today_sort' // 'due' (default; antes 'publish') | 'desc' | 'asc'
 
 // Sección del foco del día: título + contador + lista en una sola columna (tarjeta con
 // divisores). Reemplaza a la grilla de 2 columnas por estado, que zigzagueaba al leer.
@@ -88,12 +88,9 @@ export default function Dashboard() {
     setBacklogSortState(dir)
     try { localStorage.setItem(BACKLOG_SORT_KEY, dir) } catch { /* sin storage */ }
   }
-  // Orden de "Para hoy": por publicación más próxima (default) o por fecha de creación.
+  // Orden de "Para hoy": por fecha límite más próxima (default) o por fecha de creación.
   const [todaySort, setTodaySortState] = useState(() => {
-    try {
-      const v = localStorage.getItem(TODAY_SORT_KEY)
-      return TODAY_SORT_OPTIONS.some(o => o.key === v) ? v : 'publish'
-    } catch { return 'publish' }
+    try { return normalizeTodaySort(localStorage.getItem(TODAY_SORT_KEY)) } catch { return 'due' }
   })
   function setTodaySort(key) {
     setTodaySortState(key)
@@ -453,11 +450,12 @@ export default function Dashboard() {
   // sugerencia de NowCard, no para esta lista.
   const backlogByProject = useMemo(() => groupBacklogByProject(allBacklog, backlogSort), [allBacklog, backlogSort])
 
-  // Contenido que publica en 2 días o menos (o ya vencido): pinta el punto de las pestañas
-  // y, si está en el Backlog, levanta un aviso para traerlo a hoy — en el depósito, agrupado
-  // por proyecto, una pieza de mañana podía pasar sin que nadie la viera.
-  const todayUrgency = useMemo(() => publishUrgency(todayTasks), [todayTasks])
-  const backlogUrgency = useMemo(() => publishUrgency(allBacklog), [allBacklog])
+  // Lo que vence en 2 días o menos (o ya venció) — fecha límite o publicación de
+  // Contenido, ver effectiveDueDate: pinta el punto de las pestañas y, si está en el
+  // Backlog, levanta un aviso para traerlo a hoy — en el depósito, agrupado por proyecto,
+  // algo que vence mañana podía pasar sin que nadie lo viera.
+  const todayUrgency = useMemo(() => dueUrgency(todayTasks), [todayTasks])
+  const backlogUrgency = useMemo(() => dueUrgency(allBacklog), [allBacklog])
   const [bringingUrgent, setBringingUrgent] = useState(false)
 
   // De a una, no en paralelo: add-to-today puede crear la jornada de hoy y no conviene
@@ -496,6 +494,9 @@ export default function Dashboard() {
   // Lista de la pestaña activa de Seguimiento (Seguidas / Delegadas)
   const seguimientoSource = seguimientoTab === 'SEGUIDAS' ? followedTasks : delegated
 
+  // Delegadas que vencieron sin completarse: la pregunta "¿lo que encargué llega?".
+  const delegatedOverdueCount = useMemo(() => delegated.filter(t => isOverdueOpen(t)).length, [delegated])
+
   // Cuántas bloqueadas hay entre Seguidas + Delegadas — necesitan atención primero.
   const seguimientoBlockedCount = useMemo(
     () => followedTasks.filter(t => t.status === 'BLOCKED').length + delegated.filter(t => t.status === 'BLOCKED').length,
@@ -528,8 +529,10 @@ export default function Dashboard() {
 
   // Estados presentes (para los pills de filtro)
   const seguimientoStatuses = useMemo(() => {
-    const order = ['ALL', 'PENDING', 'IN_PROGRESS', 'PAUSED', 'BLOCKED', 'COMPLETED']
+    // 'OVERDUE' no es un estado sino un filtro: las abiertas con la fecha límite pasada.
+    const order = ['ALL', 'OVERDUE', 'PENDING', 'IN_PROGRESS', 'PAUSED', 'BLOCKED', 'COMPLETED']
     const present = new Set(seguimientoSource.map(t => t.status))
+    if (seguimientoSource.some(t => isOverdueOpen(t))) present.add('OVERDUE')
     return order.filter(s => s === 'ALL' || present.has(s))
   }, [seguimientoSource])
 
@@ -537,7 +540,7 @@ export default function Dashboard() {
   const filteredSeguimientoByProject = useMemo(() => {
     if (delegatedFilter === 'ALL') return seguimientoByProject
     return seguimientoByProject
-      .map(g => ({ ...g, tasks: g.tasks.filter(t => t.status === delegatedFilter) }))
+      .map(g => ({ ...g, tasks: g.tasks.filter(t => delegatedFilter === 'OVERDUE' ? isOverdueOpen(t) : t.status === delegatedFilter) }))
       .filter(g => g.tasks.length > 0)
   }, [seguimientoByProject, delegatedFilter])
   const hasActiveTask = !!activeTask
@@ -553,9 +556,13 @@ export default function Dashboard() {
 
   // Visibilidad del botón bulk: en Delegadas sin filtro, solo si hay completadas
   // que borrar (si no, no hay nada que el botón "Borrar completadas" pueda hacer).
-  const showSeguimientoBulkButton = seguimientoTab === 'DELEGADAS' && delegatedFilter === 'ALL'
-    ? delegatedCompletedCount > 0
-    : filteredSeguimientoByProject.length > 0
+  // Con el filtro "Vencida" no hay borrado en bulk: no es un estado que el backend
+  // entienda, y lo vencido es justamente lo que hay que seguir mirando.
+  const showSeguimientoBulkButton = delegatedFilter === 'OVERDUE'
+    ? false
+    : seguimientoTab === 'DELEGADAS' && delegatedFilter === 'ALL'
+      ? delegatedCompletedCount > 0
+      : filteredSeguimientoByProject.length > 0
 
   // Borrar/dejar de seguir en bulk — mismo botón para ambas pestañas, apunta al endpoint
   // correspondiente (dismiss de Delegadas o unfollow de Seguidas). En Delegadas sin un
@@ -697,6 +704,13 @@ export default function Dashboard() {
     if (laterTab === 'completadas' && completedHistory.length === 0 && !completedLoading && completedSkip === 0) loadCompletedHistory(0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [laterTab])
+
+  function goToDelegatedOverdue() {
+    setLaterTab('seguimiento')
+    setSeguimientoTab('DELEGADAS')
+    setDelegatedFilter('OVERDUE')
+    setTimeout(() => laterRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
+  }
 
   function goToSeguimiento() {
     setLaterTab('seguimiento')
@@ -864,6 +878,18 @@ export default function Dashboard() {
             </button>
           )}
 
+          {/* Aviso: algo que delegué venció sin completarse */}
+          {delegatedOverdueCount > 0 && (
+            <button onClick={goToDelegatedOverdue}
+              className="w-full flex items-center gap-3 text-left rounded-xl border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-900/20 px-4 py-3 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors">
+              <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
+              <span className="text-sm text-red-800 dark:text-red-300 flex-1">
+                {delegatedOverdueCount === 1 ? 'Una tarea que delegaste venció sin completarse' : `${delegatedOverdueCount} tareas que delegaste vencieron sin completarse`}
+              </span>
+              <span className="text-sm font-semibold text-red-700 dark:text-red-300">Ver →</span>
+            </button>
+          )}
+
           {/* Aviso: un agente se trabó y pide ayuda (la tarea sigue a mi nombre) */}
           {agentBlockedCount > 0 && (
             <button onClick={goToAgents}
@@ -876,11 +902,15 @@ export default function Dashboard() {
             </button>
           )}
 
-          {/* Aviso: Contenido que publica en 2 días o menos y sigue en el Backlog */}
+          {/* Aviso: algo que vence en 2 días o menos (fecha límite o publicación) y sigue en el Backlog */}
           {backlogUrgency.tasks.length > 0 && (() => {
             const n = backlogUrgency.tasks.length
             const red = backlogUrgency.level === 'red'
-            const first = n === 1 ? fmtPublishDate(backlogUrgency.tasks[0].contentPiece.scheduledDate) : null
+            // Si son todas piezas de Contenido sin fecha límite propia, se nombran como
+            // piezas ("publica…"); si hay alguna con dueDate, como tareas ("vence…").
+            const allContent = backlogUrgency.content === n
+            const firstTask = backlogUrgency.tasks[0]
+            const firstInfo = n === 1 ? fmtDueDate(effectiveDueDate(firstTask)) : null
             return (
               <div className={`w-full flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-3 ${red
                 ? 'border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-900/20'
@@ -888,8 +918,12 @@ export default function Dashboard() {
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${red ? 'bg-red-500' : 'bg-orange-500'}`} />
                 <span className={`text-sm flex-1 min-w-[12rem] ${red ? 'text-red-800 dark:text-red-300' : 'text-orange-800 dark:text-orange-300'}`}>
                   {n === 1
-                    ? `Una pieza de Contenido ${first.text} y sigue en el Backlog`
-                    : `${n} piezas de Contenido publican en 2 días o menos${backlogUrgency.urgent ? ' (o ya se pasaron)' : ''} y siguen en el Backlog`}
+                    ? (allContent
+                        ? `Una pieza de Contenido ${firstInfo.text.replace(/^vence/, 'publica').replace(/^venció/, 'se publicaba')} y sigue en el Backlog`
+                        : `Una tarea ${firstInfo.text} y sigue en el Backlog`)
+                    : allContent
+                      ? `${n} piezas de Contenido publican en 2 días o menos${backlogUrgency.urgent ? ' (o ya se pasaron)' : ''} y siguen en el Backlog`
+                      : `${n} tareas vencen en 2 días o menos${backlogUrgency.urgent ? ' (o ya vencieron)' : ''} y siguen en el Backlog`}
                 </span>
                 <span className="flex items-center gap-3">
                   <button type="button" onClick={goToBacklog}
@@ -926,9 +960,9 @@ export default function Dashboard() {
               onChange={setLaterTab}
               tabs={[
                 { key: 'hoy', label: 'Para hoy', count: todayTasks.length, alert: todayUrgency.level,
-                  alertLabel: todayUrgency.level ? 'Hay contenido que publica pronto' : undefined },
+                  alertLabel: todayUrgency.level ? 'Hay tareas que vencen pronto' : undefined },
                 { key: 'backlog', label: 'Backlog', count: allBacklog.length, alert: backlogUrgency.level,
-                  alertLabel: backlogUrgency.level ? 'Hay contenido que publica pronto' : undefined },
+                  alertLabel: backlogUrgency.level ? 'Hay tareas que vencen pronto' : undefined },
                 { key: 'programadas', label: 'Programadas', count: futureGroups.series.length + futureGroups.single.length },
                 // Solo si tengo agentes conectados o alguno tiene tareas (ej. tokens ya revocados).
                 ...(myAgents.length > 0 || agentTasks.length > 0
@@ -1163,6 +1197,10 @@ export default function Dashboard() {
           onTaskEdited={updated => {
             handleUpdateTask(updated)
             setCompletedHistory(prev => prev.map(t => t.id === updated.id ? { ...t, ...updated } : t))
+            // Seguimiento: la fecha límite de una delegada cambiada desde el detalle tiene
+            // que mover el aviso "venció sin completarse" sin esperar al refresco de 60s.
+            setDelegated(prev => prev.map(t => t.id === updated.id ? { ...t, ...updated } : t))
+            setFollowedTasks(prev => prev.map(t => t.id === updated.id ? { ...t, ...updated } : t))
             setCommentTask(updated)
           }}
           onTaskDeleted={id => { handleDeleteTask(id); setCompletedHistory(prev => prev.filter(t => t.id !== id)); setDelegated(prev => prev.filter(t => t.id !== id)); setFollowedTasks(prev => prev.filter(t => t.id !== id)) }}

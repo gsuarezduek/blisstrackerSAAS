@@ -7,10 +7,11 @@ import { avatarUrl } from '../utils/avatarUrl'
 import HowToButton from './HowToButton'
 import { useTaskFileUpload, MAX_FILE_BYTES, fmtMb } from './taskFileUpload'
 import { fmtBytes, iconFor } from '../lib/fileIcons'
-import { TriangleAlert, Lightbulb, Paperclip, Repeat, CalendarDays, ListChecks } from 'lucide-react'
+import { TriangleAlert, Lightbulb, Paperclip, Repeat, CalendarDays, ListChecks, AlarmClock } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
 import { useChecklistTemplates } from './dashboard/ChecklistTemplates'
+import DueDatePicker from './dashboard/DueDatePicker'
 
 const MONTH_NAMES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 
@@ -140,7 +141,7 @@ function getGtdWarning(desc) {
   return null
 }
 
-export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultProject, alertaGTD, defaultDescription }) {
+export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultProject, alertaGTD, defaultDescription, defaultDueDate }) {
   const { user } = useAuth()
   const { labelFor } = useRoles()
   const [description, setDescription] = useState(defaultDescription || '')
@@ -173,6 +174,10 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
   // junto con la tarea, no después de crearla. En una tarea recurrente quedan como
   // plantilla de la serie y cada ocurrencia nace con ellas sin tildar.
   const [showChecklist, setShowChecklist] = useState(false)
+  // Fecha límite real (Task.dueDate): para cuándo TIENE que estar. Plegada por default:
+  // la mayoría de las tareas no tiene una, y GTD insiste en no inventarlas.
+  const [dueDate, setDueDate] = useState(defaultDueDate || '')
+  const [showDue, setShowDue] = useState(!!defaultDueDate)
   const [checklistText, setChecklistText] = useState('')
   const [frequency, setFrequency] = useState('weekly') // daily | weekly | monthly | annual
   const [weekdays, setWeekdays] = useState([]) // 0=domingo … 6=sábado (solo weekly)
@@ -347,6 +352,7 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
       // El backend parte por líneas y limpia viñetas (lib/taskChecklist.js), así que
       // se manda el texto crudo.
       if (checklistText.trim()) body.checklist = checklistText
+      if (dueDate && taskMode !== 'recurring') body.dueDate = dueDate
       if (taskMode === 'future') {
         body.scheduledFor = scheduledDate
       } else if (taskMode === 'recurring') {
@@ -386,7 +392,9 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
     if (taskMode === 'future') {
       if (!scheduledDate) return 'Elegí la fecha en que debe aparecer la tarea.'
       if (scheduledDate <= todayStr) return 'La fecha debe ser posterior a hoy.'
+      if (dueDate && dueDate < scheduledDate) return 'La fecha límite no puede ser anterior al día en que aparece la tarea.'
     }
+    if (dueDate && taskMode !== 'recurring' && dueDate < todayStr) return 'La fecha límite no puede ser anterior a hoy.'
     if (taskMode === 'recurring') {
       if (frequency === 'weekly' && weekdays.length === 0) return 'Elegí al menos un día de la semana.'
       if ((frequency === 'monthly' || frequency === 'annual') && !recurDate) return 'Elegí desde el calendario el día en que se repite.'
@@ -635,6 +643,30 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
                 className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
               >
                 <Icon as={ListChecks} size={14} />Agregar subtareas
+              </button>
+            )}
+          </div>
+
+          {/* Fecha límite (Task.dueDate) — distinta de "Tarea futura", que dice cuándo aparece */}
+          <div>
+            {taskMode === 'recurring' ? (
+              showDue && <p className="text-[11px] text-gray-400 dark:text-gray-500">Una tarea recurrente todavía no lleva fecha límite.</p>
+            ) : showDue ? (
+              <>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Fecha límite</label>
+                <DueDatePicker value={dueDate} onChange={setDueDate}
+                  min={taskMode === 'future' && scheduledDate > todayStr ? scheduledDate : todayStr} />
+                <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+                  Solo si hay una fecha real: una entrega al cliente, una publicación, un plazo acordado. Te avisamos cuando se acerque.
+                </p>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowDue(true)}
+                className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+              >
+                <Icon as={AlarmClock} size={14} />Poner fecha límite
               </button>
             )}
           </div>

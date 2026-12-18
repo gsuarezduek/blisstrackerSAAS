@@ -15,6 +15,7 @@
 | `0 8 * * 1` (lunes 08:00) | ART | Aviso semanal de Productividad por mail a admins/owners (solo si hay personas en alerta) |
 | `15 8 * * 1` (lunes 08:15) | ART | Aviso semanal de **Prioridades** (Marketing) por mail a admins/owners. **Hoy no manda nada**: sigue la visibilidad de la pestaña, que está oculta en el código (`MARKETING_HIDDEN_SECTIONS` en `lib/marketingSections.js`); también se saltea los workspaces que la apagaron en Preferencias |
 | `0 8 * * *` (diario 08:00) | ART | Recordatorios de Ventas: email al responsable con próximas acciones para hoy/vencidas (solo workspaces con flag `ventas`, dedup diario) |
+| `10 8 * * *` (diario 08:10) | ART | **Resumen de vencimientos** (`taskDueDigest`, `services/taskDueDigest.service.js`): una notificación `TASK_DUE` por persona con lo que vence hoy y lo vencido, y a quien delegó un aviso por cada tarea que venció ayer sin completarse. Idempotente por día (workspaces `active`/`trialing`) |
 | `5 8 * * *` (diario 08:05) | ART | Motor de reglas de WhatsApp: reabre conversaciones vencidas con plantillas según criterios configurados (solo workspaces con flags `ventas` **y** `whatsapp`) |
 | `0 2 * * *` (diario 02:00) | ART | Acumulación automática de vacaciones (regla "+N días cada M meses" por aniversario de ingreso, solo workspaces con `vacationAccrualEnabled`) |
 | `0 3 * * *` (diario 03:00) | ART | Regla del plan Gratis (`reconcileWorkspaceTier`): trials vencidos, `active`, `past_due` y los `cancelled` con la suscripción Pro terminada pasan a `active` (≤ límite) o `past_due` (> límite) |

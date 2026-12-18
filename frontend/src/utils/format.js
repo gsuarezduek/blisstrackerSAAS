@@ -165,6 +165,76 @@ export function publishToneClass(info) {
   return 'text-sky-700 dark:text-sky-300'
 }
 
+// ── Fecha límite (Task.dueDate) ─────────────────────────────────────────────
+// Para cuándo TIENE que estar una tarea — distinta de scheduledFor, que dice cuándo
+// aparece. Mismo semáforo que la publicación de Contenido: rojo si vence hoy o ya
+// venció, naranja si vence mañana o pasado. Criterio del backend en lib/taskDueDate.js.
+
+const WEEKDAY = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+
+// Días entre hoy (zona ART) y una fecha "YYYY-MM-DD", comparando como fechas puras.
+function daysFromToday(dateStr, now) {
+  return Math.round((Date.parse(`${dateStr}T00:00:00Z`) - Date.parse(`${dayKey(now)}T00:00:00Z`)) / 86400000)
+}
+
+// Devuelve { days, text, urgent, soon } o null.
+//   text — "vence hoy" / "vence mañana" / "vence en 2 días" / "vence el viernes" (dentro
+//          de la semana) / "vence el 28 oct"; vencida: "venció ayer" / "venció hace 3
+//          días" / "venció el 2 dic".
+export function fmtDueDate(dateStr, now = new Date()) {
+  if (!dateStr) return null
+  const days = daysFromToday(dateStr, now)
+  const sameYear = dateStr.slice(0, 4) === dayKey(now).slice(0, 4)
+  const dateLabel = new Date(`${dateStr}T12:00:00`).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })
+  let text
+  if (days === 0) text = 'vence hoy'
+  else if (days === 1) text = 'vence mañana'
+  else if (days === 2) text = 'vence en 2 días'
+  else if (days > 2 && days < 7) text = `vence el ${WEEKDAY[new Date(`${dateStr}T12:00:00`).getDay()]}`
+  else if (days >= 7) text = `vence el ${dateLabel}`
+  else if (days === -1) text = 'venció ayer'
+  else if (days > -7) text = `venció hace ${-days} días`
+  else text = `venció el ${dateLabel}`
+  return { days, text, urgent: days <= 0, soon: days === 1 || days === 2 }
+}
+
+// Clases del chip de fecha límite: rojo / naranja / gris (lo lejano no grita).
+export function dueToneClass(info) {
+  if (info?.urgent) return 'text-red-600 dark:text-red-400 font-medium'
+  if (info?.soon) return 'text-orange-600 dark:text-orange-400 font-medium'
+  return 'text-gray-500 dark:text-gray-400'
+}
+
+// Fecha límite EFECTIVA de una tarea: su dueDate, o la publicación de la pieza de
+// Contenido vinculada (que funciona como vencimiento), la más próxima si tiene las dos.
+// Es el criterio único que usan el orden "Por fecha límite", los puntos de las pestañas
+// y el aviso del Backlog — una sola lógica de urgencia, no una por módulo.
+export function effectiveDueDate(task) {
+  const a = task?.dueDate || null
+  const b = task?.contentPiece?.scheduledDate || null
+  if (a && b) return a < b ? a : b
+  return a || b
+}
+
+// "Hoy" en ART como "YYYY-MM-DD" (para el `min` de los <input type="date">).
+export function todayYMD(now = new Date()) { return dayKey(now) }
+
+// Atajos del selector de fecha límite: Hoy, Mañana, el viernes de esta semana (o el
+// de la próxima si hoy ya es viernes o fin de semana) y el lunes que viene.
+export function dueDateShortcuts(now = new Date()) {
+  const today = dayKey(now)
+  const add = n => new Date(Date.parse(`${today}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay() // 0=domingo
+  const toFriday = dow < 5 ? 5 - dow : 12 - dow
+  const toMonday = ((8 - dow) % 7) || 7
+  return [
+    { key: 'today', label: 'Hoy', value: today },
+    { key: 'tomorrow', label: 'Mañana', value: add(1) },
+    { key: 'friday', label: 'Viernes', value: add(toFriday) },
+    { key: 'monday', label: 'Próx. lunes', value: add(toMonday) },
+  ]
+}
+
 // Progreso del checklist de subtareas de una tarea: "2 de 4". Los ítems vienen en el
 // taskInclude del backend (no hay contadores desnormalizados), así que el cálculo es
 // local. Devuelve null si la tarea no tiene subtareas — el badge simplemente no se

@@ -17,6 +17,7 @@ const { formatAgentName } = require('../../lib/agentTasks')
 const { getOrCreateWorkDay, rehomeToTodayData } = require('../../lib/workDay')
 const { sendPushToUser } = require('../../services/pushNotification.service')
 const { notifyAgentOfNewsInBackground } = require('../../services/agentNotify.service')
+const { parseDueDateInput, notifyDueChange } = require('../../lib/taskDueDate')
 
 // Resuelve @menciones de un texto contra los miembros activos del workspace (cualquiera
 // puede ser mencionado en una tarea, sea o no su responsable — la etiqueta de proyecto/
@@ -125,6 +126,15 @@ async function create(req, res, next) {
     }
     // Una fecha futura igual o anterior a hoy es una tarea normal.
     if (scheduledFor && scheduledFor <= today) scheduledFor = null
+
+    // Fecha límite real (lib/taskDueDate.js). En una recurrente todavía no: el
+    // vencimiento por ocurrencia ("vence N días después de aparecer") es otra feature.
+    const due = parseDueDateInput(req.body.dueDate, { today, scheduledFor })
+    if (due.error) return res.status(400).json({ error: due.error })
+    const dueDate = due.skip ? null : due.value
+    if (dueDate && req.body.recurrence) {
+      return res.status(400).json({ error: 'Una tarea recurrente todavía no puede tener fecha límite' })
+    }
 
     // Bloqueo horario opcional en el Calendario (ver Task.scheduledTime en
     // schema.prisma) — aplica igual a tareas normales, futuras y recurrentes.
@@ -286,6 +296,7 @@ async function create(req, res, next) {
           workDayId: workDay.id,
           createdById: userId !== requesterId ? requesterId : null,
           scheduledFor: scheduledFor || null,
+          dueDate,
           scheduledTime,
           scheduledDurationMins,
           checklist: checklistCreateData(checklistTexts),
@@ -945,6 +956,19 @@ async function editTask(req, res, next) {
       data.scheduledFor = scheduledFor
     }
 
+    // ── Fecha límite ── (lib/taskDueDate.js). Una tarea completada conserva la suya
+    // como historial: cambiarla después reescribiría si se entregó a tiempo.
+    const dueParsed = parseDueDateInput(req.body.dueDate, {
+      today: todayString(tz),
+      scheduledFor: data.scheduledFor !== undefined ? data.scheduledFor : task.scheduledFor,
+      current: task.dueDate,
+    })
+    if (dueParsed.error) return res.status(400).json({ error: dueParsed.error })
+    if (!dueParsed.skip && dueParsed.value !== task.dueDate) {
+      if (task.status === 'COMPLETED') return res.status(409).json({ error: 'No se puede cambiar la fecha límite de una tarea completada' })
+      data.dueDate = dueParsed.value
+    }
+
     // ── Bloqueo horario en el Calendario ── (ver Task.scheduledTime) — editable en
     // cualquier tarea (normal, futura o una instancia recurrente puntual; no toca la
     // plantilla). `scheduledTime: null` lo saca del calendario.
@@ -1025,6 +1049,16 @@ async function editTask(req, res, next) {
         },
       })
       sendPushToUser({ userId: data.userId, workspaceId, type: 'TASK_MENTION', taskId: id, message: `${req.user.name} ${message}` }).catch(() => {})
+    }
+
+    // Fecha límite cambiada: avisa a la otra parte de una tarea delegada. Si en la misma
+    // edición se reasignó, el nuevo responsable ya recibió el aviso de asignación (y ve
+    // la fecha en la tarea): no se le suma otro.
+    if (data.dueDate !== undefined && data.userId == null) {
+      await notifyDueChange(prisma, {
+        task: { ...task, ...data, id }, prev: task.dueDate, next: data.dueDate,
+        actorId: requesterId, actorName: req.user.name, workspaceId, today: todayString(tz),
+      })
     }
 
     const updated = await prisma.task.findUnique({ where: { id }, include: taskInclude })

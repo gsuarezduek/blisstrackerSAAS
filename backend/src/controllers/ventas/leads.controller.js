@@ -383,6 +383,10 @@ async function createTaskForAction({ req, workspaceId, tz, lead, action, request
       workDayId:   workDay.id,
       createdById: action.ownerId !== requesterId ? requesterId : null,
       scheduledFor,
+      // La fecha de la acción es un vencimiento, no solo el día en que aparece: con
+      // dueDate la tarea se pinta en el semáforo del Dashboard y entra al resumen diario
+      // (lib/taskDueDate.js). Una acción con fecha pasada nace vencida, que es lo que es.
+      dueDate:     dueStr,
     },
   })
 }

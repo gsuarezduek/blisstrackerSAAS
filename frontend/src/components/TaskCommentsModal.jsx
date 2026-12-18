@@ -11,6 +11,7 @@ import MessageReactionPicker from './chat/MessageReactionPicker'
 import { groupReactions } from './chat/reactions'
 import { useTaskFileUpload } from './taskFileUpload'
 import TaskChecklist from './dashboard/TaskChecklist'
+import TaskDueDateEditor from './dashboard/TaskDueDateEditor'
 import { fmtBytes, iconFor } from '../lib/fileIcons'
 
 // Miniatura de un adjunto: la liviana que generó el browser al subirlo a la
@@ -54,8 +55,11 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
   // el modal lo abren varias pantallas y no todas refrescan su copia de la tarea. Al
   // padre se le avisa con onTaskEdited, que es lo que actualiza el badge "2/4" de su lista.
   const [localChecklist, setLocalChecklist] = useState(null)
+  // Fecha límite cambiada desde acá (TaskDueDateEditor): mismo motivo que los dos de arriba.
+  const [localDue, setLocalDue] = useState(undefined)
   const taskBase = completedData?.id === taskProp.id ? { ...taskProp, ...completedData } : taskProp
-  const task = localChecklist ? { ...taskBase, checklist: localChecklist } : taskBase
+  const taskChecked = localChecklist ? { ...taskBase, checklist: localChecklist } : taskBase
+  const task = localDue !== undefined ? { ...taskChecked, dueDate: localDue } : taskChecked
   const [comments, setComments]   = useState([])
   const [loading, setLoading]     = useState(true)
   const [text, setText]           = useState('')
@@ -825,6 +829,8 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
                 Completada el {fmtDate(task.completedAt)}
               </p>
             )}
+            {/* Fecha límite — endpoint propio, también para quien delegó la tarea */}
+            <TaskDueDateEditor task={task} onSaved={data => { setLocalDue(data.dueDate ?? null); onTaskEdited?.(data) }} />
           </div>
 
           {/* Subtareas (checklist) — ver TaskChecklist.jsx: no son Task, son texto + tilde */}

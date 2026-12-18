@@ -31,6 +31,8 @@ const PUSH_TITLE = {
   BLOCKED:      'Tarea bloqueada',
   UNBLOCKED:    'Tarea desbloqueada',
   CHAT_MENTION: 'Chat',
+  TASK_DUE:     'Vencimientos',
+  TASK_DUE_CHANGED: 'Fecha límite',
 }
 
 // Envía un push a todos los dispositivos registrados de un usuario en un

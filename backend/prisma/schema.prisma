@@ -1155,6 +1155,11 @@ model Task {
   // Mientras scheduledFor > hoy la tarea NO aparece en el foco/backlog; al llegar la fecha se
   // engancha al workday del día y se setea scheduledFor = null (activación perezosa + cron).
   scheduledFor          String?
+  // Fecha límite real ("YYYY-MM-DD", zona del workspace): para cuándo TIENE que estar.
+  // Distinta de scheduledFor (cuándo APARECE): no esconde nada, solo avisa cada vez más
+  // fuerte. null = sin vencimiento. Completar no la borra (queda el historial de si se
+  // entregó a tiempo). Criterio de validación y avisos en lib/taskDueDate.js.
+  dueDate               String?
   // Bloqueo horario opcional en el módulo Calendario. "HH:MM" en timezone del workspace;
   // null = la tarea no ocupa ninguna franja. Aplica a tareas normales (de hoy) y futuras
   // por igual — ver availability.service.js: cuando activateDueTasks limpia scheduledFor,
@@ -1232,6 +1237,7 @@ model Task {
   @@index([projectId])
   @@index([workDayId])
   @@index([userId, scheduledFor])
+  @@index([userId, dueDate])
   @@index([recurrenceId])
   @@index([status, completedAt])
   @@index([contentPieceId])
@@ -1449,6 +1455,8 @@ enum NotificationType {
   CALENDAR_CONNECTION
   YOUTUBE_DATA // los datos de YouTube de un proyecto tienen fecha de borrado (services/youtubeRetention.service.js)
   MAILING_LAUNCHED
+  TASK_DUE // resumen diario de vencimientos (services/taskDueDigest.service.js)
+  TASK_DUE_CHANGED // alguien cambió el vencimiento de una tarea delegada (lib/taskDueDate.js)
 }
 
 model Notification {

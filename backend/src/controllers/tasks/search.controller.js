@@ -53,6 +53,7 @@ function shapeRow(t) {
   // Mismo formato "<token> · <nombre declarado>" que el resto de la app.
   if (t.agent || t.agentName) row.agent = formatAgentName(t.agent, t.agentName)
   if (t.scheduledFor) row.scheduledFor = t.scheduledFor
+  if (t.dueDate) row.dueDate = t.dueDate
   if (t.isBacklog) row.isBacklog = true
   if (t.starred) row.starred = t.starred
   if (t.blockedReason) row.blockedReason = t.blockedReason
@@ -129,7 +130,7 @@ async function searchTasks(req, res, next) {
       select: {
         id: true, description: true, status: true, userId: true, createdAt: true,
         completedAt: true, startedAt: true, pausedMinutes: true, minutesOverride: true,
-        scheduledFor: true, isBacklog: true, starred: true, blockedReason: true,
+        scheduledFor: true, dueDate: true, isBacklog: true, starred: true, blockedReason: true,
         isAgentTask: true, agentName: true,
         project: { select: { id: true, name: true } },
         user: { select: { name: true } },

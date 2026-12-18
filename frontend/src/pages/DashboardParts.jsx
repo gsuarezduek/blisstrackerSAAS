@@ -2,8 +2,8 @@ import { useState, useRef, memo } from 'react'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { avatarUrl } from '../utils/avatarUrl'
 import UserLink from '../components/UserLink'
-import { completedMinutes, fmtMins, completedDuration, fmtCreatedAt, createdAtTitle, fmtPublishDate } from '../utils/format'
-import { MessageSquare, X, Check, TriangleAlert, Target, CircleCheck, Lightbulb, ThumbsUp, ThumbsDown, ChevronDown } from 'lucide-react'
+import { completedMinutes, fmtMins, completedDuration, fmtCreatedAt, createdAtTitle, fmtDueDate, effectiveDueDate, dueToneClass } from '../utils/format'
+import { MessageSquare, X, Check, TriangleAlert, Target, CircleCheck, Lightbulb, ThumbsUp, ThumbsDown, ChevronDown, AlarmClock } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
 
 function fmtShortDate(iso) {
@@ -15,30 +15,38 @@ function fmtShortDate(iso) {
 
 // ── Orden de "Para hoy" y del Backlog ───────────────────────────────────────
 // Funciones puras (sin React) para que el orden se pueda testear sin montar el Dashboard
-// (tests/pages/dashboardOrder.test.js). "Por publicación" = las tareas de Contenido con
-// fecha de publicación (Task.contentPiece.scheduledDate, "YYYY-MM-DD") primero, la más
-// próxima arriba; el resto después, en el orden que se pida.
-const hasPublishDate = t => !!t.contentPiece?.scheduledDate
-const byPublishDate = (a, b) => a.contentPiece.scheduledDate.localeCompare(b.contentPiece.scheduledDate)
+// (tests/pages/dashboardOrder.test.js). "Por fecha límite" = las tareas con fecha límite
+// EFECTIVA (Task.dueDate, o la publicación de la pieza de Contenido vinculada — ver
+// effectiveDueDate en utils/format.js) primero, la más próxima (o más vencida) arriba;
+// el resto después, en el orden que se pida. Antes era "Por publicación" y miraba solo
+// Contenido: la fecha límite general lo generalizó en vez de sumar un orden paralelo.
+const hasDue = t => !!effectiveDueDate(t)
+const byDue = (a, b) => effectiveDueDate(a).localeCompare(effectiveDueDate(b))
 const byCreatedAt = dir => (a, b) => dir * (new Date(a.createdAt) - new Date(b.createdAt))
 
-function publishFirst(list, restSort) {
-  return [...list.filter(hasPublishDate).sort(byPublishDate), ...list.filter(t => !hasPublishDate(t)).sort(restSort)]
+function dueFirst(list, restSort) {
+  return [...list.filter(hasDue).sort(byDue), ...list.filter(t => !hasDue(t)).sort(restSort)]
 }
 
 export const TODAY_SORT_OPTIONS = [
-  { key: 'publish', label: 'Por publicación' },
+  { key: 'due', label: 'Por fecha límite' },
   { key: 'desc', label: 'Más nuevas' },
   { key: 'asc', label: 'Más antiguas' },
 ]
 
+// La preferencia guardada en localStorage puede ser la vieja 'publish' ("Por
+// publicación"), que es la misma opción con otro nombre.
+export function normalizeTodaySort(v) {
+  if (v === 'publish') return 'due'
+  return TODAY_SORT_OPTIONS.some(o => o.key === v) ? v : 'due'
+}
+
 // "Para hoy": pausadas primero siempre (ya tienen trabajo invertido) y, dentro de cada
-// grupo, el orden elegido. Con "publish" el resto va newest-first. Antes mandaba solo el
-// newest-first y, como las piezas se suelen crear en orden de publicación, la que salía
-// más tarde quedaba arriba.
-export function orderTodayTasks(tasks, sort = 'publish') {
-  const order = list => sort === 'publish'
-    ? publishFirst(list, byCreatedAt(-1))
+// grupo, el orden elegido. Con "due" el resto va newest-first. Este orden también decide
+// la sugerencia de NowCard (todayTasks[0]): lo vencido o lo que vence hoy queda primero.
+export function orderTodayTasks(tasks, sort = 'due') {
+  const order = list => (sort === 'due' || sort === 'publish')
+    ? dueFirst(list, byCreatedAt(-1))
     : [...list].sort(byCreatedAt(sort === 'asc' ? 1 : -1))
   return [
     ...order(tasks.filter(t => t.status === 'PAUSED')),
@@ -46,33 +54,43 @@ export function orderTodayTasks(tasks, sort = 'publish') {
   ]
 }
 
-// Backlog agrupado por proyecto. Las tareas de Contenido van primero por publicación más
-// próxima y el resto por creación según el toggle ('desc' | 'asc'). Los grupos salen en
-// el orden de su primera tarea, así que el proyecto con la publicación más cercana queda
+// Backlog agrupado por proyecto. Lo que tiene fecha límite va primero (la más próxima
+// arriba) y el resto por creación según el toggle ('desc' | 'asc'). Los grupos salen en
+// el orden de su primera tarea, así que el proyecto con el vencimiento más cercano queda
 // primero (lo fija un test).
 export function groupBacklogByProject(tasks, sort = 'desc') {
   const map = new Map()
-  for (const t of publishFirst(tasks, byCreatedAt(sort === 'asc' ? 1 : -1))) {
+  for (const t of dueFirst(tasks, byCreatedAt(sort === 'asc' ? 1 : -1))) {
     if (!map.has(t.project.id)) map.set(t.project.id, { project: t.project, tasks: [] })
     map.get(t.project.id).tasks.push(t)
   }
   return [...map.values()]
 }
 
-// Contenido que publica pronto: `urgent` = hoy o ya vencida, `soon` = mañana o en 2 días
-// (mismo criterio que fmtPublishDate). `level` es el color del punto de la pestaña.
-export function publishUrgency(tasks, now = new Date()) {
+// Lo que vence pronto, con fecha límite efectiva: `urgent` = hoy o ya vencida, `soon` =
+// mañana o en 2 días (mismo criterio que fmtDueDate). `level` es el color del punto de la
+// pestaña; `content` cuenta cuántas de las urgentes son piezas de Contenido sin dueDate
+// propio (el aviso del Backlog las nombra como "piezas" si son todas eso).
+export function dueUrgency(tasks, now = new Date()) {
   const urgentTasks = []
   let urgent = 0
   let soon = 0
   for (const t of tasks) {
-    const info = fmtPublishDate(t.contentPiece?.scheduledDate, now)
+    const info = fmtDueDate(effectiveDueDate(t), now)
     if (info?.urgent) urgent++
     else if (info?.soon) soon++
     else continue
     urgentTasks.push(t)
   }
-  return { urgent, soon, tasks: urgentTasks, level: urgent ? 'red' : soon ? 'orange' : null }
+  const content = urgentTasks.filter(t => !t.dueDate && t.contentPiece?.scheduledDate).length
+  return { urgent, soon, content, tasks: urgentTasks, level: urgent ? 'red' : soon ? 'orange' : null }
+}
+
+// Una tarea de Seguimiento que ya venció sin completarse (su dueDate es anterior a hoy).
+// "Vence hoy" todavía no es vencida: el aviso es para lo que ya se pasó.
+export function isOverdueOpen(t, now = new Date()) {
+  if (!t?.dueDate || t.status === 'COMPLETED' || t.status === 'DELETED' || t.__deletedNotice) return false
+  return fmtDueDate(t.dueDate, now).days < 0
 }
 
 // ── Programadas: series recurrentes una sola vez ────────────────────────────
@@ -213,6 +231,16 @@ function TrackedTaskRow({ task: t, onClick, onRemove, removeTitle, isNew }) {
           ) : (
             <>
               {t.createdAt && <span>Creada {fmtShortDate(t.createdAt)}</span>}
+              {/* Fecha límite: lo que importa de una tarea delegada es si llega */}
+              {t.dueDate && t.status !== 'COMPLETED' && (() => {
+                const info = fmtDueDate(t.dueDate)
+                return (
+                  <>
+                    <span className="text-gray-300 dark:text-gray-600">·</span>
+                    <span className={`inline-flex items-center gap-1 ${dueToneClass(info)}`}><Icon as={AlarmClock} size={11} />{info.text}</span>
+                  </>
+                )
+              })()}
               {t.completedAt && (
                 <>
                   <span className="text-gray-300 dark:text-gray-600">·</span>
@@ -544,10 +572,11 @@ export function SeguimientoSection({
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex flex-wrap gap-1.5">
               {seguimientoStatuses.length > 2 && seguimientoStatuses.map(s => {
-                const label = { ALL: 'Todas', PENDING: 'Pendiente', IN_PROGRESS: 'En curso', PAUSED: 'Pausada', BLOCKED: 'Bloqueada', COMPLETED: 'Completada' }[s]
+                const label = { ALL: 'Todas', OVERDUE: 'Vencida', PENDING: 'Pendiente', IN_PROGRESS: 'En curso', PAUSED: 'Pausada', BLOCKED: 'Bloqueada', COMPLETED: 'Completada' }[s]
                 const active = delegatedFilter === s
                 const color = active ? {
                   ALL:         'bg-gray-700 text-white dark:bg-gray-200 dark:text-gray-900',
+                  OVERDUE:     'bg-red-600 text-white',
                   PENDING:     'bg-gray-500 text-white',
                   IN_PROGRESS: 'bg-primary-600 text-white',
                   PAUSED:      'bg-gray-500 text-white',

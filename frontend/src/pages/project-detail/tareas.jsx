@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { linkify } from '../../utils/linkify'
-import { completedDuration, fmtCreatedAt, createdAtTitle } from '../../utils/format'
+import { completedDuration, fmtCreatedAt, createdAtTitle, fmtDueDate } from '../../utils/format'
+import DueDateBadge from '../../components/dashboard/DueDateBadge'
 import DateRangeFilter from '../../components/DateRangeFilter'
 import RoleBadge from '../../components/RoleBadge'
 import UserLink from '../../components/UserLink'
@@ -21,8 +22,10 @@ function fmtDate(iso, tz = 'America/Argentina/Buenos_Aires') {
   return new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: tz })
 }
 
+// 'OVERDUE' no es un estado: las activas cuya fecha límite (Task.dueDate) ya pasó.
 const FILTERS = [
   { key: '',            label: 'Todas' },
+  { key: 'OVERDUE',     label: 'Vencidas' },
   { key: 'BLOCKED',     label: 'Bloqueadas' },
   { key: 'IN_PROGRESS', label: 'En curso' },
   { key: 'PAUSED',      label: 'Pausadas' },
@@ -43,6 +46,7 @@ function TaskRow({ task, onOpenComments, hideAgentTag = false }) {
           <div className="mt-1 flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-gray-500 dark:text-gray-400">
             <StatusBadge status={task.status} />
             {!hideAgentTag && <AgentTag task={task} />}
+            <DueDateBadge task={task} />
             {task.recurrenceId && <span className="inline-flex items-center gap-1"><Icon as={Repeat} size={13} />Recurrente</span>}
             {task.createdBy && <span>De {task.createdBy.name.split(' ')[0]}</span>}
             {task.createdAt && <span title={createdAtTitle(task.createdAt)}>Creada {fmtCreatedAt(task.createdAt)}</span>}
@@ -107,7 +111,8 @@ export default function TareasTab({
 
   const agentGroups = data.byAgent ?? []
   const all = [...data.byUser.flatMap(u => u.tasks), ...agentGroups.flatMap(g => g.tasks)]
-  const counts = all.reduce((acc, t) => ({ ...acc, [t.status]: (acc[t.status] || 0) + 1 }), {})
+  const isOverdue = t => !!t.dueDate && fmtDueDate(t.dueDate).days < 0
+  const counts = all.reduce((acc, t) => ({ ...acc, [t.status]: (acc[t.status] || 0) + 1 }), { OVERDUE: all.filter(isOverdue).length })
 
   // Las tareas de agente ya no se ordenan dentro de la tarjeta de la persona: tienen
   // tarjeta propia. Por eso desapareció el `agentSortKey` que las mantenía juntas acá
@@ -116,7 +121,9 @@ export default function TareasTab({
     STATUS_META[a.status].order - STATUS_META[b.status].order
     || new Date(b.createdAt) - new Date(a.createdAt)
 
-  const visible = tasks => tasks.filter(t => !statusFilter || t.status === statusFilter).sort(byStatusThenNew)
+  const visible = tasks => tasks
+    .filter(t => !statusFilter || (statusFilter === 'OVERDUE' ? isOverdue(t) : t.status === statusFilter))
+    .sort(byStatusThenNew)
 
   const userGroups = data.byUser
     .map(({ user, tasks }) => ({ kind: 'user', id: `u:${user.id}`, user, tasks: visible(tasks) }))
@@ -149,7 +156,7 @@ export default function TareasTab({
         {FILTERS.map(f => {
           const n = f.key ? (counts[f.key] || 0) : all.length
           const active = statusFilter === f.key
-          const danger = f.key === 'BLOCKED' && n > 0
+          const danger = (f.key === 'BLOCKED' || f.key === 'OVERDUE') && n > 0
           if (f.key && n === 0 && !active) return null
           return (
             <button key={f.key || 'all'} type="button" onClick={() => setStatusFilter(f.key)}

@@ -105,6 +105,11 @@ async function agentQueue(req, res, next) {
       include: { ...taskInclude, agent: { select: { id: true, label: true } } },
       orderBy: { createdAt: 'asc' },
     })
+    // Lo que tiene fecha límite (Task.dueDate) va primero, la más próxima arriba; el
+    // resto conserva el orden de llegada. En JS y no en el orderBy para no depender de
+    // `nulls: 'last'` (el sort de Postgres pone los null al final en ASC, pero explícito
+    // es más claro) — la cola es corta. Array.sort es estable.
+    tasks.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'))
     res.json(tasks)
   } catch (err) { next(err) }
 }

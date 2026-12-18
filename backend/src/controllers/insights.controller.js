@@ -159,6 +159,18 @@ function buildAgentContext(agentTasks) {
   return ctx
 }
 
+// Fecha límite de una tarea para el prompt (Task.dueDate, o la publicación de la pieza
+// de Contenido vinculada — mismo "vencimiento efectivo" que el Dashboard). '' si no tiene.
+function dueTag(t, today) {
+  const due = t.dueDate ?? t.contentPiece?.scheduledDate ?? null
+  if (!due) return ''
+  const days = Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000)
+  if (days < 0) return ` ⏰ VENCIDA hace ${-days} día(s)`
+  if (days === 0) return ' ⏰ vence HOY'
+  if (days === 1) return ' ⏰ vence mañana'
+  return ` ⏰ vence el ${due} (en ${days} días)`
+}
+
 function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpectation, memory, yesterdayInsight, today, tz) {
   const now = new Date()
   const timeStr = now.toLocaleTimeString('es-AR', { timeZone: tz, hour: '2-digit', minute: '2-digit' })
@@ -188,7 +200,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     for (const t of inProgress) {
       const mins = t.startedAt ? Math.round((Date.now() - new Date(t.startedAt)) / 60000) : 0
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` ⚠ lleva ${daysBetween(today, t.workDay.date)} día(s) abierta` : ''
-      ctx += `  - [${t.project.name}] "${t.description}" — en curso hace ${fmtMins(mins)}${age}\n`
+      ctx += `  - [${t.project.name}] "${t.description}" — en curso hace ${fmtMins(mins)}${age}${dueTag(t, today)}\n`
     }
     ctx += '\n'
   }
@@ -197,7 +209,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     ctx += `BLOQUEADAS (${blocked.length}):\n`
     for (const t of blocked) {
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` ⚠ lleva ${daysBetween(today, t.workDay.date)} día(s) bloqueada` : ''
-      ctx += `  - [${t.project.name}] "${t.description}"${t.blockedReason ? ` — motivo: "${t.blockedReason}"` : ''}${age}\n`
+      ctx += `  - [${t.project.name}] "${t.description}"${t.blockedReason ? ` — motivo: "${t.blockedReason}"` : ''}${age}${dueTag(t, today)}\n`
     }
     ctx += '\n'
   }
@@ -206,7 +218,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     ctx += `PAUSADAS (${paused.length}):\n`
     for (const t of paused) {
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` (${daysBetween(today, t.workDay.date)} día(s) sin retomar)` : ''
-      ctx += `  - [${t.project.name}] "${t.description}"${age}\n`
+      ctx += `  - [${t.project.name}] "${t.description}"${age}${dueTag(t, today)}\n`
     }
     ctx += '\n'
   }
@@ -216,7 +228,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     const visible = pending.slice(0, 12)
     for (const t of visible) {
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` (${daysBetween(today, t.workDay.date)} día(s) sin iniciar)` : ''
-      ctx += `  - [${t.project.name}] "${t.description}"${age}\n`
+      ctx += `  - [${t.project.name}] "${t.description}"${age}${dueTag(t, today)}\n`
     }
     if (pending.length > 12) ctx += `  ... y ${pending.length - 12} más\n`
     ctx += '\n'
@@ -225,7 +237,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
   if (backlog.length > 0) {
     ctx += `BACKLOG (${backlog.length}) — planificación semanal, no son prioridad inmediata:\n`
     const visible = backlog.slice(0, 8)
-    for (const t of visible) ctx += `  - [${t.project.name}] "${t.description}"\n`
+    for (const t of visible) ctx += `  - [${t.project.name}] "${t.description}"${dueTag(t, today)}\n`
     if (backlog.length > 8) ctx += `  ... y ${backlog.length - 8} más\n`
     ctx += '\n'
   }
@@ -285,7 +297,7 @@ async function generateInsight(userId, workspace, member) {
           // día de creación como placeholder, pero no son trabajo pendiente de hoy — son
           // recordatorios para más adelante y no deben leerse como algo sin resolver.
           where: { OR: [{ scheduledFor: null }, { scheduledFor: { lte: today } }], ...HUMAN_TASK_WHERE },
-          include: { project: true },
+          include: { project: true, contentPiece: { select: { scheduledDate: true } } },
           orderBy: { createdAt: 'asc' },
         },
       },
@@ -298,7 +310,7 @@ async function generateInsight(userId, workspace, member) {
         OR: [{ scheduledFor: null }, { scheduledFor: { lte: today } }],
         ...HUMAN_TASK_WHERE,
       },
-      include: { project: true, workDay: { select: { date: true } } },
+      include: { project: true, workDay: { select: { date: true } }, contentPiece: { select: { scheduledDate: true } } },
     }),
     prisma.task.findMany({
       where: {
@@ -363,7 +375,8 @@ Principios clave que siempre aplicás:
 - Una lista de más de 7-8 pendientes activos es señal de sobrecompromiso — hay que priorizar o delegar.
 - Siempre debe haber claridad sobre cuál es la siguiente acción física y concreta.
 - Las tareas con "X día(s)" en su etiqueta llevan ese tiempo sin moverse — esto es información crítica. Una tarea bloqueada o pausada hace 5+ días tiene una dinámica completamente diferente a una de ayer.
-- El BACKLOG es una herramienta de planificación semanal — es donde el usuario organiza lo que piensa hacer más adelante. Nunca lo trates como trabajo urgente ni sugieras que hay que sacarlo del backlog. Su existencia es positiva, no un problema.
+- El BACKLOG es una herramienta de planificación semanal — es donde el usuario organiza lo que piensa hacer más adelante. Nunca lo trates como trabajo urgente ni sugieras que hay que sacarlo del backlog. Su existencia es positiva, no un problema. ÚNICA excepción: una tarea del backlog marcada con ⏰ que vence hoy, mañana o ya venció.
+- Las tareas marcadas con ⏰ tienen una FECHA LÍMITE REAL (entrega, publicación, plazo acordado con alguien). Una vencida o que vence hoy pesa más que cualquier otra cosa pendiente: nunca sugieras postergarla. Si hay varias que vencen hoy y no entran en el día, sugerí renegociar la fecha con quien la pidió antes de que venza, no después.
 
 Si el contexto incluye SUGERENCIA DE AYER, evaluá implícitamente si fue seguida mirando el estado actual de las tareas. No hagas mención explícita de "ayer dijiste X", sino que naturalmente continuá el coaching teniendo en cuenta si el consejo funcionó o no.
 
