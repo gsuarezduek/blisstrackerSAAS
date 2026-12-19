@@ -3,6 +3,8 @@ import api from '../../api/client'
 import InvoiceAttachmentsList from './InvoiceAttachmentsList'
 import InvoiceConceptsField, { joinConcepts } from './InvoiceConceptsField'
 import { ARCA_VAT_RATES } from './financeCatalog'
+import useArcaEmission from './useArcaEmission'
+import ArcaEmissionNotice, { emissionButtonLabel } from './ArcaEmissionNotice'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
@@ -42,6 +44,10 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState(null)
+  // Emisión por ARCA: misma clave en cada intento, verificación si se pierde la respuesta.
+  const emission = useArcaEmission()
+  const busy = saving || emission.busy
+  const closeIfIdle = () => { if (!busy) onClose() }
 
   function handleIssueDateChange(v) {
     setIssueDate(v)
@@ -73,15 +79,19 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
     if (!itemId || !concept || !amount || Number(amount) <= 0) { setError('Revisá los campos requeridos'); return }
     if (!issuerId && !number.trim()) { setError('Número requerido'); return }
     if (issuer?.taxCondition === 'responsable_inscripto' && !ivaRate) { setError('Elegí una alícuota de IVA'); return }
-    setSaving(true); setError('')
+    setError('')
+    const body = { itemId: Number(itemId), issueDate, dueDate, concept, amount: Number(amount) }
+    if (issuerId) {
+      body.issuerId = Number(issuerId)
+      if (issuer?.taxCondition === 'responsable_inscripto') body.ivaRate = Number(ivaRate)
+      const out = await emission.emit('/finanzas/invoices', body)
+      if (out.result) setCreated(out.result)
+      else if (out.error) setError(out.error)
+      return
+    }
+    body.number = number.trim()
+    setSaving(true)
     try {
-      const body = { itemId: Number(itemId), issueDate, dueDate, concept, amount: Number(amount) }
-      if (issuerId) {
-        body.issuerId = Number(issuerId)
-        if (issuer?.taxCondition === 'responsable_inscripto') body.ivaRate = Number(ivaRate)
-      } else {
-        body.number = number.trim()
-      }
       const res = await api.post('/finanzas/invoices', body)
       setCreated(res.data)
     } catch (err) {
@@ -94,9 +104,9 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={created ? undefined : onClose}>
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={created ? undefined : closeIfIdle}>
       <div className="relative bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        {!created && <button onClick={onClose} aria-label="Cerrar" className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">✕</button>}
+        {!created && <button onClick={closeIfIdle} disabled={busy} aria-label="Cerrar" className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 disabled:opacity-30">✕</button>}
         <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4 pr-8">Nueva factura</h2>
 
         {created ? (
@@ -192,11 +202,12 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
               </div>
             )}
 
+            <ArcaEmissionNotice phase={emission.phase} />
             {error && <p className="text-sm text-red-500">{error}</p>}
 
             <div className="flex gap-3 pt-2">
-              <button onClick={onClose} className="flex-1 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-lg px-4 py-2 text-sm font-medium">Cancelar</button>
-              <button onClick={handleSave} disabled={saving} className="flex-1 bg-primary-600 hover:bg-primary-700 text-white rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">{saving ? 'Guardando…' : 'Guardar factura'}</button>
+              <button onClick={closeIfIdle} disabled={busy} className="flex-1 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">Cancelar</button>
+              <button onClick={handleSave} disabled={busy} className="flex-1 bg-primary-600 hover:bg-primary-700 text-white rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">{saving ? 'Guardando…' : emissionButtonLabel(emission.phase, 'Guardar factura')}</button>
             </div>
           </div>
         )}

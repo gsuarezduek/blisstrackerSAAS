@@ -198,10 +198,10 @@ Leer antes `docs/claude/billing-admin.md` y `docs/claude/deploy.md`. Probar todo
 
 Leer antes `docs/claude/finanzas.md`.
 
-- [ ] **4.1 Clave de idempotencia estable para ARCA.** `controllers/finanzas/invoices.controller.js:193` (y ~264) genera `crypto.randomUUID()` en cada pedido. El modelo ya tiene `arcaIdempotencyKey String? @unique`.
+- [x] **4.1 Clave de idempotencia estable para ARCA.** `controllers/finanzas/invoices.controller.js:193` (y ~264) genera `crypto.randomUUID()` en cada pedido. El modelo ya tiene `arcaIdempotencyKey String? @unique`.
   - Generar la clave en el frontend al abrir `NewInvoiceModal.jsx` y mandarla en cada intento.
   - En el backend, validar que sea un UUID y reutilizarla. Si ya existe una factura con esa clave en el workspace, devolverla (o retomar su conciliación) en vez de emitir otra.
-- [ ] **4.2 Modal que no engaña.** `NewInvoiceModal.jsx:88,97-99,198`: no permitir cerrarlo mientras emite. Ante un corte o un timeout, mostrar "Estado incierto: verificando" y consultar por la clave, en vez de "No se pudo guardar".
+- [x] **4.2 Modal que no engaña.** `NewInvoiceModal.jsx:88,97-99,198`: no permitir cerrarlo mientras emite. Ante un corte o un timeout, mostrar "Estado incierto: verificando" y consultar por la clave, en vez de "No se pudo guardar".
 - [ ] **4.3 Borrado seguro.** `deleteInvoice` (~434) solo bloquea si hay CAE. Bloquear también los estados inciertos o pendientes. La búsqueda de nota de crédito previa tiene que incluir esos estados, no solo `authorized`.
 - [ ] **4.4 Saldos por moneda.** `customers.controller.js:39-45,71` suma importes sin moneda y `movements.controller.js:82-90` compara con el pendiente sin mirarla. Agrupar por moneda en `summarizeCustomer` y rechazar con 400 la imputación de un cobro en otra moneda (según la decisión). Revisar las pantallas que muestran el saldo.
 - [ ] **4.5 "Hoy" en la zona del workspace.** `new Date().toISOString().slice(0, 10)` propone mañana desde las 21:00 de Argentina en: `NewInvoiceModal.jsx:9`, `LoadMovementModal.jsx:11`, `ExtraModal.jsx:12`, `TeamPayoutModal.jsx:10`, `AdjustBalanceModal.jsx:7`, `CreditCheckModal.jsx:10`, `UpdateFundValuationModal.jsx:7`, `NextActionsList.jsx:21` y `SummaryTab.jsx:40`. Crear un helper `todayInTz(tz)` en `frontend/src/utils/` con `Intl.DateTimeFormat` y la zona del workspace. Buscar el mismo patrón en el resto del frontend y reemplazarlo.

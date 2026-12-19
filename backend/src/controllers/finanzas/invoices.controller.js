@@ -166,6 +166,69 @@ function arcaErrorData(err) {
   return { arcaResponseRaw: raw }
 }
 
+// ── Idempotencia de la emisión ───────────────────────────────────────────────
+// El frontend genera la clave al abrir el modal y la manda en cada intento. Antes se
+// generaba una por pedido: si la respuesta se perdía (corte, timeout) y la persona
+// volvía a apretar "Guardar", se emitía una SEGUNDA factura real en ARCA.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// Una fila 'indeterminate' sin respuesta guardada y más nueva que esto es un pedido
+// que todavía está hablando con ARCA: no se reconcilia (se devolvería a medias).
+const IN_FLIGHT_MS = 2 * 60 * 1000
+
+/** La clave del pedido (validada) o una nueva si el cliente no la mandó. */
+function parseIdempotencyKey(raw) {
+  if (raw === undefined || raw === null || raw === '') return crypto.randomUUID()
+  if (typeof raw !== 'string' || !UUID_RE.test(raw)) throw businessError(400, 'Clave de idempotencia inválida')
+  return raw.toLowerCase()
+}
+
+function isInFlight(row, now = Date.now()) {
+  return row.arcaStatus === 'indeterminate' && row.arcaResponseRaw == null
+    && now - new Date(row.createdAt).getTime() < IN_FLIGHT_MS
+}
+
+/** El comprobante ya creado con esta clave en el workspace, o null. */
+async function findByIdempotencyKey(workspaceId, key) {
+  const row = await prisma.financeInvoice.findUnique({ where: { arcaIdempotencyKey: key }, include: INVOICE_INCLUDE })
+  if (!row) return null
+  // La clave es única en toda la base: una de otro workspace no se revela.
+  if (row.workspaceId !== workspaceId) throw businessError(409, 'Esta clave ya se usó para otro comprobante')
+  return row
+}
+
+/**
+ * Reintento con una clave ya usada: devuelve el comprobante que se creó con ella en
+ * vez de emitir otro. Si quedó a medias (indeterminado o en conflicto, y ya no está
+ * en vuelo) retoma su conciliación con ARCA. `matches` valida que la clave sea de
+ * este mismo tipo de comprobante.
+ */
+async function replayEmission(row, matches) {
+  if (!matches(row)) throw businessError(409, 'Esta clave ya se usó para otro comprobante')
+  if (row.deletedAt) throw businessError(409, 'El comprobante creado con esta clave fue eliminado')
+  if (['indeterminate', 'conflict'].includes(row.arcaStatus) && !isInFlight(row) && row.issuerId) {
+    const issuer = await prisma.financeIssuer.findUnique({ where: { id: row.issuerId } })
+    if (issuer) return reconcileInvoice(row, issuer)
+  }
+  return row
+}
+
+/**
+ * Crea la fila de reserva. Si otro pedido con la misma clave la creó un instante antes
+ * (dos clics, o un reintento mientras el primero sigue), devuelve `{ replay }` con esa
+ * fila en vez de fallar.
+ */
+async function reserveEmission(workspaceId, key, data) {
+  try {
+    return { invoice: await prisma.financeInvoice.create({ data }) }
+  } catch (err) {
+    if (err.code === 'P2002') {
+      const replay = await findByIdempotencyKey(workspaceId, key)
+      if (replay) return { replay }
+    }
+    throw err
+  }
+}
+
 /**
  * Emite una factura real contra ARCA para el emisor/cliente dados y persiste
  * el resultado. Crea la fila ANTES de llamar a `issue()` (con arcaStatus
@@ -174,7 +237,7 @@ function arcaErrorData(err) {
  * adelante con `recover()` (Etapa 5) — nunca se pierde la clave de
  * idempotencia. Devuelve la fila final (con include completo).
  */
-async function emitArcaInvoice({ workspaceId, userId, item, issuer, issueDate, dueDate, concept, amountDecimal, ivaRate, ivaMode }) {
+async function emitArcaInvoice({ workspaceId, userId, item, issuer, issueDate, dueDate, concept, amountDecimal, ivaRate, ivaMode, idempotencyKey = crypto.randomUUID() }) {
   if (!issuer.active) throw businessError(400, 'Este emisor está desactivado')
   if (!item.ivaCondition) throw businessError(400, 'Este cliente no tiene condición de IVA cargada — configurala en su ficha antes de facturar electrónicamente.')
   if (item.ivaCondition !== 'consumidor_final' && !item.taxId) {
@@ -190,16 +253,15 @@ async function emitArcaInvoice({ workspaceId, userId, item, issuer, issueDate, d
   // que se guarda (y lo que la cuenta corriente del cliente usa como "lo
   // facturado"); `arcaAmountCents`/`arcaVatMode` es lo que se le manda a ARCA.
   const { storedAmount, arcaAmountCents, arcaVatMode } = resolveIvaAmounts(amountDecimal, ivaRate, appliesVat, ivaMode)
-  const idempotencyKey = crypto.randomUUID()
 
   // Fase 1: reserva — ya queda trazable aunque la llamada a ARCA falle a mitad de camino.
-  let invoice = await prisma.financeInvoice.create({
-    data: {
-      workspaceId, itemId: item.id, issuerId: issuer.id, issueDate, dueDate, concept,
-      amount: storedAmount.toString(), currency: 'ARS', ivaRate: appliesVat ? ivaRate : null,
-      arcaStatus: 'indeterminate', arcaIdempotencyKey: idempotencyKey, createdById: userId,
-    },
+  const reserved = await reserveEmission(workspaceId, idempotencyKey, {
+    workspaceId, itemId: item.id, issuerId: issuer.id, issueDate, dueDate, concept,
+    amount: storedAmount.toString(), currency: 'ARS', ivaRate: appliesVat ? ivaRate : null,
+    arcaStatus: 'indeterminate', arcaIdempotencyKey: idempotencyKey, createdById: userId,
   })
+  if (reserved.replay) return reserved.replay
+  let invoice = reserved.invoice
 
   let outcome
   try {
@@ -237,7 +299,7 @@ async function emitArcaInvoice({ workspaceId, userId, item, issuer, issueDate, d
  * que se corrige; `amountDecimal`/`ivaRate` ya vienen resueltos por el
  * caller (= los de `original` para una nota de crédito total).
  */
-async function emitArcaNote({ workspaceId, userId, original, issuer, item, kind, concept, amountDecimal, ivaRate, ivaMode }) {
+async function emitArcaNote({ workspaceId, userId, original, issuer, item, kind, concept, amountDecimal, ivaRate, ivaMode, idempotencyKey = crypto.randomUUID() }) {
   if (!issuer.active) throw businessError(400, 'Este emisor está desactivado')
   if (!original.cae) throw businessError(400, 'Esta factura todavía no tiene CAE — no se puede corregir.')
   if (original.kind !== 'invoice') throw businessError(400, 'Solo se puede emitir una nota sobre una factura, no sobre otra nota.')
@@ -261,16 +323,15 @@ async function emitArcaNote({ workspaceId, userId, original, issuer, item, kind,
 
   const voucher = await getIssuedVoucher(original, issuer)
   const forCoords = { salesPoint: voucher.salesPoint, voucherType: voucher.voucherType, number: voucher.number }
-  const idempotencyKey = crypto.randomUUID()
 
-  let note = await prisma.financeInvoice.create({
-    data: {
-      workspaceId, itemId: item.id, issuerId: issuer.id, kind, relatedInvoiceId: original.id,
-      issueDate: new Date(), dueDate: new Date(), concept,
-      amount: storedAmount.toString(), currency: 'ARS', ivaRate: ivaRate ?? null,
-      arcaStatus: 'indeterminate', arcaIdempotencyKey: idempotencyKey, createdById: userId,
-    },
+  const reserved = await reserveEmission(workspaceId, idempotencyKey, {
+    workspaceId, itemId: item.id, issuerId: issuer.id, kind, relatedInvoiceId: original.id,
+    issueDate: new Date(), dueDate: new Date(), concept,
+    amount: storedAmount.toString(), currency: 'ARS', ivaRate: ivaRate ?? null,
+    arcaStatus: 'indeterminate', arcaIdempotencyKey: idempotencyKey, createdById: userId,
   })
+  if (reserved.replay) return reserved.replay
+  let note = reserved.invoice
 
   let outcome
   try {
@@ -341,10 +402,17 @@ async function createInvoice(req, res, next) {
       const issuer = await prisma.financeIssuer.findFirst({ where: { id: issuerId, workspaceId } })
       if (!issuer) return res.status(400).json({ error: 'Emisor no encontrado' })
 
+      const idempotencyKey = parseIdempotencyKey(req.body.idempotencyKey)
+      const previous = await findByIdempotencyKey(workspaceId, idempotencyKey)
+      if (previous) {
+        const replayed = await replayEmission(previous, r => r.kind === 'invoice' && r.itemId === item.id)
+        return res.status(200).json(shapeInvoice(replayed))
+      }
+
       const invoice = await emitArcaInvoice({
         workspaceId, userId: req.user.userId, item, issuer,
         issueDate: parsedIssue, dueDate: parsedDue, concept: concept.trim(), amountDecimal, ivaRate,
-        ivaMode: req.workspace.financeIvaMode,
+        ivaMode: req.workspace.financeIvaMode, idempotencyKey,
       })
       return res.status(201).json(shapeInvoice(invoice))
     }
@@ -464,10 +532,20 @@ async function createCreditNote(req, res, next) {
     if (!original) return res.status(404).json({ error: 'Factura no encontrada' })
     if (!original.issuerId) return res.status(400).json({ error: 'Esta factura no se emitió por ARCA.' })
 
+    // Antes que cualquier otra validación: el reintento de una nota ya emitida no tiene
+    // que chocar con "esta factura ya tiene nota de crédito".
+    const idempotencyKey = parseIdempotencyKey(req.body?.idempotencyKey)
+    const previous = await findByIdempotencyKey(workspaceId, idempotencyKey)
+    if (previous) {
+      const replayed = await replayEmission(previous, r => r.kind === 'credit_note' && r.relatedInvoiceId === original.id)
+      return res.status(200).json(shapeInvoice(replayed))
+    }
+
     const concept = (req.body?.concept || '').trim() || `Anula ${invoiceLabel(original)}`
     const note = await emitArcaNote({
       workspaceId, userId: req.user.userId, original, issuer: original.issuer, item: original.item,
       kind: 'credit_note', concept, amountDecimal: toDecimal(original.amount), ivaRate: original.ivaRate,
+      idempotencyKey,
     })
     res.status(201).json(shapeInvoice(note))
   } catch (err) { next(err) }
@@ -483,6 +561,13 @@ async function createDebitNote(req, res, next) {
     if (!original) return res.status(404).json({ error: 'Factura no encontrada' })
     if (!original.issuerId) return res.status(400).json({ error: 'Esta factura no se emitió por ARCA.' })
 
+    const idempotencyKey = parseIdempotencyKey(req.body?.idempotencyKey)
+    const previous = await findByIdempotencyKey(workspaceId, idempotencyKey)
+    if (previous) {
+      const replayed = await replayEmission(previous, r => r.kind === 'debit_note' && r.relatedInvoiceId === original.id)
+      return res.status(200).json(shapeInvoice(replayed))
+    }
+
     const { concept, amount, ivaRate } = req.body
     if (!concept?.trim()) return res.status(400).json({ error: 'Concepto requerido' })
     let amountDecimal
@@ -496,9 +581,22 @@ async function createDebitNote(req, res, next) {
     const note = await emitArcaNote({
       workspaceId, userId: req.user.userId, original, issuer: original.issuer, item: original.item,
       kind: 'debit_note', concept: concept.trim(), amountDecimal, ivaRate: isResponsableInscripto ? ivaRate : null,
-      ivaMode: req.workspace.financeIvaMode,
+      ivaMode: req.workspace.financeIvaMode, idempotencyKey,
     })
     res.status(201).json(shapeInvoice(note))
+  } catch (err) { next(err) }
+}
+
+// GET /api/finanzas/invoices/by-key/:key — para el modal que perdió la respuesta
+// (corte, timeout): ¿se creó algo con esta clave? Solo lee, nunca emite ni reconcilia.
+// `inFlight`: el pedido original todavía está hablando con ARCA, volver a preguntar.
+async function getByIdempotencyKey(req, res, next) {
+  try {
+    const key = req.params.key
+    if (!UUID_RE.test(key || '')) return res.status(400).json({ error: 'Clave de idempotencia inválida' })
+    const row = await findByIdempotencyKey(req.workspace.id, key.toLowerCase())
+    if (!row || row.deletedAt) return res.status(404).json({ error: 'No hay ningún comprobante con esta clave' })
+    res.json({ ...shapeInvoice(row), inFlight: isInFlight(row) })
   } catch (err) { next(err) }
 }
 
@@ -734,7 +832,7 @@ async function sendEmail(req, res, next) {
 
 module.exports = {
   listInvoices, createInvoice, updateInvoice, deleteInvoice, restoreInvoice,
-  createCreditNote, createDebitNote, reconcile,
+  createCreditNote, createDebitNote, reconcile, getByIdempotencyKey,
   presignAttachment, confirmAttachment, deleteAttachment, downloadAttachment, downloadZip, sendEmail,
   INVOICE_INCLUDE, shapeInvoice,
 }

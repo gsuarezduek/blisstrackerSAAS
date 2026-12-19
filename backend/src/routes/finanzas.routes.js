@@ -148,6 +148,7 @@ router.post('/invoices/download-zip', invoices.downloadZip)
 router.post('/invoices/send-email',   invoices.sendEmail)
 router.get('/invoices/libro-iva',     libroIva.libroIvaVentas) // Libro IVA Digital (ventas) de un emisor y un mes
 router.get('/invoices',               invoices.listInvoices)
+router.get('/invoices/by-key/:key',   invoices.getByIdempotencyKey) // ¿se creó algo con esta clave? (modal que perdió la respuesta)
 router.post('/invoices',              invoices.createInvoice)
 router.patch('/invoices/:id',         invoices.updateInvoice)
 router.delete('/invoices/:id',        invoices.deleteInvoice)
