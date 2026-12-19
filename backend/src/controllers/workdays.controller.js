@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { TASK_CONTENT_PIECE_SELECT } = require('../lib/taskContentPiece')
 const { todayString } = require('../utils/dates')
 const { materializeForUser } = require('../services/recurrence.service')
 const { buildCompletedAtWhere } = require('../lib/timeMetrics')
@@ -14,10 +15,9 @@ const taskInclude = {
   // y se tilda desde NowCard sin pedir nada al servidor. El tope de 20 por tarea
   // (ver tasks/checklist.controller.js) acota el costo.
   checklist: { select: { id: true, text: true, done: true, order: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }] },
-  // Pieza de Contenido vinculada (si la tarea vino de "Enviar al dashboard") — el id arma
-  // el deep-link a /contenido?projectId=&piece= desde TaskCard; scheduledDate deja mostrar
-  // la fecha de publicación en la tarjeta y ordenar el Backlog por urgencia de publicación.
-  contentPiece: { select: { id: true, scheduledDate: true } },
+  // Pieza de Contenido vinculada (si la tarea vino de "Enviar al dashboard"): título,
+  // estado, redes, fecha de publicación y miniatura — ver lib/taskContentPiece.js.
+  contentPiece: { select: TASK_CONTENT_PIECE_SELECT },
   // Agentes IA: quién la ejecuta (tarea de agente) y qué agente la creó, con su nombre.
   agent: { select: { id: true, label: true } },
   createdByAgent: { select: { id: true, label: true } },

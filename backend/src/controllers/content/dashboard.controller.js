@@ -10,6 +10,8 @@ const { emitPieceUpdated, formatPiece, loadPiece, resolveCtx } = require('./_sha
  * trabajo a lo largo de su vida (CM arma el copy → diseñador arma el reel →
  * CM revisa → CM publica): cada llamada acá crea una tarea NUEVA para el
  * responsable ACTUAL de la pieza, sin importar si ya hubo tramos anteriores.
+ * Es idempotente para el mismo responsable: si ya tiene una tarea abierta de la
+ * pieza, devuelve 200 sin crear otra (ver `alreadySent` más abajo).
  * Copia el patrón de sendTodoToDashboard en projectMeetings.controller.js —
  * mismas validaciones, mismo ensureWorkDay con manejo de P2002, misma
  * notificación TASK_MENTION.
@@ -37,6 +39,16 @@ async function sendToDashboard(req, res, next) {
     // puede saber cuánto tiempo real le llevó a esa persona: hay que pausar o
     // completar esa tarea antes de pasarle la posta a otra.
     const previousTask = piece.tasks?.[0] ?? null
+
+    // Ya está en el dashboard del responsable actual (tarea abierta, cualquier estado
+    // salvo COMPLETED): no se crea otra. Antes cada clic repetido se tomaba como un
+    // handoff a la misma persona — completaba sola la tarea anterior (en 0 minutos,
+    // inflando sus completadas) y volvía a notificarla. Responde 200 con la pieza tal
+    // cual y `alreadySent` para que el frontend lo diga en vez de "Enviado".
+    if (previousTask && previousTask.status !== 'COMPLETED' && previousTask.userId === piece.ownerId) {
+      return res.status(200).json({ ...formatPiece(piece), alreadySent: true })
+    }
+
     if (previousTask && previousTask.status === 'IN_PROGRESS') {
       return res.status(409).json({
         error: `${previousTask.user?.name ?? 'Alguien'} está trabajando ahora en esta pieza — pausá o completá esa tarea antes de reasignarla.`,

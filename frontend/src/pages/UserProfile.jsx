@@ -16,6 +16,7 @@ import useMembers from '../hooks/useMembers'
 import { Ban, Bot } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
 import AgentTag from '../components/ui/AgentTag'
+import TaskContentPieceLink from '../components/contenido/TaskContentPieceLink'
 
 const STATUS_LABEL = { IN_PROGRESS: 'En curso', PENDING: 'Pendiente', PAUSED: 'Pausada', BLOCKED: 'Bloqueada' }
 const STATUS_CLASS = {
@@ -313,10 +314,19 @@ export default function UserProfile() {
 function TaskRow({ task, ownerId, onOpen, person, showScheduled }) {
   const { members } = useMembers()
   const delegatedBy = task.createdBy && task.createdBy.id !== ownerId
+  // `div` con rol de botón y no un <button>: adentro hay links (la pieza de contenido,
+  // quién la asignó) y un <a> dentro de un <button> es HTML inválido.
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onOpen(task)}
-      className="w-full flex items-start gap-2.5 py-2 border-b border-gray-100 dark:border-gray-700 last:border-b-0 text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors rounded px-1 -mx-1"
+      onKeyDown={e => {
+        // Solo con el foco en la fila: Enter sobre un link de adentro tiene que seguir el link.
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(task) }
+      }}
+      className="w-full flex items-start gap-2.5 py-2 border-b border-gray-100 dark:border-gray-700 last:border-b-0 text-left cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors rounded px-1 -mx-1"
     >
       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full flex-shrink-0 mt-0.5 ${STATUS_CLASS[task.status] || STATUS_CLASS.PENDING}`}>
         {STATUS_LABEL[task.status] || task.status}
@@ -336,7 +346,12 @@ function TaskRow({ task, ownerId, onOpen, person, showScheduled }) {
                 Asignada por <UserLink userId={task.createdBy.id} className="font-medium hover:text-primary-600 dark:hover:text-primary-400">{task.createdBy.name}</UserLink>
               </p>
             )}
+        {task.contentPiece && (
+          <div className="mt-1.5">
+            <TaskContentPieceLink task={task} onClick={e => e.stopPropagation()} />
+          </div>
+        )}
       </div>
-    </button>
+    </div>
   )
 }

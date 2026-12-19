@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import api from '../../api/client'
 import RichTextEditor from '../RichTextEditor'
 import { findDriveEmbeds, driveEmbedUrl } from '../../utils/driveEmbed'
@@ -11,6 +12,7 @@ import ContentHistoryList from './ContentHistoryList'
 import ContentAssetGallery from './ContentAssetGallery'
 import ContentAssetUploader from './ContentAssetUploader'
 import ContentTaskHistory from './ContentTaskHistory'
+import { dashboardSendState, TASK_STATUS_TEXT } from './dashboardSendState'
 import ContentCommentThread from './ContentCommentThread'
 import ContentFileBrowserModal from './ContentFileBrowserModal'
 import { useContentHistory, useContentComments } from './useContentPieces'
@@ -19,7 +21,7 @@ import { CONTENT_STATUSES, CONTENT_TYPES, CONTENT_NETWORKS } from './contentCata
 import { toLocalInput } from './dateHelpers'
 import useDebouncedCommit from '../../hooks/useDebouncedCommit'
 import { fmtBytes, iconFor } from '../../lib/fileIcons'
-import { Link2, Trash2, X } from 'lucide-react'
+import { Check, Link2, Trash2, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 
 const LABEL = 'text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block'
@@ -133,6 +135,7 @@ export default function ContentPieceModal({ piece, members = [], clientContacts 
     }
   }
 
+  const sendState = dashboardSendState(piece)
   const [sendingToDashboard, setSendingToDashboard] = useState(false)
   const [dashboardError, setDashboardError] = useState(null)
   async function handleSendToDashboard() {
@@ -214,25 +217,37 @@ export default function ContentPieceModal({ piece, members = [], clientContacts 
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {/* Una pieza puede tener varios tramos de trabajo a lo largo de su vida (ver
-                ContentTaskHistory) — el botón reaparece cada vez que el tramo actual ya
-                se completó, y sigue disponible aunque haya quedado abierto (PENDING/
-                PAUSED/BLOCKED: se auto-completa al hacer el handoff). Solo se oculta
-                mientras alguien la está trabajando en curso, caso en que el backend
-                igual rechazaría el pedido. */}
-            {canEdit && piece.currentTask?.status !== 'IN_PROGRESS' && (
+            {/* Una pieza puede tener varios tramos de trabajo (ver ContentTaskHistory).
+                dashboardSendState decide si ya está en el dashboard del responsable (se
+                dice a quién, no se ofrece enviar de nuevo), si otra persona la está
+                trabajando, o qué va a hacer el botón. */}
+            {sendState.kind === 'sent' && (
+              <Link
+                to={`/users/${sendState.user.id}`}
+                title={`Ya está en el dashboard de ${sendState.user.name}. Ver su perfil`}
+                className="flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-medium bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors whitespace-nowrap"
+              >
+                <Icon as={Check} size={14} />
+                En el dashboard de {sendState.user.name.split(' ')[0]}
+                <span className="font-normal text-green-600/80 dark:text-green-400/70">· {TASK_STATUS_TEXT[sendState.status] ?? ''}</span>
+              </Link>
+            )}
+            {sendState.kind === 'working' && (
+              <span
+                title={`Para pasársela a otra persona, ${sendState.user?.name ?? 'quien la tiene'} tiene que pausarla o completarla`}
+                className="flex items-center h-8 px-2.5 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 whitespace-nowrap"
+              >
+                {sendState.user?.name?.split(' ')[0] ?? 'Alguien'} la está trabajando
+              </span>
+            )}
+            {canEdit && sendState.kind === 'button' && (
               <button
                 onClick={handleSendToDashboard}
-                disabled={sendingToDashboard || !piece.owner}
-                title={
-                  !piece.owner ? 'Asigná un responsable primero'
-                  : piece.currentTask && piece.currentTask.status !== 'COMPLETED'
-                    ? 'Cierra el tramo anterior y crea una tarea nueva para el responsable actual'
-                    : 'Crea una tarea para el responsable en su dashboard'
-                }
+                disabled={sendingToDashboard || sendState.disabled}
+                title={sendState.title}
                 className="flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-medium border border-primary-200 dark:border-primary-800 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
               >
-                {sendingToDashboard ? 'Enviando…' : 'Enviar al dashboard'}
+                {sendingToDashboard ? 'Enviando…' : sendState.label}
               </button>
             )}
             {canEdit && (

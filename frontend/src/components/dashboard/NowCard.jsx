@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import api from '../../api/client'
-import { activeSeconds, fmtDuration, fmtCreatedAt, createdAtTitle, fmtPublishDate, publishToneClass, checklistProgress } from '../../utils/format'
+import { activeSeconds, fmtDuration, fmtCreatedAt, createdAtTitle, checklistProgress } from '../../utils/format'
 import { renderRichText } from '../../utils/richText'
 import useMembers from '../../hooks/useMembers'
 import StarButton from './StarButton'
-import { Repeat, CalendarDays, MessageSquare, Paperclip } from 'lucide-react'
+import { Repeat, MessageSquare, Paperclip } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 import TaskChecklist from './TaskChecklist'
 import DueDateBadge from './DueDateBadge'
+import TaskContentPieceLink from '../contenido/TaskContentPieceLink'
 
 // Tarjeta "Ahora" — arriba de todo del Dashboard. Responde la primera pregunta del
 // día: ¿en qué estoy trabajando? Con una tarea en curso muestra el cronómetro en vivo
@@ -28,21 +29,11 @@ function Timer({ task }) {
 function Meta({ task, onOpenComments }) {
   const comments = task._count?.comments ?? 0
   const files = task._count?.files ?? 0
-  const publishInfo = task.contentPiece?.scheduledDate ? fmtPublishDate(task.contentPiece.scheduledDate) : null
   return (
     <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm text-gray-500 dark:text-gray-400">
       <Link to={`/proyectos/${task.project.id}`} className="font-medium text-gray-700 dark:text-gray-300 hover:text-primary-600">{task.project.name}</Link>
       <DueDateBadge task={task} size={14} />
       {task.recurrenceId && <span className="inline-flex items-center gap-1"><Icon as={Repeat} size={14} />Recurrente</span>}
-      {task.contentPiece && (
-        <Link
-          to={`/contenido?projectId=${task.project.id}&piece=${task.contentPiece.id}`}
-          className={`inline-flex items-center gap-1 hover:underline ${publishToneClass(publishInfo)}`}
-        >
-          <Icon as={CalendarDays} size={14} />
-          {publishInfo ? `Contenido · ${publishInfo.text}` : 'Contenido'}
-        </Link>
-      )}
       {task.createdBy && <span>De {task.createdBy.name.split(' ')[0]}</span>}
       {task.createdAt && <span title={createdAtTitle(task.createdAt)}>Creada {fmtCreatedAt(task.createdAt)}</span>}
       <button type="button" onClick={() => onOpenComments(task)} className="inline-flex items-center gap-1 hover:text-primary-600">
@@ -140,6 +131,7 @@ export default function NowCard({ activeTask, suggestion, onUpdate, onOpenCommen
                 className="text-lg sm:text-xl font-semibold leading-snug text-gray-900 dark:text-white whitespace-pre-wrap break-words cursor-pointer hover:text-primary-700 dark:hover:text-primary-400">
                 {renderRichText(activeTask.description, { members })}
               </p>
+              {activeTask.contentPiece && <div className="mt-2.5"><TaskContentPieceLink task={activeTask} size="md" /></div>}
               <div className="mt-2"><Meta task={activeTask} onOpenComments={onOpenComments} /></div>
               <div className="mt-3"><TaskChecklist task={activeTask} onUpdate={onUpdate} /></div>
             </div>
@@ -202,6 +194,7 @@ export default function NowCard({ activeTask, suggestion, onUpdate, onOpenCommen
                 className="text-base sm:text-lg font-semibold leading-snug text-gray-900 dark:text-white break-words cursor-pointer hover:text-primary-700">
                 {renderRichText(suggestion.description, { members })}
               </p>
+              {suggestion.contentPiece && <div className="mt-2"><TaskContentPieceLink task={suggestion} /></div>}
               <div className="mt-1.5"><Meta task={suggestion} onOpenComments={onOpenComments} /></div>
             </div>
           </div>

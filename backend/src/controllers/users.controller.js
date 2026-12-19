@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { TASK_CONTENT_PIECE_SELECT } = require('../lib/taskContentPiece')
 const { taskMins } = require('../lib/timeMetrics')
 const { filterVisibleTasks } = require('../lib/projectAccess')
 const { HUMAN_TASK_WHERE } = require('../lib/agentTasks')
@@ -91,6 +92,8 @@ const profileTaskInclude = {
   // —"include statements only accept relation fields"— que tira 500 todo el endpoint.
   agent: { select: { id: true, label: true } },
   createdByAgent: { select: { id: true, label: true } }, // quién la creó (el detalle lo muestra)
+  // Pieza de Contenido vinculada: la fila del perfil dice de qué pieza es y linkea a ella.
+  contentPiece: { select: TASK_CONTENT_PIECE_SELECT },
 }
 
 /**

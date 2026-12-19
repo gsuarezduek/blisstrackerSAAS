@@ -914,6 +914,43 @@ describe('POST /pieces/:pid/send-to-dashboard', () => {
     }))
   })
 
+  it.each(['PENDING', 'PAUSED', 'BLOCKED', 'IN_PROGRESS'])(
+    'reenviar con una tarea %s del MISMO responsable no crea otra ni la completa: 200 + alreadySent',
+    async (status) => {
+      mockBase({ workspaceRole: 'admin' })
+      mockHappyPath({ tasks: [{ id: 111, status, userId: OWNER_ID, user: { id: OWNER_ID, name: 'Sofía' } }] })
+
+      const res = await req('post', `${BASE}/10/send-to-dashboard`)
+
+      expect(res.status).toBe(200)
+      expect(res.body.alreadySent).toBe(true)
+      expect(prisma.task.create).not.toHaveBeenCalled()
+      expect(prisma.task.update).not.toHaveBeenCalled()
+      expect(prisma.notification.create).not.toHaveBeenCalled()
+    },
+  )
+
+  it('con una tarea abierta de OTRA persona sí hace el handoff (cambió el responsable)', async () => {
+    mockBase({ workspaceRole: 'admin' })
+    mockHappyPath({ tasks: [{ id: 111, status: 'PENDING', userId: 3, user: { id: 3, name: 'Bruno' } }] })
+
+    const res = await req('post', `${BASE}/10/send-to-dashboard`)
+
+    expect(res.status).toBe(201)
+    expect(prisma.task.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 111 } }))
+    expect(prisma.task.create).toHaveBeenCalled()
+  })
+
+  it('si el tramo anterior del mismo responsable ya se completó, crea uno nuevo (reenviar)', async () => {
+    mockBase({ workspaceRole: 'admin' })
+    mockHappyPath({ tasks: [{ id: 111, status: 'COMPLETED', userId: OWNER_ID, user: { id: OWNER_ID, name: 'Sofía' } }] })
+
+    const res = await req('post', `${BASE}/10/send-to-dashboard`)
+
+    expect(res.status).toBe(201)
+    expect(prisma.task.create).toHaveBeenCalled()
+  })
+
   it('si el tramo anterior ya estaba COMPLETED, no lo vuelve a tocar', async () => {
     mockBase({ workspaceRole: 'admin' })
     mockHappyPath({ tasks: [{ id: 111, status: 'COMPLETED', user: { id: 3, name: 'Bruno' } }] })

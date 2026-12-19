@@ -2,12 +2,12 @@ import { useState, useRef, memo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import api from '../api/client'
 import { renderRichText } from '../utils/richText'
-import { fmtMins, activeMinutes, fmtCreatedAt, createdAtTitle, fmtPublishDate, publishToneClass, checklistProgress, checklistToneClass } from '../utils/format'
+import { fmtMins, activeMinutes, fmtCreatedAt, createdAtTitle, checklistProgress, checklistToneClass } from '../utils/format'
 import UserLink from './UserLink'
 import useMembers from '../hooks/useMembers'
 import StarButton from './dashboard/StarButton'
 import ReasonModal from './ventas/ReasonModal'
-import { Repeat, CalendarDays, MessageSquare, Paperclip, Bot, ListChecks } from 'lucide-react'
+import { Repeat, MessageSquare, Paperclip, Bot, ListChecks } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { OverflowMenu } from './ui/OverflowMenu'
 import useMyAgents, { agentName } from '../hooks/useMyAgents'
@@ -15,6 +15,7 @@ import DelegateAgentModal from './dashboard/DelegateAgentModal'
 import DelegatePersonModal from './dashboard/DelegatePersonModal'
 import TaskChecklist from './dashboard/TaskChecklist'
 import DueDateBadge from './dashboard/DueDateBadge'
+import TaskContentPieceLink from './contenido/TaskContentPieceLink'
 
 // Fila de tarea del Dashboard (foco del día, Backlog y Programadas). Una sola acción
 // principal visible según el estado — el resto (mover al Backlog, eliminar) vive en
@@ -98,7 +99,6 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
   const scheduledLabel = task.scheduledFor
     ? new Date(`${task.scheduledFor}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' })
     : null
-  const publishInfo = task.contentPiece?.scheduledDate ? fmtPublishDate(task.contentPiece.scheduledDate) : null
 
   // Acción principal (una sola, según contexto)
   let primary = null
@@ -186,6 +186,12 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
           {renderRichText(task.description, { members })}
         </p>
 
+        {task.contentPiece && (
+          <div className="mt-2">
+            <TaskContentPieceLink task={task} />
+          </div>
+        )}
+
         <div className="flex items-center gap-x-2.5 gap-y-1 mt-1.5 flex-wrap text-xs text-gray-500 dark:text-gray-400">
           <Link to={`/proyectos/${task.project.id}`} className="font-medium text-gray-600 dark:text-gray-300 hover:text-primary-600 dark:hover:text-primary-400">
             {task.project.name}
@@ -196,16 +202,6 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
           {isPaused && <span className="text-amber-700 dark:text-amber-400">Pausada · {fmtMins(activeMinutes(task))} trabajadas</span>}
           <DueDateBadge task={task} />
           {task.recurrenceId && !seriesLabel && <span className="inline-flex items-center gap-1" title="Tarea recurrente"><Icon as={Repeat} size={13} />Recurrente</span>}
-          {task.contentPiece && (
-            <Link
-              to={`/contenido?projectId=${task.project.id}&piece=${task.contentPiece.id}`}
-              className={`inline-flex items-center gap-1 hover:underline ${publishToneClass(publishInfo)}`}
-              title="Ver pieza de contenido"
-            >
-              <Icon as={CalendarDays} size={13} />
-              {publishInfo ? `Contenido · ${publishInfo.text}` : 'Contenido'}
-            </Link>
-          )}
           {task.createdByAgent && (
             <span className="inline-flex items-center gap-1" title="La creó un agente de IA">
               <Icon as={Bot} size={13} />{agentName(task.createdByAgent, task.createdByAgentName)}
