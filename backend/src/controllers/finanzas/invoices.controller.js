@@ -170,6 +170,9 @@ function arcaErrorData(err) {
 // El frontend genera la clave al abrir el modal y la manda en cada intento. Antes se
 // generaba una por pedido: si la respuesta se perdía (corte, timeout) y la persona
 // volvía a apretar "Guardar", se emitía una SEGUNDA factura real en ARCA.
+// Estados en los que no se sabe si ARCA emitió el comprobante: no se borra ni se emite
+// otro encima hasta reconciliarlo.
+const UNCERTAIN_ARCA_STATUSES = ['indeterminate', 'conflict']
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Una fila 'indeterminate' sin respuesta guardada y más nueva que esto es un pedido
 // que todavía está hablando con ARCA: no se reconcilia (se devolvería a medias).
@@ -205,7 +208,7 @@ async function findByIdempotencyKey(workspaceId, key) {
 async function replayEmission(row, matches) {
   if (!matches(row)) throw businessError(409, 'Esta clave ya se usó para otro comprobante')
   if (row.deletedAt) throw businessError(409, 'El comprobante creado con esta clave fue eliminado')
-  if (['indeterminate', 'conflict'].includes(row.arcaStatus) && !isInFlight(row) && row.issuerId) {
+  if (UNCERTAIN_ARCA_STATUSES.includes(row.arcaStatus) && !isInFlight(row) && row.issuerId) {
     const issuer = await prisma.financeIssuer.findUnique({ where: { id: row.issuerId } })
     if (issuer) return reconcileInvoice(row, issuer)
   }
@@ -305,10 +308,13 @@ async function emitArcaNote({ workspaceId, userId, original, issuer, item, kind,
   if (original.kind !== 'invoice') throw businessError(400, 'Solo se puede emitir una nota sobre una factura, no sobre otra nota.')
 
   if (kind === 'credit_note') {
+    // También las pendientes de confirmar: una nota 'indeterminate'/'conflict' puede
+    // estar emitida en ARCA, y emitir otra anularía la factura dos veces.
     const existing = await prisma.financeInvoice.findFirst({
-      where: { workspaceId, relatedInvoiceId: original.id, kind: 'credit_note', arcaStatus: 'authorized', deletedAt: null },
+      where: { workspaceId, relatedInvoiceId: original.id, kind: 'credit_note', arcaStatus: { in: ['authorized', ...UNCERTAIN_ARCA_STATUSES] }, deletedAt: null },
     })
-    if (existing) throw businessError(409, 'Esta factura ya tiene una nota de crédito emitida.')
+    if (existing?.arcaStatus === 'authorized') throw businessError(409, 'Esta factura ya tiene una nota de crédito emitida.')
+    if (existing) throw businessError(409, 'Esta factura tiene una nota de crédito pendiente de confirmar con ARCA: reconciliala antes de emitir otra.')
   }
 
   // La nota de crédito es `all:true` (ARCA anula exactamente lo que autorizó
@@ -492,7 +498,9 @@ async function updateInvoice(req, res, next) {
 
 // DELETE /api/finanzas/invoices/:id — soft delete (reversible, ver 3.9).
 // Bloqueado si ya tiene CAE: un comprobante legal autorizado no se "borra",
-// ARCA no anula comprobantes (ver nota de crédito, Etapa 4).
+// ARCA no anula comprobantes (ver nota de crédito, Etapa 4). También si quedó
+// pendiente de confirmar con ARCA: puede estar emitida, y borrarla escondería una
+// factura real (y su reintento volvería a emitir).
 async function deleteInvoice(req, res, next) {
   try {
     const workspaceId = req.workspace.id
@@ -500,6 +508,9 @@ async function deleteInvoice(req, res, next) {
     const existing = await prisma.financeInvoice.findFirst({ where: { id, workspaceId }, include: { item: { select: { name: true } } } })
     if (!existing) return res.status(404).json({ error: 'Factura no encontrada' })
     if (existing.cae) return res.status(409).json({ error: 'Esta factura ya tiene CAE — no se puede eliminar. Emití una nota de crédito para corregirla.' })
+    if (existing.issuerId && UNCERTAIN_ARCA_STATUSES.includes(existing.arcaStatus)) {
+      return res.status(409).json({ error: 'Esta factura está pendiente de confirmar con ARCA y puede haberse emitido. Reconciliala antes de eliminarla.' })
+    }
     await prisma.financeInvoice.update({ where: { id }, data: { deletedAt: new Date(), deletedById: req.user.userId } })
     await logFinanceAudit({ workspaceId, entityType: 'invoice', entityId: id, action: 'delete', userId: req.user.userId, entityLabel: `${invoiceLabel(existing)} de ${existing.item.name}` })
     res.json({ ok: true })
@@ -612,7 +623,7 @@ async function reconcile(req, res, next) {
     })
     if (!existing) return res.status(404).json({ error: 'Factura no encontrada' })
     if (!existing.issuerId || !existing.arcaIdempotencyKey) return res.status(400).json({ error: 'Esta factura no pasó por ARCA.' })
-    if (!['indeterminate', 'conflict'].includes(existing.arcaStatus)) {
+    if (!UNCERTAIN_ARCA_STATUSES.includes(existing.arcaStatus)) {
       return res.status(409).json({ error: 'Esta factura ya tiene un resultado definitivo de ARCA.' })
     }
 
