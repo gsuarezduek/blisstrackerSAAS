@@ -10,7 +10,7 @@ jest.mock('../../src/lib/prisma', () => {
       update:     jest.fn(),
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
-      aggregate:  jest.fn(),
+      findMany:   jest.fn().mockResolvedValue([]), // cobros previos de la factura
     },
     financeItem:        { findFirst: jest.fn() },
     financeCategory:    { findFirst: jest.fn() },
@@ -86,6 +86,7 @@ function mockRefs() {
   prisma.financeCategory.findFirst.mockResolvedValue({ id: 2, name: 'Fee mensual', type: 'income' })
   prisma.financeAccount.findFirst.mockResolvedValue({ id: 3, name: 'Galicia', currency: 'ARS' })
   prisma.financeMovementTax.findMany.mockResolvedValue([])
+  prisma.financeMovement.findMany.mockResolvedValue([])
   prisma.financeExtraTeamPayout.findUnique.mockResolvedValue(null)
   prisma.financeMovement.update.mockResolvedValue({})
   prisma.financeMovement.findUnique.mockResolvedValue(onAccountIncome({ accountApplication: 'invoice', invoiceId: INVOICE_ID }))
@@ -109,7 +110,7 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
   it('pasa un cobro cargado "a cuenta" a una factura', async () => {
     prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome())
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice())
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     const res = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
 
@@ -127,12 +128,12 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
       onAccountIncome({ accountApplication: 'invoice', invoiceId: INVOICE_ID, invoice: { id: INVOICE_ID, number: 'FC A 0001-00000161' } }),
     )
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice())
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     const res = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID, amount: 150000 })
 
     expect(res.status).toBe(200)
-    expect(prisma.financeMovement.aggregate).toHaveBeenCalledWith(expect.objectContaining({
+    expect(prisma.financeMovement.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: { not: MOVEMENT_ID } }),
     }))
   })
@@ -140,7 +141,7 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
   it('rechaza un cobro que supera el pendiente de la factura', async () => {
     prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome())
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice())
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: '120000' } })
+    prisma.financeMovement.findMany.mockResolvedValue([{ amount: '120000', withholdingAmount: null }])
 
     const res = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
 
@@ -151,7 +152,7 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
 
   it('no deja aplicar un cobro a una nota de crédito ni a una factura rechazada por ARCA', async () => {
     prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome())
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ kind: 'credit_note' }))
     const note = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
@@ -169,7 +170,7 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
   it('desvincula la cuota del extra cuando el cobro deja de ser "a cuenta"', async () => {
     prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome({ extraPayment: { id: 77, extraId: 9 } }))
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice())
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     const res = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
 
@@ -192,7 +193,7 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
   it('registra el cambio en el historial como "Aplicado a"', async () => {
     prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome())
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice())
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
 
@@ -226,7 +227,7 @@ describe('Retenciones en un cobro de un cliente', () => {
 
   it('guarda lo recibido como monto y lo retenido aparte, saldando la factura', async () => {
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     const res = await post({ amount: 950000, withholdingAmount: 50000 })
 
@@ -238,7 +239,7 @@ describe('Retenciones en un cobro de un cliente', () => {
 
   it('rechaza si lo recibido más lo retenido supera el pendiente', async () => {
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     const res = await post({ amount: 950000, withholdingAmount: 60000 })
 
@@ -250,7 +251,7 @@ describe('Retenciones en un cobro de un cliente', () => {
   it('las retenciones de cobros anteriores también descuentan del pendiente', async () => {
     // Factura de $1M con un cobro previo de $450k + $50k retenidos: quedan $500k.
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: '450000', withholdingAmount: '50000' } })
+    prisma.financeMovement.findMany.mockResolvedValue([{ amount: '450000', withholdingAmount: '50000' }])
 
     const over = await post({ amount: 500001 })
     expect(over.status).toBe(400)
@@ -261,7 +262,7 @@ describe('Retenciones en un cobro de un cliente', () => {
 
   it('0 retenciones se guarda como sin retenciones', async () => {
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     const res = await post({ amount: 1000000, withholdingAmount: 0 })
 
@@ -271,7 +272,7 @@ describe('Retenciones en un cobro de un cliente', () => {
 
   it('rechaza retenciones negativas', async () => {
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
-    prisma.financeMovement.aggregate.mockResolvedValue({ _sum: { amount: null, withholdingAmount: null } })
+    prisma.financeMovement.findMany.mockResolvedValue([])
 
     const res = await post({ amount: 900000, withholdingAmount: -5 })
 
@@ -312,5 +313,88 @@ describe('Retenciones en un cobro de un cliente', () => {
 
     const logged = prisma.financeAuditLog.create.mock.calls[0][0].data
     expect(logged.summary).toMatch(/retenciones: — → \$ 5\.000,00/i)
+  })
+})
+
+// Cobro en otra moneda que la factura (ej. factura en USD cobrada en pesos):
+// se carga cuánto cancela, en la moneda de la factura, con la cotización del
+// día. Antes se sumaban los pesos a la deuda en dólares tal cual.
+describe('Cobro en otra moneda que la factura', () => {
+  const USD_INVOICE = { amount: '1500', currency: 'USD' }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockAccess()
+    mockRefs() // la cuenta 3 es en ARS
+    prisma.financeMovement.create.mockResolvedValue({ id: MOVEMENT_ID, date: new Date('2026-11-05T12:00:00Z'), itemId: CUSTOMER_ID })
+  })
+
+  function post(body) {
+    return request(app)
+      .post('/api/finanzas/movements')
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send({
+        type: 'income', date: '2026-11-05', itemId: CUSTOMER_ID, categoryId: 2, accountId: 3,
+        paymentMethod: 'transfer', accountApplication: 'invoice', invoiceId: INVOICE_ID, ...body,
+      })
+  }
+
+  it('sin la conversión: 400 y no crea nada', async () => {
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice(USD_INVOICE))
+    const res = await post({ amount: 1200000 })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/factura es en USD y la cuenta en ARS/)
+    expect(prisma.financeMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('con la conversión: guarda lo recibido en pesos y lo que cancela en dólares, redondeado a centavos', async () => {
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice(USD_INVOICE))
+    const res = await post({ amount: 950000, invoiceAppliedAmount: 791.666666 })
+    expect(res.status).toBe(201)
+    expect(prisma.financeMovement.create.mock.calls[0][0].data).toMatchObject({ amount: '950000', invoiceAppliedAmount: '791.67', invoiceId: INVOICE_ID })
+  })
+
+  it('el tope es el pendiente en la moneda de la factura, contando lo convertido de cobros anteriores', async () => {
+    // Factura de USD 1.500 con un cobro previo en pesos que canceló USD 1.000: quedan USD 500.
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice(USD_INVOICE))
+    prisma.financeMovement.findMany.mockResolvedValue([{ amount: '1200000', withholdingAmount: null, invoiceAppliedAmount: '1000' }])
+
+    const over = await post({ amount: 600000, invoiceAppliedAmount: 500.01 })
+    expect(over.status).toBe(400)
+    expect(over.body.error).toMatch(/USD 500/)
+
+    const exact = await post({ amount: 600000, invoiceAppliedAmount: 500 })
+    expect(exact.status).toBe(201)
+  })
+
+  it('misma moneda: la conversión que llegue se ignora', async () => {
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({ amount: '1000000' }))
+    const res = await post({ amount: 100000, invoiceAppliedAmount: 80 })
+    expect(res.status).toBe(201)
+    expect(prisma.financeMovement.create.mock.calls[0][0].data.invoiceAppliedAmount).toBeNull()
+  })
+
+  it('editar: imputar a la factura en dólares un cobro en pesos que estaba "a cuenta"', async () => {
+    prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome({ amount: '1200000' }))
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice(USD_INVOICE))
+
+    const missing = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
+    expect(missing.status).toBe(400)
+
+    const res = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID, invoiceAppliedAmount: 1000 })
+    expect(res.status).toBe(200)
+    expect(prisma.financeMovement.update.mock.calls[0][0].data).toMatchObject({ invoiceId: INVOICE_ID, invoiceAppliedAmount: '1000' })
+    expect(prisma.financeAuditLog.create.mock.calls[0][0].data.summary).toMatch(/cancela de la factura/i)
+  })
+
+  it('editar: volver a "a cuenta" borra la conversión', async () => {
+    prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome({
+      amount: '1200000', accountApplication: 'invoice', invoiceId: INVOICE_ID, invoiceAppliedAmount: '1000',
+      invoice: { id: INVOICE_ID, number: 'FC A 0001-00000161', currency: 'USD' },
+    }))
+    const res = await patch({ accountApplication: 'on_account', invoiceId: null })
+    expect(res.status).toBe(200)
+    expect(prisma.financeMovement.update.mock.calls[0][0].data.invoiceAppliedAmount).toBeNull()
   })
 })

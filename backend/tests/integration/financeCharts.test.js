@@ -74,19 +74,24 @@ describe('GET /summary/invoicing — facturado vs. cobrado', () => {
     expect(invWhere).not.toHaveProperty('issuerId')
     const mvWhere = prisma.financeMovement.findMany.mock.calls[0][0].where
     expect(mvWhere).toMatchObject({
-      type: 'income', accountApplication: { in: ['invoice', 'on_account'] },
-      NOT: { check: { status: 'pending' } }, account: { currency: 'USD' },
+      type: 'income', NOT: { check: { status: 'pending' } },
+      // En la moneda que cancela: la de la factura, o la de la cuenta si es a cuenta.
+      OR: [
+        { accountApplication: 'invoice', invoice: { currency: 'USD' } },
+        { accountApplication: 'invoice', invoiceId: null, account: { currency: 'USD' } },
+        { accountApplication: 'on_account', account: { currency: 'USD' } },
+      ],
     })
   })
 
   it('por entidad: facturas del emisor y cobros en sus cuentas; "none" = sin entidad', async () => {
     await get('/summary/invoicing', { month: '2026-11', issuerId: '3' })
     expect(prisma.financeInvoice.findMany.mock.calls[0][0].where.issuerId).toBe(3)
-    expect(prisma.financeMovement.findMany.mock.calls[0][0].where.account).toEqual({ currency: 'ARS', issuerId: 3 })
+    expect(prisma.financeMovement.findMany.mock.calls[0][0].where.account).toEqual({ issuerId: 3 })
 
     await get('/summary/invoicing', { month: '2026-11', issuerId: 'none' })
     expect(prisma.financeInvoice.findMany.mock.calls[1][0].where.issuerId).toBeNull()
-    expect(prisma.financeMovement.findMany.mock.calls[1][0].where.account).toEqual({ currency: 'ARS', issuerId: null })
+    expect(prisma.financeMovement.findMany.mock.calls[1][0].where.account).toEqual({ issuerId: null })
   })
 })
 

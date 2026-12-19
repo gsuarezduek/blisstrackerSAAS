@@ -240,8 +240,9 @@ function parseIssuerFilter(value) {
  * - Facturado: comprobantes por mes de emisión, en esa moneda, neto (la NC
  *   resta, la rechazada por ARCA no pesa). Con `issuerId`: los de esa entidad.
  * - Cobrado: ingresos de clientes que afectan su cuenta corriente
- *   (`accountApplication` invoice | on_account) por fecha, en cuentas de esa
- *   moneda, SIN cheques todavía pendientes (no entraron). Con `issuerId`: los
+ *   (`accountApplication` invoice | on_account) por fecha, en la moneda que
+ *   cancelan (la de la factura, o la de la cuenta si es a cuenta), SIN
+ *   cheques todavía pendientes (no entraron). Con `issuerId`: los
  *   que entraron en cuentas de esa entidad — mismo criterio que las tarjetas
  *   por entidad (los cruces se avisan ahí).
  *
@@ -267,12 +268,19 @@ async function getInvoicing(req, res, next) {
       prisma.financeMovement.findMany({
         where: {
           workspaceId, deletedAt: null, type: 'income', date: range,
-          accountApplication: { in: ['invoice', 'on_account'] },
           NOT: { check: { status: 'pending' } },
-          account: { currency, ...(issuerId !== undefined ? { issuerId } : {}) },
+          ...(issuerId !== undefined ? { account: { issuerId } } : {}),
+          // En la moneda que cancela: el aplicado a una factura, en la de la
+          // factura (un cobro en pesos de una factura en dólares cuenta en USD,
+          // por lo convertido); el "a cuenta", en la de la cuenta.
+          OR: [
+            { accountApplication: 'invoice', invoice: { currency } },
+            { accountApplication: 'invoice', invoiceId: null, account: { currency } },
+            { accountApplication: 'on_account', account: { currency } },
+          ],
         },
         // Lo retenido también salda facturas: cuenta como cobrado.
-        select: { date: true, amount: true, withholdingAmount: true },
+        select: { date: true, amount: true, withholdingAmount: true, invoiceAppliedAmount: true },
       }),
     ])
 

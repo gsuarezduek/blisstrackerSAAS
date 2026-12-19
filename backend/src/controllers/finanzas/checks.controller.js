@@ -62,7 +62,7 @@ async function creditCheck(req, res, next) {
     const id = Number(req.params.id)
     const { creditedAt, creditedAccountId, taxIds } = req.body
 
-    const check = await prisma.financeCheck.findFirst({ where: { id, workspaceId }, include: { movement: true } })
+    const check = await prisma.financeCheck.findFirst({ where: { id, workspaceId }, include: { movement: { include: { account: { select: { currency: true } } } } } })
     if (!check) return res.status(404).json({ error: 'Cheque no encontrado' })
     if (check.status !== 'pending') return res.status(409).json({ error: 'Este cheque ya fue acreditado o rechazado' })
 
@@ -71,6 +71,12 @@ async function creditCheck(req, res, next) {
     if (!Number.isInteger(creditedAccountId)) return res.status(400).json({ error: 'Elegí en qué cuenta se acreditó' })
     const account = await prisma.financeAccount.findFirst({ where: { id: creditedAccountId, workspaceId } })
     if (!account) return res.status(400).json({ error: 'Cuenta no encontrada' })
+    // El monto del cheque está en la moneda de la cuenta donde se cargó (y, si
+    // paga una factura de otra moneda, lo que cancela se calculó desde ahí).
+    const checkCurrency = check.movement.account?.currency
+    if (checkCurrency && account.currency !== checkCurrency) {
+      return res.status(400).json({ error: `El cheque es en ${checkCurrency}: acreditalo en una cuenta en ${checkCurrency}` })
+    }
 
     const cleanTaxIds = Array.isArray(taxIds) ? [...new Set(taxIds.filter(Number.isInteger))] : []
 

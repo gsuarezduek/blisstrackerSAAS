@@ -11,27 +11,37 @@ function fmtDate(iso) {
 }
 
 // "Movimientos" (sección 4.5a): filtro desde/hasta, fila de saldo anterior,
-// filas cronológicas con saldo acumulado.
-export default function CustomerLedgerPanel({ itemId, currency, refreshKey, onCreditCheck }) {
+// filas cronológicas con saldo acumulado. Una moneda por vez (el saldo
+// acumulado no mezcla pesos con dólares): con más de una, se elige cuál; sin
+// elegir, el backend arranca por la primera (pesos).
+export default function CustomerLedgerPanel({ itemId, refreshKey, onCreditCheck }) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  const [chosenCurrency, setChosenCurrency] = useState('')
   const [data, setData] = useState(null)
 
   const load = useCallback(async () => {
     const params = {}
     if (from) params.from = from
     if (to) params.to = to
+    if (chosenCurrency) params.currency = chosenCurrency
     const res = await api.get(`/finanzas/customers/${itemId}/ledger`, { params })
     setData(res.data)
-  }, [itemId, from, to])
+  }, [itemId, from, to, chosenCurrency])
 
   useEffect(() => { load() }, [load, refreshKey])
 
   if (!data) return <p className="text-sm text-gray-400 text-center py-8">Cargando…</p>
+  const currency = data.currency || 'ARS'
 
   return (
     <div>
       <div className="flex justify-end gap-2 mb-3">
+        {data.currencies?.length > 1 && (
+          <select className={`${input} mr-auto`} aria-label="Moneda de la cuenta corriente" value={currency} onChange={e => setChosenCurrency(e.target.value)}>
+            {data.currencies.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
         <input type="date" className={input} value={from} onChange={e => setFrom(e.target.value)} />
         <span className="self-center text-gray-400 text-sm">a</span>
         <input type="date" className={input} value={to} onChange={e => setTo(e.target.value)} />
@@ -74,8 +84,11 @@ export default function CustomerLedgerPanel({ itemId, currency, refreshKey, onCr
                     )
                   )}
                   {row.kind === 'payment' && row.appliedTo && <span className="ml-1.5 text-xs text-gray-400">→ {row.appliedTo}</span>}
+                  {row.kind === 'payment' && row.received && (
+                    <span className="block text-xs text-gray-400">Entraron {fmtMoney(row.received.amount, row.received.currency)}, convertidos con la cotización del cobro</span>
+                  )}
                   {row.kind === 'payment' && row.withholding && (
-                    <span className="block text-xs text-gray-400">Incluye {fmtMoney(row.withholding, currency)} de retenciones</span>
+                    <span className="block text-xs text-gray-400">Incluye {fmtMoney(row.withholding, row.accountCurrency || currency)} de retenciones</span>
                   )}
                 </td>
                 <td className="py-2 pr-2 text-right text-gray-700 dark:text-gray-300">{row.facturado !== '0' ? fmtMoney(row.facturado, currency) : ''}</td>

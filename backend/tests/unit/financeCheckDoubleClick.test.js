@@ -64,3 +64,12 @@ test('rechazar: el segundo recibe 409 y no vuelve a borrar el movimiento', async
   expect(res.statusCode).toBe(409)
   expect(prisma.financeMovement.update).not.toHaveBeenCalled()
 })
+
+test('acreditar en una cuenta de otra moneda que el cheque: 400 y no cambia nada', async () => {
+  prisma.financeCheck.findFirst.mockResolvedValue({ id: 4, number: '001', status: 'pending', movementId: 50, movement: { amount: '1000', itemId: 5, account: { currency: 'ARS' } } })
+  prisma.financeAccount.findFirst.mockResolvedValue({ id: 9, name: 'Cuenta USD', currency: 'USD' })
+  const res = await call(creditCheck, { ...CREDIT, creditedAccountId: 9 })
+  expect(res.statusCode).toBe(400)
+  expect(res.body.error).toMatch(/ARS/)
+  expect(prisma.financeCheck.updateMany).not.toHaveBeenCalled()
+})

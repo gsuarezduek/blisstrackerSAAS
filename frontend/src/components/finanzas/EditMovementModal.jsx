@@ -8,6 +8,7 @@ import ItemPicker from './ItemPicker'
 import TaxesBlock from './TaxesBlock'
 import AuditTimeline from './AuditTimeline'
 import WithholdingField, { useWithholding, suggestWithholding } from './WithholdingField'
+import InvoiceConversionField, { useInvoiceConversion } from './InvoiceConversionField'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
@@ -65,7 +66,12 @@ export default function EditMovementModal({ movement, accounts, categories, item
   // siempre en la lista, aunque no le quede saldo.
   // Lo que este cobro ya le aplica incluye sus retenciones (lo cobrado de la
   // factura que manda el backend las suma).
-  const ownAmountFor = inv => (inv.id === movement.invoiceId ? Number(movement.amount) + Number(movement.withholdingAmount || 0) : 0)
+  // Si se cobró en otra moneda, lo que le aplica es lo convertido.
+  const ownAmountFor = inv => {
+    if (inv.id !== movement.invoiceId) return 0
+    if (movement.invoiceAppliedAmount != null) return Number(movement.invoiceAppliedAmount)
+    return Number(movement.amount) + Number(movement.withholdingAmount || 0)
+  }
   const invoiceOptions = customerInvoices
     .filter(inv => (isCollectableInvoice(inv) && invoiceHeadroom(inv, ownAmountFor(inv)) > 0) || String(inv.id) === invoiceId)
     .sort((a, b) => new Date(a.issueDate) - new Date(b.issueDate))
@@ -73,7 +79,18 @@ export default function EditMovementModal({ movement, accounts, categories, item
   const canWithhold = isCustomerIncome && (accountApplication === 'invoice' || accountApplication === 'on_account')
   const selectedInvoice = accountApplication === 'invoice' ? invoiceOptions.find(inv => String(inv.id) === invoiceId) || null : null
   const headroom = selectedInvoice ? invoiceHeadroom(selectedInvoice, ownAmountFor(selectedInvoice)) : null
-  const withholding = useWithholding({ initial: movement.withholdingAmount, suggested: suggestWithholding(headroom, amount) })
+  // Factura en otra moneda que la cuenta: cotización (ver LoadMovementModal).
+  const invoiceCurrency = selectedInvoice ? (selectedInvoice.currency || 'ARS') : null
+  const crossCurrency = !!(account && invoiceCurrency && account.currency !== invoiceCurrency)
+  const withholding = useWithholding({ initial: movement.withholdingAmount, suggested: crossCurrency ? null : suggestWithholding(headroom, amount) })
+  const conversion = useInvoiceConversion({
+    accountCurrency: account?.currency, invoiceCurrency,
+    total: (Number(amount) || 0) + (canWithhold ? withholding.amount : 0),
+    initial: {
+      accountCurrency: movement.account?.currency, invoiceCurrency: movement.invoice?.currency,
+      total: Number(movement.amount) + Number(movement.withholdingAmount || 0), applied: movement.invoiceAppliedAmount,
+    },
+  })
 
   // Al pasar a "Factura" sin ninguna elegida, se preselecciona la más vieja
   // con saldo (es la que se cobra primero).
@@ -93,6 +110,9 @@ export default function EditMovementModal({ movement, accounts, categories, item
     if (!item || !categoryId || !accountId || !amount || Number(amount) <= 0) { setError('Revisá los campos requeridos'); return }
     if (isCustomerIncome && accountApplication === 'invoice' && !invoiceId) { setError('Elegí a qué factura se aplica'); return }
     if (canWithhold && withholding.checked && Number(withholding.value) < 0) { setError('Monto de retenciones inválido'); return }
+    if (isCustomerIncome && accountApplication === 'invoice' && conversion.needed && !(conversion.applied > 0)) {
+      setError(`Cargá la cotización: la factura es en ${conversion.invoiceCurrency}`); return
+    }
     setSaving(true); setError('')
     try {
       const body = { date, itemId: item.id, categoryId: Number(categoryId), accountId: Number(accountId), amount: Number(amount), note: note.trim() }
@@ -104,6 +124,7 @@ export default function EditMovementModal({ movement, accounts, categories, item
         body.invoiceId = item.tracksAccount && accountApplication === 'invoice' ? Number(invoiceId) : null
         // Siempre explícito: destildar (o pasar a "no afecta la cuenta") las borra.
         body.withholdingAmount = canWithhold && withholding.amount > 0 ? withholding.amount : null
+        body.invoiceAppliedAmount = item.tracksAccount && accountApplication === 'invoice' && conversion.needed ? conversion.applied : null
       }
       if (!isCheck) body.taxIds = [...taxIds]
       else if (!item.tracksAccount) body.checkInvoiceNumber = checkInvoiceNumber.trim()
@@ -177,7 +198,9 @@ export default function EditMovementModal({ movement, accounts, categories, item
                 <input type="number" step="any" className={input} value={amount} onChange={e => setAmount(e.target.value)} />
               </div>
 
-              {canWithhold && <WithholdingField withholding={withholding} amount={amount} headroom={headroom} currency={selectedInvoice?.currency || 'ARS'} />}
+              {canWithhold && <WithholdingField withholding={withholding} amount={amount} headroom={crossCurrency ? null : headroom} currency={account?.currency || 'ARS'} />}
+
+              {isCustomerIncome && accountApplication === 'invoice' && <InvoiceConversionField conversion={conversion} headroom={headroom} />}
 
               {isCheck ? (
                 <div className="space-y-2">

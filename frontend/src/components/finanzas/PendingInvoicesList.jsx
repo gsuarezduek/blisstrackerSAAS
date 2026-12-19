@@ -10,7 +10,7 @@ function fmtDate(iso) {
 
 // "Facturas pendientes" (sección 4.5, columna lateral): número, estado,
 // concepto, vencimiento, monto pendiente, adjunto, "Registrar cobro de esta factura".
-export default function PendingInvoicesList({ invoices, currency, onRegisterPayment }) {
+export default function PendingInvoicesList({ invoices, onRegisterPayment }) {
   // Una nota de crédito/débito no se "cobra" individualmente (no tiene cuenta
   // corriente propia, ver computeInvoiceStatus en el backend) — su status
   // nunca es 'paid', así que sin este filtro quedaban siempre acá como si
@@ -33,7 +33,7 @@ export default function PendingInvoicesList({ invoices, currency, onRegisterPaym
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400">{inv.concept} · Vence {fmtDate(inv.dueDate)}</p>
               {inv.attachments?.length > 0 && <p className="text-[11px] text-gray-400 flex items-center gap-1"><Icon as={Paperclip} size={11} />{inv.attachments[0].name}</p>}
-              <p className="text-sm font-semibold text-gray-900 dark:text-white mt-1">{fmtMoney(balance, currency)}</p>
+              <p className="text-sm font-semibold text-gray-900 dark:text-white mt-1">{fmtMoney(balance, inv.currency || 'ARS')}</p>
               <button onClick={() => onRegisterPayment(inv)} className="w-full mt-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-lg py-1.5 text-xs font-medium">
                 Registrar cobro de esta factura
               </button>

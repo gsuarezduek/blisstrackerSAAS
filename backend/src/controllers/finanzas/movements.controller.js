@@ -1,7 +1,7 @@
 const { randomUUID } = require('crypto')
 const prisma = require('../../lib/prisma')
 const { logFinanceAudit } = require('../../lib/financeAudit')
-const { toDecimal, appliedAmount } = require('../../lib/financeMoney')
+const { toDecimal, appliedAmount, sumApplied, roundForCurrency, splitProportionally, COLLECTION_SELECT } = require('../../lib/financeMoney')
 const { isValidMovementType, isValidPaymentMethod, isValidAccountApplication } = require('../../lib/financeCatalog')
 const { resolveAndApplyTaxes, businessError, parseDate } = require('./_shared')
 const { recomputeTeamPaid } = require('../../lib/financeExtras')
@@ -11,7 +11,7 @@ const MOVEMENT_INCLUDE = {
   item:      { select: { id: true, name: true, tracksAccount: true } },
   category:  { select: { id: true, name: true, type: true } },
   account:   { select: { id: true, name: true, currency: true } },
-  invoice:   { select: { id: true, number: true } },
+  invoice:   { select: { id: true, number: true, currency: true } },
   createdBy: { select: { id: true, name: true, avatar: true } },
   check:    true,
   taxes:    { include: { tax: { select: { id: true, name: true } } } },
@@ -23,6 +23,15 @@ const MOVEMENT_INCLUDE = {
   },
 }
 
+/** Lo ya cobrado de una factura (en su moneda), sin contar `excludeMovementId`. */
+async function invoiceCollected(invoiceId, excludeMovementId) {
+  const collections = await prisma.financeMovement.findMany({
+    where: { invoiceId, deletedAt: null, ...(excludeMovementId ? { id: { not: excludeMovementId } } : {}) },
+    select: COLLECTION_SELECT,
+  })
+  return sumApplied(collections)
+}
+
 /**
  * Valida y resuelve los campos de un movimiento (item/categoría/cuenta/monto/
  * forma de cobro/aplicación a cuenta) — compartido por create y update, que
@@ -31,7 +40,7 @@ const MOVEMENT_INCLUDE = {
  * algo no valida; nunca escribe en DB.
  */
 async function resolveMovementFields(workspaceId, fields, { excludeMovementId } = {}) {
-  const { type, itemId, categoryId, accountId, amount, paymentMethod, accountApplication, invoiceId, check, withholdingAmount } = fields
+  const { type, itemId, categoryId, accountId, amount, paymentMethod, accountApplication, invoiceId, check, withholdingAmount, invoiceAppliedAmount } = fields
 
   if (!isValidMovementType(type)) throw businessError(400, 'Tipo inválido')
   if (!Number.isInteger(itemId)) throw businessError(400, 'Item requerido')
@@ -64,6 +73,7 @@ async function resolveMovementFields(workspaceId, fields, { excludeMovementId } 
   let resolvedAccountApplication = null
   let resolvedInvoiceId = null
   let resolvedInvoice = null
+  let resolvedInvoiceApplied = null
 
   if (type === 'income') {
     if (!paymentMethod || !isValidPaymentMethod(paymentMethod)) throw businessError(400, 'Forma de cobro requerida')
@@ -89,16 +99,30 @@ async function resolveMovementFields(workspaceId, fields, { excludeMovementId } 
         if (invoice.arcaStatus === 'rejected') {
           throw businessError(400, 'ARCA rechazó esa factura — no se le pueden aplicar cobros.')
         }
-        const collectedAgg = await prisma.financeMovement.aggregate({
-          where: { invoiceId, deletedAt: null, ...(excludeMovementId ? { id: { not: excludeMovementId } } : {}) },
-          _sum: { amount: true, withholdingAmount: true },
-        })
-        const pending = toDecimal(invoice.amount).minus(appliedAmount(collectedAgg._sum))
+        // Factura en otra moneda que la cuenta (ej. USD cobrada en pesos): se
+        // pide cuánto cancela, en la moneda de la factura, con la cotización que
+        // carga la persona. Sin eso se sumaban pesos a una deuda en dólares.
+        const invoiceCurrency = invoice.currency || 'ARS'
+        if (invoiceCurrency !== account.currency) {
+          if (invoiceAppliedAmount == null || invoiceAppliedAmount === '') {
+            throw businessError(400, `La factura es en ${invoiceCurrency} y la cuenta en ${account.currency}: cargá la cotización para saber cuánto cancela en ${invoiceCurrency}`)
+          }
+          let parsed
+          try { parsed = toDecimal(invoiceAppliedAmount) } catch { throw businessError(400, 'Monto convertido inválido') }
+          if (!parsed.isFinite() || parsed.lessThanOrEqualTo(0)) throw businessError(400, 'Monto convertido inválido')
+          resolvedInvoiceApplied = roundForCurrency(parsed, invoiceCurrency)
+        }
+        const pending = toDecimal(invoice.amount).minus(await invoiceCollected(invoiceId, excludeMovementId))
+        const pendingLabel = `${invoiceCurrency} ${pending.toString()}`
         // Lo retenido también cancela la factura: el tope es para la suma.
-        if (amountDecimal.plus(withholdingDecimal || 0).greaterThan(pending)) {
+        if (resolvedInvoiceApplied) {
+          if (resolvedInvoiceApplied.greaterThan(pending)) {
+            throw businessError(400, `Lo que cancela este cobro supera el saldo pendiente de la factura (${pendingLabel})`)
+          }
+        } else if (amountDecimal.plus(withholdingDecimal || 0).greaterThan(pending)) {
           throw businessError(400, withholdingDecimal
-            ? `El monto más las retenciones supera el saldo pendiente de la factura ($ ${pending.toString()})`
-            : `El monto supera el saldo pendiente de la factura ($ ${pending.toString()})`)
+            ? `El monto más las retenciones supera el saldo pendiente de la factura (${pendingLabel})`
+            : `El monto supera el saldo pendiente de la factura (${pendingLabel})`)
         }
         resolvedInvoiceId = invoiceId
         resolvedInvoice = invoice
@@ -126,7 +150,7 @@ async function resolveMovementFields(workspaceId, fields, { excludeMovementId } 
     throw businessError(400, 'Las retenciones solo van en un cobro de un cliente aplicado a una factura o a cuenta')
   }
 
-  return { item, category, account, amountDecimal, withholdingDecimal, resolvedPaymentMethod, resolvedAccountApplication, resolvedInvoiceId, resolvedInvoice }
+  return { item, category, account, amountDecimal, withholdingDecimal, resolvedPaymentMethod, resolvedAccountApplication, resolvedInvoiceId, resolvedInvoice, resolvedInvoiceApplied }
 }
 
 // Etiqueta legible de a qué se aplica un cobro de un cliente — para el
@@ -211,18 +235,18 @@ function resolveCheckParts(paymentMethod, checks) {
 async function createMovement(req, res, next) {
   try {
     const workspaceId = req.workspace.id
-    const { type, date, itemId, categoryId, accountId, amount, note, paymentMethod, accountApplication, invoiceId, taxIds, check, checks, extraPaymentId, withholdingAmount } = req.body
+    const { type, date, itemId, categoryId, accountId, amount, note, paymentMethod, accountApplication, invoiceId, taxIds, check, checks, extraPaymentId, withholdingAmount, invoiceAppliedAmount } = req.body
 
     const parsedDate = parseDate(date)
     if (!parsedDate) return res.status(400).json({ error: 'Fecha inválida' })
 
     const multi = type === 'income' ? resolveCheckParts(paymentMethod, checks) : null
     const resolved = await resolveMovementFields(workspaceId, {
-      type, itemId, categoryId, accountId, paymentMethod, accountApplication, invoiceId, withholdingAmount,
+      type, itemId, categoryId, accountId, paymentMethod, accountApplication, invoiceId, withholdingAmount, invoiceAppliedAmount,
       amount: multi ? multi.total.toString() : amount,
       check: multi ? multi.parts[0] : check,
     })
-    const { item, account, amountDecimal, withholdingDecimal, resolvedPaymentMethod, resolvedAccountApplication, resolvedInvoiceId } = resolved
+    const { item, account, amountDecimal, withholdingDecimal, resolvedPaymentMethod, resolvedAccountApplication, resolvedInvoiceId, resolvedInvoice, resolvedInvoiceApplied } = resolved
 
     // Si hay extras con pagos pendientes, ofrecer asociarlo a uno (3.6) — solo
     // tiene sentido para ingresos de un item con seguimiento, no atado a cheque
@@ -244,6 +268,11 @@ async function createMovement(req, res, next) {
       ? multi.parts.map(p => ({ amount: p.amount, check: p }))
       : [{ amount: amountDecimal, check: resolvedPaymentMethod === 'check' ? check : null }]
     const paymentGroup = multi ? randomUUID() : null
+    // En otra moneda que la factura, lo que cancela el pago se reparte entre los
+    // cheques en proporción a lo que trae cada uno (las retenciones, en el primero).
+    const appliedParts = !resolvedInvoiceApplied ? parts.map(() => null)
+      : parts.length === 1 ? [resolvedInvoiceApplied]
+        : splitProportionally(resolvedInvoiceApplied, parts.map((p, i) => p.amount.plus(i === 0 && withholdingDecimal ? withholdingDecimal : 0)), resolvedInvoice.currency || 'ARS')
 
     const checkNumbers = parts.filter(p => p.check).map(p => p.check.number.trim())
     if (new Set(checkNumbers).size !== checkNumbers.length) {
@@ -273,6 +302,7 @@ async function createMovement(req, res, next) {
             amount: part.amount.toString(), note: note?.trim() || null,
             withholdingAmount: first && withholdingDecimal ? withholdingDecimal.toString() : null,
             paymentMethod: resolvedPaymentMethod, accountApplication: resolvedAccountApplication, invoiceId: resolvedInvoiceId,
+            invoiceAppliedAmount: appliedParts[i] ? appliedParts[i].toString() : null,
             createdById: req.user.userId,
           },
         })
@@ -377,11 +407,12 @@ async function updateMovement(req, res, next) {
       accountApplication: body.accountApplication !== undefined ? body.accountApplication : existing.accountApplication,
       invoiceId: body.invoiceId !== undefined ? body.invoiceId : existing.invoiceId,
       withholdingAmount: body.withholdingAmount !== undefined ? body.withholdingAmount : existing.withholdingAmount,
+      invoiceAppliedAmount: body.invoiceAppliedAmount !== undefined ? body.invoiceAppliedAmount : existing.invoiceAppliedAmount,
       check: existing.check ? { number: existing.check.number, estimatedCollectionDate: existing.check.estimatedCollectionDate } : undefined,
     }
 
     const resolved = await resolveMovementFields(workspaceId, merged, { excludeMovementId: id })
-    const { item, account, amountDecimal, withholdingDecimal, resolvedAccountApplication, resolvedInvoiceId, resolvedInvoice } = resolved
+    const { item, account, amountDecimal, withholdingDecimal, resolvedAccountApplication, resolvedInvoiceId, resolvedInvoice, resolvedInvoiceApplied } = resolved
 
     const parsedDate = body.date !== undefined ? parseDate(body.date) : existing.date
     if (parsedDate === undefined) return res.status(400).json({ error: 'Fecha inválida' })
@@ -399,6 +430,7 @@ async function updateMovement(req, res, next) {
           amount: amountDecimal.toString(), note: body.note !== undefined ? (body.note?.trim() || null) : undefined,
           withholdingAmount: withholdingDecimal ? withholdingDecimal.toString() : null,
           accountApplication: resolvedAccountApplication, invoiceId: resolvedInvoiceId,
+          invoiceAppliedAmount: resolvedInvoiceApplied ? resolvedInvoiceApplied.toString() : null,
         },
       })
 
@@ -442,16 +474,18 @@ async function updateMovement(req, res, next) {
         date: existing.date, item: existing.item.name, category: existing.category.name, account: existing.account.name,
         amount: existing.amount.toString(), withholding: existing.withholdingAmount ? existing.withholdingAmount.toString() : null, note: existing.note,
         appliedTo: appliedToLabel(existing.accountApplication, existing.invoice?.number),
+        converted: existing.invoiceAppliedAmount ? `${existing.invoice?.currency || ''} ${existing.invoiceAppliedAmount.toString()}`.trim() : null,
       },
       after: {
         date: parsedDate, item: item.name, category: resolved.category.name,
         account: account.name, amount: amountDecimal.toString(), withholding: withholdingDecimal ? withholdingDecimal.toString() : null, note: body.note !== undefined ? (body.note?.trim() || null) : existing.note,
         appliedTo: appliedToLabel(resolvedAccountApplication, resolvedInvoice?.number),
+        converted: resolvedInvoiceApplied ? `${resolvedInvoice.currency || ''} ${resolvedInvoiceApplied.toString()}`.trim() : null,
       },
       fieldLabels: {
         date: { label: 'Fecha', format: 'date' }, item: { label: 'Item' }, category: { label: 'Categoría' },
         account: { label: 'Cuenta' }, amount: { label: 'Monto', format: 'money' }, withholding: { label: 'Retenciones', format: 'money' }, note: { label: 'Nota' },
-        appliedTo: { label: 'Aplicado a' },
+        appliedTo: { label: 'Aplicado a' }, converted: { label: 'Cancela de la factura' },
       },
     })
 
@@ -511,8 +545,7 @@ async function restoreMovement(req, res, next) {
     if (existing.accountApplication === 'invoice' && existing.invoiceId) {
       const invoice = await prisma.financeInvoice.findFirst({ where: { id: existing.invoiceId, workspaceId, deletedAt: null } })
       if (invoice) {
-        const collectedAgg = await prisma.financeMovement.aggregate({ where: { invoiceId: invoice.id, deletedAt: null }, _sum: { amount: true, withholdingAmount: true } })
-        const pending = toDecimal(invoice.amount).minus(appliedAmount(collectedAgg._sum))
+        const pending = toDecimal(invoice.amount).minus(await invoiceCollected(invoice.id))
         if (appliedAmount(existing).greaterThan(pending)) {
           return res.status(409).json({ error: `No se puede restaurar: superaría el saldo pendiente de la factura ($ ${pending.toString()})` })
         }

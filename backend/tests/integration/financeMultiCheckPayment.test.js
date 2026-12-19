@@ -195,6 +195,18 @@ describe('POST /api/finanzas/movements — un pago en varios cheques', () => {
     expect(checks.map(c => c.invoiceNumber)).toEqual(['A-123', 'A-123'])
   })
 
+  it('a una factura de otra moneda: lo que cancela el pago se reparte entre los cheques y la suma da exacto', async () => {
+    // Factura en USD; tres cheques en pesos de $100.000 que cancelan USD 250 en total.
+    prisma.financeInvoice.findFirst.mockResolvedValue({
+      id: INVOICE_ID, workspaceId: WORKSPACE_ID, itemId: CUSTOMER_ID, number: 'FC E 0001-00000007',
+      amount: '300', currency: 'USD', kind: 'invoice', arcaStatus: null,
+    })
+    const res = await post({ ...BASE, amount: 1, checks: THREE_CHECKS, invoiceAppliedAmount: 250 })
+    expect(res.status).toBe(201)
+    const applied = prisma.financeMovement.create.mock.calls.map(c => c[0].data.invoiceAppliedAmount)
+    expect(applied).toEqual(['83.33', '83.33', '83.34'])
+  })
+
   it('un solo cheque sigue el camino de siempre, sin paymentGroup', async () => {
     const res = await post({ ...BASE, amount: 100000, check: { number: '001', estimatedCollectionDate: '2026-12-20' } })
     expect(res.status).toBe(201)

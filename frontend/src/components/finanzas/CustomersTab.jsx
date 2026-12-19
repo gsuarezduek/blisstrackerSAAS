@@ -20,6 +20,30 @@ const SORT_KEY = 'bliss_finanzas_customers_sort'
 function readSort() {
   try { return localStorage.getItem(SORT_KEY) === 'balance' ? 'balance' : 'name' } catch { return 'name' }
 }
+const CURRENCY_ORDER = ['ARS', 'USD', 'BTC'] // mismo orden que el backend
+
+// Una línea por moneda (los clientes con todo en pesos ven una sola, como antes).
+function PerCurrency({ balances, field }) {
+  return (balances || []).map(b => <span key={b.currency} className="block whitespace-nowrap">{fmtMoney(b[field], b.currency)}</span>)
+}
+
+// Total a cobrar y vencido, por moneda (mismo criterio que antes, que sumaba
+// todos los saldos: uno a favor resta). Siempre devuelve al menos ARS.
+export function totalsByCurrency(customers) {
+  const map = new Map()
+  for (const c of customers) {
+    for (const b of c.balances || []) {
+      if (!map.has(b.currency)) map.set(b.currency, { currency: b.currency, toCollect: 0, overdue: 0 })
+      const t = map.get(b.currency)
+      t.toCollect += Number(b.saldo)
+      if (b.status === 'overdue') t.overdue += Number(b.saldo)
+    }
+  }
+  if (map.size === 0) map.set('ARS', { currency: 'ARS', toCollect: 0, overdue: 0 })
+  const order = c => { const i = CURRENCY_ORDER.indexOf(c); return i < 0 ? 99 : i }
+  return [...map.values()].sort((a, b) => order(a.currency) - order(b.currency) || a.currency.localeCompare(b.currency))
+}
+
 export default function CustomersTab({ accounts, categories, items, taxes, issuers, financeIvaMode, refreshKey, onDataChange }) {
   const [search, setSearch] = useState('')
   const [onlyWithBalance, setOnlyWithBalance] = useState(false)
@@ -75,19 +99,19 @@ export default function CustomersTab({ accounts, categories, items, taxes, issue
   const bucketIds = bucket ? new Set(bucket.customers.map(c => c.id)) : null
   const visibleCustomers = bucketIds ? (customers || []).filter(c => bucketIds.has(c.id)) : (customers || [])
 
-  const totalToCollect = (customers || []).reduce((s, c) => s + Number(c.saldo), 0)
-  const totalOverdue = (customers || []).filter(c => c.status === 'overdue').reduce((s, c) => s + Number(c.saldo), 0)
+  // Totales por moneda: un saldo en dólares no se suma a uno en pesos.
+  const totals = totalsByCurrency(customers || [])
 
   return (
     <div>
       <div className="grid grid-cols-2 gap-3 mb-5 max-w-md">
         <div className="bg-gray-900 dark:bg-black text-white rounded-2xl p-4">
           <p className="text-xs text-gray-300">Total a cobrar</p>
-          <p className="text-xl font-bold">{fmtMoney(totalToCollect, 'ARS')}</p>
+          {totals.map(t => <p key={t.currency} className="text-xl font-bold">{fmtMoney(t.toCollect, t.currency)}</p>)}
         </div>
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4">
           <p className="text-xs text-gray-400">Vencido</p>
-          <p className="text-xl font-bold text-red-600 dark:text-red-400">{fmtMoney(totalOverdue, 'ARS')}</p>
+          {totals.map(t => <p key={t.currency} className="text-xl font-bold text-red-600 dark:text-red-400">{fmtMoney(t.overdue, t.currency)}</p>)}
         </div>
       </div>
 
@@ -146,9 +170,9 @@ export default function CustomersTab({ accounts, categories, items, taxes, issue
                     {c.name}
                     {c.legalName && c.legalName !== c.name && <p className="text-xs text-gray-400 font-normal">{c.legalName}</p>}
                   </td>
-                  <td className="px-4 py-2.5 text-right text-gray-500 dark:text-gray-400">{fmtMoney(c.facturado, 'ARS')}</td>
-                  <td className="px-4 py-2.5 text-right text-gray-500 dark:text-gray-400">{fmtMoney(c.cobrado, 'ARS')}</td>
-                  <td className="px-4 py-2.5 text-right font-medium text-gray-900 dark:text-white">{fmtMoney(c.saldo, 'ARS')}</td>
+                  <td className="px-4 py-2.5 text-right text-gray-500 dark:text-gray-400"><PerCurrency balances={c.balances} field="facturado" /></td>
+                  <td className="px-4 py-2.5 text-right text-gray-500 dark:text-gray-400"><PerCurrency balances={c.balances} field="cobrado" /></td>
+                  <td className="px-4 py-2.5 text-right font-medium text-gray-900 dark:text-white"><PerCurrency balances={c.balances} field="saldo" /></td>
                   <td className="px-4 py-2.5"><span className={`text-[11px] rounded-full px-2 py-0.5 ${STATUS_BADGE[meta.color]}`}>{meta.label}</span></td>
                   <td className="px-4 py-2.5 text-gray-500 dark:text-gray-400">{c.lastInvoice ? `${c.lastInvoice.number} · ${fmtDate(c.lastInvoice.issueDate)}` : '—'}</td>
                   <td className="px-4 py-2.5 text-right">

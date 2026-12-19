@@ -53,10 +53,6 @@ export default function CustomerDetail({ itemId, accounts, categoriesList, items
 
   if (!customer) return <p className="text-sm text-gray-400 text-center py-10">Cargando…</p>
 
-  // El ledger del cliente se expresa en la moneda de facturación — Factura.currency
-  // default ARS (spec 4.8), no hay multi-moneda por cliente en v1.
-  const currency = 'ARS'
-
   return (
     <div>
       <TextButton onClick={onBack} className="mb-2">← Volver a Clientes</TextButton>
@@ -73,7 +69,8 @@ export default function CustomerDetail({ itemId, accounts, categoriesList, items
 
       <div className="bg-gray-900 dark:bg-black text-white rounded-2xl p-4 mb-5 w-fit">
         <p className="text-xs text-gray-300">Saldo a cobrar</p>
-        <p className="text-2xl font-bold">{fmtMoney(customer.saldo, currency)}</p>
+        {/* Uno por moneda: lo que debe en dólares no se suma a lo que debe en pesos. */}
+        {customer.balances.map(b => <p key={b.currency} className="text-2xl font-bold">{fmtMoney(b.saldo, b.currency)}</p>)}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -88,7 +85,7 @@ export default function CustomerDetail({ itemId, accounts, categoriesList, items
           </div>
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4">
             {subtab === 'movimientos' ? (
-              <CustomerLedgerPanel itemId={itemId} currency={currency} refreshKey={refreshKey} onCreditCheck={handleOpenCheck} />
+              <CustomerLedgerPanel itemId={itemId} refreshKey={refreshKey} onCreditCheck={handleOpenCheck} />
             ) : (
               <CustomerInvoicesPanel itemId={itemId} refreshKey={refreshKey} customer={customer} issuers={issuers} financeIvaMode={financeIvaMode} />
             )}
@@ -97,7 +94,7 @@ export default function CustomerDetail({ itemId, accounts, categoriesList, items
 
         <div className="space-y-5">
           <NextActionsList itemId={itemId} actions={actions} tasks={tasks} onChanged={handleChanged} />
-          <PendingInvoicesList invoices={customer.invoices} currency={currency} onRegisterPayment={(inv) => setPaymentContext({ invoiceId: inv.id })} />
+          <PendingInvoicesList invoices={customer.invoices} onRegisterPayment={(inv) => setPaymentContext({ invoiceId: inv.id })} />
           <CustomerInfoCard customer={customer} issuers={issuers} onChanged={handleChanged} onDeleted={onBack} />
         </div>
       </div>

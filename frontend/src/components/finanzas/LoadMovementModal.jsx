@@ -6,6 +6,7 @@ import ItemPicker from './ItemPicker'
 import TaxesBlock from './TaxesBlock'
 import CardStatementImport from './CardStatementImport'
 import WithholdingField, { useWithholding, suggestWithholding } from './WithholdingField'
+import InvoiceConversionField, { useInvoiceConversion } from './InvoiceConversionField'
 import { X } from 'lucide-react'
 import Icon from '../ui/Icon'
 import useWorkspaceToday from '../../hooks/useWorkspaceToday'
@@ -94,8 +95,17 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
   const canWithhold = isIncome && !!item?.tracksAccount && (accountApplication === 'invoice' || accountApplication === 'on_account')
   const selectedInvoice = accountApplication === 'invoice' ? pendingInvoices.find(i => String(i.id) === invoiceId) || null : null
   const headroom = selectedInvoice ? invoiceHeadroom(selectedInvoice) : null
-  const withholding = useWithholding({ suggested: suggestWithholding(headroom, totalAmount) })
+  // Factura en otra moneda que la cuenta (ej. USD cobrada en pesos): se pide la
+  // cotización y se manda cuánto cancela, en la moneda de la factura.
+  const invoiceCurrency = selectedInvoice ? (selectedInvoice.currency || 'ARS') : null
+  const crossCurrency = !!(account && invoiceCurrency && account.currency !== invoiceCurrency)
+  // Con monedas distintas, "pendiente − recibido" no tiene sentido: sin sugerencia.
+  const withholding = useWithholding({ suggested: crossCurrency ? null : suggestWithholding(headroom, totalAmount) })
   const sendsWithholding = canWithhold && withholding.amount > 0
+  const conversion = useInvoiceConversion({
+    accountCurrency: account?.currency, invoiceCurrency,
+    total: (Number(totalAmount) || 0) + (sendsWithholding ? withholding.amount : 0),
+  })
 
   // Pasar de Ingreso a Egreso (o al revés) deja el form montado: el item y la
   // categoría elegidos son del otro tipo. El resto de lo cargado se conserva.
@@ -186,6 +196,7 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
     }
     if (isIncome && item.tracksAccount && accountApplication === 'invoice' && !invoiceId) { setError('Elegí a qué factura se aplica'); return }
     if (canWithhold && withholding.checked && Number(withholding.value) < 0) { setError('Monto de retenciones inválido'); return }
+    if (conversion.needed && !(conversion.applied > 0)) { setError(`Cargá la cotización: la factura es en ${conversion.invoiceCurrency}`); return }
 
     setSaving(true); setError('')
     try {
@@ -198,6 +209,7 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
         if (item.tracksAccount) {
           body.accountApplication = accountApplication
           if (accountApplication === 'invoice') body.invoiceId = Number(invoiceId)
+          if (accountApplication === 'invoice' && conversion.needed) body.invoiceAppliedAmount = conversion.applied
           if (accountApplication === 'on_account' && extraPaymentId) body.extraPaymentId = Number(extraPaymentId)
           if (sendsWithholding) body.withholdingAmount = withholding.amount
         }
@@ -264,7 +276,9 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
         )}
       </div>
 
-      {canWithhold && <WithholdingField withholding={withholding} amount={totalAmount} headroom={headroom} currency={selectedInvoice?.currency || 'ARS'} />}
+      {canWithhold && <WithholdingField withholding={withholding} amount={totalAmount} headroom={crossCurrency ? null : headroom} currency={account?.currency || 'ARS'} />}
+
+      <InvoiceConversionField conversion={conversion} headroom={headroom} />
 
       {isIncome && (
         <div>

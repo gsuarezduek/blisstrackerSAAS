@@ -34,18 +34,84 @@ function signedAmount(inv) {
   return inv.kind === 'credit_note' ? amount.negated() : amount
 }
 
+// Orden fijo de las monedas en todo lo que muestra saldos (mismo que la tabla
+// de movimientos): pesos primero.
+const CURRENCY_ORDER = ['ARS', 'USD', 'BTC']
+function compareCurrency(a, b) {
+  const ia = CURRENCY_ORDER.indexOf(a); const ib = CURRENCY_ORDER.indexOf(b)
+  if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+  return a.localeCompare(b)
+}
+
+// En qué moneda cancela deuda un cobro: el aplicado a una factura, en la de la
+// factura (si la cuenta es de otra, `invoiceAppliedAmount` ya está convertido);
+// el "a cuenta", en la de la cuenta donde entró.
+function collectionCurrency(mv) {
+  if (mv.accountApplication === 'invoice' && mv.invoice) return mv.invoice.currency || 'ARS'
+  return mv.account?.currency || 'ARS'
+}
+
 // Resume facturado/cobrado/saldo/estado de un item con sus facturas +
-// cobranzas ya cargadas (invoices: INVOICE_WITH_COLLECTIONS, onAccountMovements).
+// cobranzas ya cargadas (invoices: INVOICE_WITH_COLLECTIONS, onAccountMovements
+// `{ amount, withholdingAmount, currency }`). **Por moneda**: sumar pesos con
+// dólares daba un saldo sin sentido. `balances` va en el orden de
+// CURRENCY_ORDER y nunca está vacío (sin nada cargado, ARS en cero). `status`
+// es el peor de las monedas: vencido si alguna lo está.
 function summarizeCustomer(item) {
   const invoices = item.invoices.map(shapeInvoice)
-  const facturado = invoices.reduce((s, i) => s.plus(signedAmount(i)), toDecimal(0))
-  const onAccount = sumApplied(item.onAccountMovements)
-  const fromInvoices = invoices.reduce((s, i) => s.plus(toDecimal(i.collected)), toDecimal(0))
-  const cobrado = fromInvoices.plus(onAccount)
-  const saldo = facturado.minus(cobrado)
-  const hasOverdue = invoices.some(i => i.status === 'overdue')
-  const status = saldo.lessThanOrEqualTo(0) ? 'current' : (hasOverdue ? 'overdue' : 'pending')
-  return { invoices, facturado: facturado.toString(), cobrado: cobrado.toString(), saldo: saldo.toString(), status }
+  const byCurrency = new Map()
+  const slot = (currency) => {
+    if (!byCurrency.has(currency)) byCurrency.set(currency, { facturado: toDecimal(0), cobrado: toDecimal(0), overdue: false })
+    return byCurrency.get(currency)
+  }
+  for (const inv of invoices) {
+    const c = slot(inv.currency || 'ARS')
+    c.facturado = c.facturado.plus(signedAmount(inv))
+    c.cobrado = c.cobrado.plus(toDecimal(inv.collected))
+    if (inv.status === 'overdue') c.overdue = true
+  }
+  for (const mv of item.onAccountMovements || []) {
+    const c = slot(mv.currency || 'ARS')
+    c.cobrado = c.cobrado.plus(appliedAmount(mv))
+  }
+  if (byCurrency.size === 0) slot('ARS')
+
+  const balances = [...byCurrency.entries()]
+    .sort(([a], [b]) => compareCurrency(a, b))
+    .map(([currency, c]) => {
+      const saldo = c.facturado.minus(c.cobrado)
+      const status = saldo.lessThanOrEqualTo(0) ? 'current' : (c.overdue ? 'overdue' : 'pending')
+      return { currency, facturado: c.facturado.toString(), cobrado: c.cobrado.toString(), saldo: saldo.toString(), status }
+    })
+  const status = balances.some(b => b.status === 'overdue') ? 'overdue' : balances.some(b => b.status === 'pending') ? 'pending' : 'current'
+  return { invoices, balances, status }
+}
+
+// Cobros "a cuenta" de unos clientes, agrupados por cliente, con la moneda en
+// que cancelan (la de la cuenta).
+async function loadOnAccount(workspaceId, itemIds) {
+  const rows = await prisma.financeMovement.findMany({
+    where: { workspaceId, type: 'income', accountApplication: 'on_account', deletedAt: null, itemId: { in: itemIds } },
+    select: { itemId: true, amount: true, withholdingAmount: true, account: { select: { currency: true } } },
+  })
+  const map = new Map()
+  for (const r of rows) {
+    if (!map.has(r.itemId)) map.set(r.itemId, [])
+    map.get(r.itemId).push({ amount: r.amount, withholdingAmount: r.withholdingAmount, currency: r.account?.currency || 'ARS' })
+  }
+  return map
+}
+
+// Para ordenar por saldo: compara moneda por moneda en el orden fijo (primero
+// lo que se debe en pesos, después en dólares…), sin convertir nada.
+function compareBalances(a, b) {
+  const currencies = [...new Set([...a.balances, ...b.balances].map(x => x.currency))].sort(compareCurrency)
+  for (const cur of currencies) {
+    const sa = Number(a.balances.find(x => x.currency === cur)?.saldo || 0)
+    const sb = Number(b.balances.find(x => x.currency === cur)?.saldo || 0)
+    if (sa !== sb) return sb - sa
+  }
+  return 0
 }
 
 // GET /api/finanzas/customers?search=&onlyWithBalance=true&sort=name|balance — sección 4.4.
@@ -66,30 +132,24 @@ async function listCustomers(req, res, next) {
       include: { invoices: INVOICE_WITH_COLLECTIONS },
     })
     // Cobros "a cuenta" (genéricos, no atados a una factura puntual): no hay
-    // relación declarada para esto en FinanceItem — se resuelve con un
-    // groupBy aparte y se mergea acá.
-    const onAccountByItem = await prisma.financeMovement.groupBy({
-      by: ['itemId'],
-      where: { workspaceId, type: 'income', accountApplication: 'on_account', deletedAt: null, itemId: { in: items.map(i => i.id) } },
-      _sum: { amount: true, withholdingAmount: true },
-    })
-    const onAccountMap = new Map(onAccountByItem.map(r => [r.itemId, r._sum]))
+    // relación declarada para esto en FinanceItem — se buscan aparte.
+    const onAccountMap = await loadOnAccount(workspaceId, items.map(i => i.id))
 
     const results = items.map(item => {
-      const summary = summarizeCustomer({ ...item, onAccountMovements: onAccountMap.has(item.id) ? [onAccountMap.get(item.id)] : [] })
+      const summary = summarizeCustomer({ ...item, onAccountMovements: onAccountMap.get(item.id) || [] })
       const lastInvoice = item.invoices[0] || null // ya viene ordenado desc por issueDate
       return {
         id: item.id, name: item.name, legalName: item.legalName, email: item.email,
-        facturado: summary.facturado, cobrado: summary.cobrado, saldo: summary.saldo, status: summary.status,
+        balances: summary.balances, status: summary.status,
         lastInvoice: lastInvoice ? { id: lastInvoice.id, number: lastInvoice.number, issueDate: lastInvoice.issueDate } : null,
       }
     })
-      .filter(c => onlyWithBalance !== 'true' || Number(c.saldo) !== 0)
+      .filter(c => onlyWithBalance !== 'true' || c.balances.some(b => Number(b.saldo) !== 0))
       .sort((a, b) => {
         if (sort !== 'balance') return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
         if (a.status === 'overdue' && b.status !== 'overdue') return -1
         if (b.status === 'overdue' && a.status !== 'overdue') return 1
-        return Number(b.saldo) - Number(a.saldo)
+        return compareBalances(a, b)
       })
 
     res.json(results)
@@ -117,11 +177,8 @@ async function getCustomer(req, res, next) {
     })
     if (!item) return res.status(404).json({ error: 'Cliente no encontrado' })
 
-    const onAccountAgg = await prisma.financeMovement.aggregate({
-      where: { workspaceId, itemId: id, type: 'income', accountApplication: 'on_account', deletedAt: null },
-      _sum: { amount: true, withholdingAmount: true },
-    })
-    const summary = summarizeCustomer({ ...item, onAccountMovements: [onAccountAgg._sum] })
+    const onAccountMap = await loadOnAccount(workspaceId, [id])
+    const summary = summarizeCustomer({ ...item, onAccountMovements: onAccountMap.get(id) || [] })
 
     const [invoiceCount, lastPayment] = await Promise.all([
       prisma.financeInvoice.count({ where: { itemId: id, deletedAt: null } }),
@@ -153,16 +210,19 @@ async function getCustomer(req, res, next) {
       legalName: item.legalName, contactName: item.contactName, phone: item.phone, email: item.email, taxId: item.taxId, address: item.address,
       contractedService: item.contractedService, notes: item.notes,
       ivaCondition: item.ivaCondition, defaultIssuer: item.defaultIssuer,
-      invoices: summary.invoices, facturado: summary.facturado, cobrado: summary.cobrado, saldo: summary.saldo, status: summary.status,
+      invoices: summary.invoices, balances: summary.balances, status: summary.status,
       metrics: { invoiceCount, avgDaysToCollect, lastPaymentAt: lastPayment?.date || null },
       counts: item._count,
     })
   } catch (err) { next(err) }
 }
 
-// GET /api/finanzas/customers/:id/ledger?from=&to= — sección 4.5a "Movimientos":
-// saldo anterior + filas cronológicas de facturas + cobros. Los "no_effect"
-// (ej. reintegro de pauta) no tocan la cuenta corriente — quedan afuera.
+// GET /api/finanzas/customers/:id/ledger?from=&to=&currency= — sección 4.5a
+// "Movimientos": saldo anterior + filas cronológicas de facturas + cobros. Los
+// "no_effect" (ej. reintegro de pauta) no tocan la cuenta corriente — quedan
+// afuera. **Una moneda por vez** (el saldo acumulado no mezcla pesos con
+// dólares): `currency` elige cuál; sin ella, la primera en el orden fijo.
+// Devuelve también `currencies`, las que tiene el cliente.
 async function getLedger(req, res, next) {
   try {
     const workspaceId = req.workspace.id
@@ -174,13 +234,22 @@ async function getLedger(req, res, next) {
     const toDate = parseDate(req.query.to)
     if (fromDate === undefined || toDate === undefined) return res.status(400).json({ error: 'Fecha inválida' })
 
-    const [invoices, movements] = await Promise.all([
-      prisma.financeInvoice.findMany({ where: { workspaceId, itemId, deletedAt: null }, select: { id: true, number: true, concept: true, amount: true, kind: true, arcaStatus: true, issueDate: true, attachments: { where: { deletedAt: null, status: 'ready' }, select: { id: true, name: true } } } }),
+    const [allInvoices, allMovements] = await Promise.all([
+      prisma.financeInvoice.findMany({ where: { workspaceId, itemId, deletedAt: null }, select: { id: true, number: true, concept: true, amount: true, currency: true, kind: true, arcaStatus: true, issueDate: true, attachments: { where: { deletedAt: null, status: 'ready' }, select: { id: true, name: true } } } }),
       prisma.financeMovement.findMany({
         where: { workspaceId, itemId, type: 'income', accountApplication: { in: ['invoice', 'on_account'] }, deletedAt: null },
-        include: { account: { select: { name: true } }, check: true, invoice: { select: { number: true } } },
+        include: { account: { select: { name: true, currency: true } }, check: true, invoice: { select: { number: true, currency: true } } },
       }),
     ])
+
+    const currencies = [...new Set([
+      ...allInvoices.map(inv => inv.currency || 'ARS'),
+      ...allMovements.map(collectionCurrency),
+    ])].sort(compareCurrency)
+    if (currencies.length === 0) currencies.push('ARS')
+    const currency = currencies.includes(req.query.currency) ? req.query.currency : currencies[0]
+    const invoices = allInvoices.filter(inv => (inv.currency || 'ARS') === currency)
+    const movements = allMovements.filter(mv => collectionCurrency(mv) === currency)
 
     // `kind` acá es el tipo de FILA del ledger ('invoice'|'payment', para que el
     // frontend elija ícono/comportamiento) — no confundir con FinanceInvoice.kind
@@ -200,8 +269,12 @@ async function getLedger(req, res, next) {
         checkPending: mv.check?.status === 'pending', checkDate: mv.check?.estimatedCollectionDate || null, checkId: mv.check?.id || null,
         appliedTo: mv.invoice?.number || null,
         // Cancela la deuda por lo que entró + lo retenido; `withholding` va
-        // aparte para que la fila muestre cuánto fue retención.
+        // aparte para que la fila muestre cuánto fue retención (en la moneda de
+        // la cuenta). Un cobro en otra moneda que la factura trae `received`:
+        // lo que entró de verdad, para mostrar la conversión.
         withholding: mv.withholdingAmount ? mv.withholdingAmount.toString() : null,
+        accountCurrency: mv.account.currency,
+        received: mv.invoiceAppliedAmount != null ? { amount: mv.amount.toString(), currency: mv.account.currency } : null,
         facturado: '0', cobrado: appliedAmount(mv).toString(),
       })),
     ].sort((a, b) => new Date(a.date) - new Date(b.date))
@@ -223,7 +296,7 @@ async function getLedger(req, res, next) {
       return { ...row, balance: running.toString() }
     })
 
-    res.json({ openingBalance: opening.toString(), rows: shaped })
+    res.json({ currency, currencies, openingBalance: opening.toString(), rows: shaped })
   } catch (err) { next(err) }
 }
 
@@ -348,4 +421,4 @@ async function getAging(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { listCustomers, getCustomer, getLedger, getAging, computeAging, AGING_BUCKETS, shapeInvoice }
+module.exports = { listCustomers, getCustomer, getLedger, getAging, computeAging, AGING_BUCKETS, shapeInvoice, summarizeCustomer }

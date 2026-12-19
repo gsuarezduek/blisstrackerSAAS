@@ -37,6 +37,9 @@ function computeTaxAmount(baseAmount, percentage, currency) {
  * saldos de cuentas e Ingresos siguen usando `amount` solo.
  */
 function appliedAmount(movement) {
+  // Un cobro en otra moneda que su factura cancela lo que se cargó con la
+  // cotización (`invoiceAppliedAmount`, ya en la moneda de la factura).
+  if (movement.invoiceAppliedAmount != null) return toDecimal(movement.invoiceAppliedAmount)
   return toDecimal(movement.amount).plus(toDecimal(movement.withholdingAmount || 0))
 }
 
@@ -46,6 +49,23 @@ function sumApplied(movements) {
 }
 
 /** `select` de los cobros de una factura: lo mínimo para `appliedAmount`. */
-const COLLECTION_SELECT = { amount: true, withholdingAmount: true }
+const COLLECTION_SELECT = { amount: true, withholdingAmount: true, invoiceAppliedAmount: true }
 
-module.exports = { Decimal, toDecimal, decimalsForCurrency, roundForCurrency, computeTaxAmount, appliedAmount, sumApplied, COLLECTION_SELECT }
+/**
+ * Reparte `total` entre partes en proporción a `weights`, redondeando a la
+ * escala de `currency`; la última se lleva el resto para que la suma dé exacto.
+ * Lo usa un pago en varios cheques imputado a una factura de otra moneda.
+ */
+function splitProportionally(total, weights, currency) {
+  const t = toDecimal(total)
+  const sum = weights.reduce((s, w) => s.plus(toDecimal(w)), toDecimal(0))
+  let assigned = toDecimal(0)
+  return weights.map((w, i) => {
+    if (i === weights.length - 1) return t.minus(assigned)
+    const part = roundForCurrency(t.times(toDecimal(w)).dividedBy(sum), currency)
+    assigned = assigned.plus(part)
+    return part
+  })
+}
+
+module.exports = { Decimal, toDecimal, decimalsForCurrency, roundForCurrency, computeTaxAmount, appliedAmount, sumApplied, COLLECTION_SELECT, splitProportionally }
