@@ -39,6 +39,7 @@ describe('JSON-LD', () => {
   it('Organization y SoftwareApplication apuntan al dominio canónico', () => {
     expect(organizationSchema()['@type']).toBe('Organization')
     expect(organizationSchema().url).toBe(SITE)
+    expect(organizationSchema().parentOrganization.name).toBe('BlissMKT')
     const app = softwareApplicationSchema({ freeSeatLimit: 3, pricePerSeat: 3, trialDays: 14 })
     expect(app['@type']).toBe('SoftwareApplication')
     expect(app.offers.priceCurrency).toBe('USD')

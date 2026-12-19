@@ -39,9 +39,18 @@ export default function ModuleLandingLayout({ children }) {
 
       <footer className="bg-gray-950 text-gray-500 border-t border-gray-800 py-8">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <BlissLogo variant="lockup" dark className="h-5 w-auto" />
             <span>© {new Date().getFullYear()} BlissTracker</span>
+            <span className="hidden sm:inline text-gray-700">·</span>
+            <a
+              href="https://blissmkt.ar/?utm_source=blisstracker&utm_medium=referral&utm_campaign=footer"
+              target="_blank"
+              rel="noopener"
+              className="hover:text-gray-300"
+            >
+              Hecho por BlissMKT, agencia de marketing digital ↗
+            </a>
           </div>
           <div className="flex gap-5">
             <Link href="/condiciones" className="hover:text-gray-300">Condiciones</Link>

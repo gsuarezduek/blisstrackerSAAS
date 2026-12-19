@@ -74,6 +74,17 @@ lo lee en el server con ISR:
 | `/condiciones`, `/privacidad` | `/api/legal/:docKey` | `LegalDocument` (texto plano; las URLs se dibujan como links con `lib/linkifyText.js`, sin HTML — Google y YouTube piden que la política linkee a sus políticas) |
 | `/blog`, `/blog/:slug` | `/api/public/blog` | `BlogPost` |
 
+**Excepción: los footers** (`components/landing/SiteFooter.jsx` y el de
+`ModuleLandingLayout.jsx`) están escritos en el código. El de la landing trae una sección
+**"Hecho por BlissMKT"** para captar a quien busca una agencia y no un software: link a
+blissmkt.ar con UTM (`utm_source=blisstracker&utm_medium=referral&utm_campaign=footer`) y
+WhatsApp con el mensaje precargado. Los clicks se registran como `landing_cta_click` con
+`location: footer_blissmkt_site | footer_blissmkt_whatsapp`. No se creó un evento nuevo
+porque el backend acepta solo los nombres de su lista blanca. Los links van con
+`rel="noopener"` y sin `noreferrer`, para que la analítica de la agencia vea la referencia.
+En el JSON-LD, BlissMKT (`BLISSMKT_ORG` en `lib/seo.js`) es la `parentOrganization` de la
+`Organization` y el `author` de la `SoftwareApplication`, con sus redes en `sameAs`.
+
 `lib/landingDefaults.js` guarda el copy de respaldo si la API no contesta durante el
 build — es copia del `CONTENT_DEFAULTS` de la SPA, que a su vez refleja el del backend
 (`landing.controller.js`). **Si cambia un default, cambia en los dos lados.**

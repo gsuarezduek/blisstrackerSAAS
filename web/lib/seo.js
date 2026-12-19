@@ -42,6 +42,32 @@ export function buildMetadata({ title, description, path = '/', image = OG_IMAGE
 // Se inyectan con <script type="application/ld+json"> en el server, así viajan en
 // el HTML inicial (en la SPA sólo aparecían después de que corría React).
 
+// BlissMKT, la agencia que hizo BlissTracker. Va como `parentOrganization` de la
+// Organization y como `author` de la SoftwareApplication, para que los buscadores
+// relacionen las dos marcas. El `@id` es el mismo en los dos lugares: es una sola entidad.
+export const BLISSMKT_ORG = {
+  '@type': 'Organization',
+  '@id': 'https://blissmkt.ar/#organization',
+  name: 'BlissMKT',
+  url: 'https://blissmkt.ar/',
+  description: 'Agencia de marketing digital, publicidad y diseño web de Mendoza, Argentina.',
+  foundingDate: '2009-08',
+  email: 'hola@blissmkt.ar',
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Martín Zapata 355',
+    addressLocality: 'Mendoza',
+    addressCountry: 'AR',
+  },
+  sameAs: [
+    'https://www.instagram.com/blissmkt_/',
+    'https://www.tiktok.com/@blissmkt_',
+    'https://www.youtube.com/@bliss_mkt',
+    'https://www.linkedin.com/company/blissmkt/',
+    'https://www.facebook.com/blissmkt',
+  ],
+}
+
 export function organizationSchema() {
   return {
     '@context': 'https://schema.org',
@@ -51,6 +77,7 @@ export function organizationSchema() {
     logo: siteUrl('/logo-512.png'),
     description: 'Sistema de gestión para agencias de marketing: tareas con foco, EOS/Traction, CRM y marketing (GEO/SEO/Ads) en un solo lugar.',
     sameAs: [],
+    parentOrganization: BLISSMKT_ORG,
   }
 }
 
@@ -63,6 +90,7 @@ export function softwareApplicationSchema({ freeSeatLimit, pricePerSeat, trialDa
     operatingSystem: 'Web',
     url: SITE_URL,
     description: 'Gestión de equipo, marketing y reportes para clientes en un solo sistema, pensado para agencias.',
+    author: BLISSMKT_ORG,
     offers: {
       '@type': 'Offer',
       price: String(pricePerSeat ?? 3),
