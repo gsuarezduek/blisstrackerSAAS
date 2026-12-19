@@ -5,10 +5,10 @@ import InvoiceConceptsField, { joinConcepts } from './InvoiceConceptsField'
 import { ARCA_VAT_RATES } from './financeCatalog'
 import useArcaEmission from './useArcaEmission'
 import ArcaEmissionNotice, { emissionButtonLabel } from './ArcaEmissionNotice'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
-const today = () => new Date().toISOString().slice(0, 10)
 function plusDays(dateStr, days) {
   const d = new Date(`${dateStr}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + days)
@@ -36,8 +36,9 @@ export default function NewInvoiceModal({ items, issuers, defaultItemId, finance
   const [issuerId, setIssuerId] = useState(customer?.defaultIssuer?.id ? String(customer.defaultIssuer.id) : '')
   const issuer = (issuers || []).find(i => i.id === Number(issuerId))
   const [number, setNumber] = useState('')
-  const [issueDate, setIssueDate] = useState(today())
-  const [dueDate, setDueDate] = useState(plusDays(today(), 10))
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [issueDate, setIssueDate] = useState(today)
+  const [dueDate, setDueDate] = useState(plusDays(today, 10))
   const [concepts, setConcepts] = useState([''])
   const [amount, setAmount] = useState('')
   const [ivaRate, setIvaRate] = useState(String(ARCA_VAT_RATES[ARCA_VAT_RATES.length - 2])) // 21% default

@@ -1,3 +1,4 @@
+import { todayInTz, DEFAULT_TZ } from '../../../utils/todayInTz'
 // Formateadores compartidos por las pestañas de redes y anuncios de Marketing
 // (Instagram, TikTok, LinkedIn, Facebook, YouTube, Meta Ads, Google Ads).
 // Antes cada pestaña tenía su copia; si cambiás un formato, cambia en todas.
@@ -53,9 +54,10 @@ export function subtractDays(dateStr, days) {
   return d.toISOString().slice(0, 10)
 }
 
+// Antes reinterpretaba la hora argentina como hora local y la pasaba a UTC: desde las
+// 21:00 (con el navegador en Argentina) daba el día siguiente.
 export function todayAR() {
-  return new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }))
-    .toISOString().slice(0, 10)
+  return todayInTz(DEFAULT_TZ)
 }
 
 export function monthLabel(ym) {

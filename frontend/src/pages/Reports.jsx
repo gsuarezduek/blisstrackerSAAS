@@ -13,6 +13,7 @@ import WorkedTime from '../components/ui/WorkedTime'
 import { Bot, ChartColumn, Pencil, Search, X } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
+import { todayInTz, DEFAULT_TZ } from '../utils/todayInTz'
 
 function fmtTaskDate(iso) {
   return new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })
@@ -63,7 +64,7 @@ function exportCsv(rows) {
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = `reportes-proyectos-${new Date().toISOString().slice(0, 10)}.csv`
+  link.download = `reportes-proyectos-${todayInTz(DEFAULT_TZ)}.csv`
   link.click()
   URL.revokeObjectURL(url)
 }

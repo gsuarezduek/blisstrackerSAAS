@@ -10,6 +10,8 @@ import AiInsightsPanel from './seo/AiInsightsPanel'
 import { TopQueriesTable, OpportunityPagesTable, TopPagesTable, TopCountriesTable } from './seo/SeoLiveTables'
 import KeywordsSparklineTable from './seo/KeywordsSparklineTable'
 import { fmtNum, fmtPct, fmtPos, currentMonthStr, prevMonthStr, nextMonthStr, monthLabel } from './seo/seoHelpers'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
+import { addMonthsYMD } from '../../utils/todayInTz'
 
 // ─── Componente principal ─────────────────────────────────────────────────────
 export default function SeoTab({ projectId, projects, onSelectProject }) {
@@ -55,9 +57,9 @@ export default function SeoTab({ projectId, projects, onSelectProject }) {
   // Tarea modal
   const [taskModal,  setTaskModal]  = useState(null)
 
-  const today = new Date()
-  const liveEnd   = today.toISOString().slice(0, 10)
-  const liveStart = new Date(today.getFullYear(), today.getMonth() - 1, today.getDate()).toISOString().slice(0, 10)
+  // "Hoy" en la zona del workspace: en UTC, desde las 21:00 de Argentina ya era mañana.
+  const liveEnd   = useWorkspaceToday()
+  const liveStart = addMonthsYMD(liveEnd, -1)
 
   // ── Fetch live data ──────────────────────────────────────────────────────────
   useEffect(() => {

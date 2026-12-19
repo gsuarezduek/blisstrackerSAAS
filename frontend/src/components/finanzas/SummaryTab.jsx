@@ -9,14 +9,12 @@ import EditMovementModal from './EditMovementModal'
 import InvoicedCollectedChart from './charts/InvoicedCollectedChart'
 import { fmtMoney } from '../../utils/format'
 import { currentMonthKey, shiftMonth, monthLabel } from './financeMonths'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
+import { addMonthsYMD } from '../../utils/todayInTz'
 
 const input = 'border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 
-function dateMonthsAgo(n) {
-  const d = new Date()
-  d.setMonth(d.getMonth() - n)
-  return d.toISOString().slice(0, 10)
-}
+
 
 // Pestaña Resumen (sección 4.3): tarjetas por entidad de facturación del mes,
 // breakdown por categoría del mes + gráfico de ingresos vs. egresos por mes
@@ -36,8 +34,9 @@ export default function SummaryTab({ accounts, categories = [], items = [], taxe
   const [invoicingIssuer, setInvoicingIssuer] = useState('')
   const [invoicing, setInvoicing] = useState(null)
 
-  const [chartFrom, setChartFrom] = useState(dateMonthsAgo(5))
-  const [chartTo, setChartTo] = useState(new Date().toISOString().slice(0, 10))
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [chartFrom, setChartFrom] = useState(addMonthsYMD(today, -5))
+  const [chartTo, setChartTo] = useState(today)
   const [chart, setChart] = useState(null)
 
   const loadBreakdown = useCallback(async () => {

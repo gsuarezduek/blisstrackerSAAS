@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import api from '../../api/client'
 import { fmtMoney } from '../../utils/format'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
-const today = () => new Date().toISOString().slice(0, 10)
 
 // Actualizar valuación de fondo (sección 4.8): cuenta, fecha, valor actual.
 // El resultado del período lo calcula el backend (value − valorAnterior −
 // aportes + rescates) — se muestra recién después de guardar.
 export default function UpdateFundValuationModal({ account, onClose, onSaved }) {
-  const [date, setDate] = useState(today())
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [date, setDate] = useState(today)
   const [value, setValue] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')

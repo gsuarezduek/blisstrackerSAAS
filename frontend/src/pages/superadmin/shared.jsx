@@ -8,6 +8,7 @@ import { X } from 'lucide-react'
 import { Icon } from '../../components/ui/Icon'
 import { handoffUrl } from '../../utils/authHandoff'
 import { InactivityBlock } from './inactivity'
+import { todayInTz } from '../../utils/todayInTz'
 
 export const STATUS_LABELS = {
   trialing:  { label: 'Trial',      color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
@@ -467,7 +468,7 @@ export function WorkspaceDetailModal({ workspace, onClose, onStatusChange, onDel
                         id="trial-until"
                         type="date"
                         value={trialUntil}
-                        min={new Date().toISOString().slice(0, 10)}
+                        min={todayInTz(detail.timezone)}
                         onChange={e => setTrialUntil(e.target.value)}
                         className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
                       />

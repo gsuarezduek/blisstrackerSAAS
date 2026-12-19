@@ -3,6 +3,7 @@
 // CrossProjectPanels) — extraídos de WebTab.jsx para no repetir fechas/formato
 // entre los dos subtabs (Analytics/Performance).
 import { Monitor, Smartphone, Tablet } from 'lucide-react'
+import { todayInTz, DEFAULT_TZ } from '../../../utils/todayInTz'
 
 export const PRESET_RANGES = [
   { value: 'thisMonth',  label: 'Este mes' },
@@ -11,8 +12,9 @@ export const PRESET_RANGES = [
   { value: 'custom',     label: 'Personalizado' },
 ]
 
+// "Hoy" en Argentina (no en UTC, que desde las 21:00 ya es mañana).
 export function todayStr() {
-  return new Date().toISOString().slice(0, 10)
+  return todayInTz(DEFAULT_TZ)
 }
 
 export function getDateParams(range, customStart, customEnd) {

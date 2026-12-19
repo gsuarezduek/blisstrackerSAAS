@@ -4,10 +4,10 @@ import { Icon } from '../ui/Icon'
 import api from '../../api/client'
 import useMembers from '../../hooks/useMembers'
 import { fmtMoney } from '../../utils/format'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
-const today = () => new Date().toISOString().slice(0, 10)
 const TEAM_CATEGORY_RE = /equipo|sueldo|honorario|personal|colaborador/i
 
 // "Pagar al equipo" de un Extra: a quién del equipo se le deposita cuánto y
@@ -23,7 +23,8 @@ export default function TeamPayoutModal({ extra, accounts, categories, onClose, 
 
   const [accountId, setAccountId] = useState('')
   const [categoryId, setCategoryId] = useState(() => String(expenseCategories.find(c => TEAM_CATEGORY_RE.test(c.name))?.id || ''))
-  const [date, setDate] = useState(today())
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [date, setDate] = useState(today)
   const [rows, setRows] = useState([{ userId: '', amount: left ? String(left) : '' }])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')

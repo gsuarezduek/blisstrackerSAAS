@@ -4,6 +4,7 @@ import { Icon } from '../ui/Icon'
 import { Card, CardHeader } from '../../pages/project-detail/ui.jsx'
 import api from '../../api/client'
 import { NEXT_ACTION_RECURRENCES } from './financeCatalog'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' })
@@ -18,7 +19,8 @@ function fmtDate(iso) {
 export default function NextActionsList({ itemId, actions, tasks, onChanged }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [date, setDate] = useState(today)
   const [recurrence, setRecurrence] = useState('once')
   const [saving, setSaving] = useState(false)
 

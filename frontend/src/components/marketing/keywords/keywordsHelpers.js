@@ -1,3 +1,4 @@
+import { todayInTz, DEFAULT_TZ } from '../../../utils/todayInTz'
 // Helpers puros (sin JSX) de la pestaña Keywords de Marketing — países,
 // formato de números/posiciones, colores del heatmap y export a CSV.
 // Compartidos por KeywordsTab y los subcomponentes en components/marketing/keywords/.
@@ -79,7 +80,7 @@ export function exportCsv(keywords) {
   const url  = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = `keywords-${new Date().toISOString().slice(0, 10)}.csv`
+  link.download = `keywords-${todayInTz(DEFAULT_TZ)}.csv`
   link.click()
   URL.revokeObjectURL(url)
 }

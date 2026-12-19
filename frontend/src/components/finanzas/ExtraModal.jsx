@@ -6,10 +6,10 @@ import ConfirmModal from '../ConfirmModal'
 import { fmtMoney } from '../../utils/format'
 import { extraStatusMeta, STATUS_BADGE } from './financeCatalog'
 import NewCustomerModal from './NewCustomerModal'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
-const today = () => new Date().toISOString().slice(0, 10)
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })
@@ -33,7 +33,8 @@ export default function ExtraModal({ extra, items, categories, issuers, onClose,
     .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }))
   const [itemId, setItemId] = useState(extra ? String(extra.itemId) : '')
   const [showNewCustomer, setShowNewCustomer] = useState(false)
-  const [date, setDate] = useState(extra?.date?.slice(0, 10) || today())
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [date, setDate] = useState(extra?.date?.slice(0, 10) || today)
   const [action, setAction] = useState(extra?.action || '')
   const [total, setTotal] = useState(extra ? String(extra.total) : '')
   const [companyAmount, setCompanyAmount] = useState(extra ? String(extra.companyAmount) : '')

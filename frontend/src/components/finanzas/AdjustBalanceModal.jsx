@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import api from '../../api/client'
 import { fmtMoney } from '../../utils/format'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
-const today = () => new Date().toISOString().slice(0, 10)
 
 // "Ajustar saldo" de una cuenta: se carga el MONTO del ajuste (suma o resta),
 // no el saldo real. Mueve el disponible pero no cuenta como ingreso ni egreso.
 export default function AdjustBalanceModal({ account, onClose, onSaved }) {
   const [direction, setDirection] = useState('add') // add | subtract
   const [amount, setAmount] = useState('')
-  const [date, setDate] = useState(today())
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [date, setDate] = useState(today)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')

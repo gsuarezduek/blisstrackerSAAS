@@ -8,10 +8,10 @@ import CardStatementImport from './CardStatementImport'
 import WithholdingField, { useWithholding, suggestWithholding } from './WithholdingField'
 import { X } from 'lucide-react'
 import Icon from '../ui/Icon'
+import useWorkspaceToday from '../../hooks/useWorkspaceToday'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 const label = 'block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1'
-const today = () => new Date().toISOString().slice(0, 10)
 
 const MODES = [
   { id: 'income',   label: 'Ingreso' },
@@ -61,7 +61,8 @@ function MovementForm({ type, accounts, categories, items, taxes, prefill, onClo
   const [item, setItem] = useState(prefill?.item || null)
   const [categoryId, setCategoryId] = useState(prefill?.item ? String(prefill.item.categoryId) : '')
   const [accountId, setAccountId] = useState('')
-  const [date, setDate] = useState(today())
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [date, setDate] = useState(today)
   const [amount, setAmount] = useState(prefill?.amount != null ? String(prefill.amount) : '')
   const [note, setNote] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('transfer')
@@ -397,7 +398,8 @@ function TransferForm({ accounts, taxes, prefill, onClose, onSaved }) {
   const [fromAmount, setFromAmount] = useState('')
   const [toAccountId, setToAccountId] = useState('')
   const [toAmount, setToAmount] = useState('')
-  const [date, setDate] = useState(today())
+  const today = useWorkspaceToday() // "hoy" en la zona del workspace, no en UTC
+  const [date, setDate] = useState(today)
   const [note, setNote] = useState('')
   const [taxIds, setTaxIds] = useState(new Set())
   const [saving, setSaving] = useState(false)
