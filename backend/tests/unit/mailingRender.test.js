@@ -19,6 +19,7 @@ jest.mock('@tiptap/html/server', () => {
 
 const {
   sanitizeBlocks, renderCampaignHtml, renderCampaignText, prepareTracking, personalize,
+  normalizeSocialUrl, sanitizeBrandFooter,
 } = require('../../src/services/mailing/render')
 
 const textBlock = (content) => ({ type: 'text', doc: { type: 'doc', content } })
@@ -119,5 +120,78 @@ describe('renderCampaignText', () => {
     expect(txt).toContain('Novedades')
     expect(txt).toContain('Comprar: https://x.com')
     expect(txt).toContain('Darme de baja: {{__unsub_url}}')
+  })
+})
+
+describe('redes sociales', () => {
+  const ASSETS = 'https://app.test'
+
+  it('normaliza lo que se pega: usuario, dominio, email y WhatsApp', () => {
+    expect(normalizeSocialUrl('instagram', '@marca')).toBe('https://www.instagram.com/marca')
+    expect(normalizeSocialUrl('tiktok', 'marca')).toBe('https://www.tiktok.com/@marca')
+    expect(normalizeSocialUrl('facebook', 'https://facebook.com/marca')).toBe('https://facebook.com/marca')
+    expect(normalizeSocialUrl('website', 'cliente.com.ar/tienda')).toBe('https://cliente.com.ar/tienda')
+    expect(normalizeSocialUrl('email', 'hola@cliente.com')).toBe('mailto:hola@cliente.com')
+    expect(normalizeSocialUrl('whatsapp', '+54 9 11 5555-1234')).toBe('https://wa.me/5491155551234')
+  })
+
+  it('rechaza lo que no es un link válido o una red desconocida', () => {
+    expect(normalizeSocialUrl('x', 'javascript:alert(1)')).toBeNull()
+    expect(normalizeSocialUrl('instagram', 'mailto:a@b.com')).toBeNull()
+    expect(normalizeSocialUrl('linkedin', 'marca')).toBeNull() // sin forma única de perfil (in/ o company/)
+    expect(normalizeSocialUrl('email', 'no es un mail')).toBeNull()
+    expect(normalizeSocialUrl('myspace', 'https://myspace.com')).toBeNull()
+  })
+
+  it('el bloque `social` dibuja una fila de íconos PNG con link, y vacío no dibuja nada', () => {
+    const [block] = sanitizeBlocks([{ type: 'social', links: [{ network: 'instagram', url: '@marca' }, { network: 'x', url: 'data:x' }], style: 'raro' }])
+    expect(block).toMatchObject({ type: 'social', style: 'color', align: 'center', links: [{ network: 'instagram', url: 'https://www.instagram.com/marca' }] })
+    const html = renderCampaignHtml({ blocks: [block], assetBase: ASSETS })
+    expect(html).toContain('src="https://app.test/mail-icons/color/instagram.png"')
+    expect(html).toContain('href="https://www.instagram.com/marca"')
+    expect(html).toContain('alt="Instagram"')
+    const empty = renderCampaignHtml({ blocks: [{ type: 'social', links: [] }], assetBase: ASSETS })
+    expect(empty).not.toContain('mail-icons')
+  })
+
+  it('los links de redes se trackean como cualquier otro', () => {
+    const html = renderCampaignHtml({ blocks: [{ type: 'social', links: [{ network: 'website', url: 'https://cliente.com' }] }], assetBase: ASSETS })
+    const { links } = prepareTracking(html)
+    expect(links).toContain('https://cliente.com')
+  })
+})
+
+describe('pie de marca', () => {
+  const ASSETS = 'https://app.test'
+  const footer = { signature: 'Ana García\nDirectora', links: [{ network: 'linkedin', url: 'https://linkedin.com/company/acme' }], iconStyle: 'gray', align: 'center' }
+
+  it('sin firma ni links válidos no hay pie', () => {
+    expect(sanitizeBrandFooter(null)).toBeNull()
+    expect(sanitizeBrandFooter({ signature: { type: 'doc', content: [{ type: 'paragraph' }] }, links: [{ network: 'x', url: '' }] })).toBeNull()
+  })
+
+  it('se agrega al final del cuerpo con la firma y los íconos', () => {
+    const html = renderCampaignHtml({ blocks: [textBlock([para(t('Cuerpo'))])], brandFooter: footer, assetBase: ASSETS, senderName: 'ACME' })
+    expect(html).toContain('Ana García')
+    expect(html).toContain('src="https://app.test/mail-icons/gray/linkedin.png"')
+    expect(html.indexOf('Cuerpo')).toBeLessThan(html.indexOf('Ana García'))
+    expect(html.indexOf('Ana García')).toBeLessThan(html.indexOf('Darme de baja'))
+    // La firma va más chica que el cuerpo.
+    expect(html).toMatch(/font-size:14px[^"]*">Ana García/)
+  })
+
+  it('la campaña lo puede sacar', () => {
+    const html = renderCampaignHtml({ blocks: [], brandFooter: footer, showBrandFooter: false, assetBase: ASSETS })
+    expect(html).not.toContain('Ana García')
+    expect(html).not.toContain('mail-icons')
+    const txt = renderCampaignText({ blocks: [], brandFooter: footer, showBrandFooter: false })
+    expect(txt).not.toContain('Ana García')
+  })
+
+  it('la versión en texto lleva la firma y las redes como URL', () => {
+    const txt = renderCampaignText({ blocks: [], brandFooter: footer, senderName: 'ACME' })
+    expect(txt).toContain('Ana García')
+    expect(txt).toContain('LinkedIn: https://linkedin.com/company/acme')
+    expect(txt.indexOf('LinkedIn')).toBeLessThan(txt.indexOf('Darme de baja'))
   })
 })

@@ -65,6 +65,7 @@ Email marketing **por proyecto**: cada cliente tiene su remitente, sus bases de 
   - `MailingList` + `MailingListMember` es N–N: un contacto puede estar en varias bases.
 - **`MailingCampaign`:**
   - `blocks` (lo que se edita) + `html`/`text` (snapshot congelado al lanzar).
+  - `showBrandFooter` (default `true`): si lleva el pie de marca del proyecto. Se copia al duplicar y al reenviar.
   - `includeListIds`/`excludeListIds`.
   - Contadores desnormalizados de métricas (únicos por destinatario).
 - **`MailingSend`** es una fila por destinatario, y es a la vez **la cola** (`status` + `nextAttemptAt` + `claimedAt`) y el registro de qué pasó con ese mail. `token` (aleatorio, 144 bits) identifica el envío en el pixel, los links y la baja sin exponer ids.
@@ -108,12 +109,17 @@ Resend no devuelve el nombre del plan, pero `GET https://api.resend.com/usage` (
 
 ## Contenido — bloques, no HTML
 
-`render.js` convierte los bloques (`heading | text | image | button | divider | spacer`) en HTML de mail: tablas + estilos inline, 600 px.
+`render.js` convierte los bloques (`heading | text | image | button | divider | spacer | social`) en HTML de mail: tablas + estilos inline, 600 px.
 
 - **Nunca se acepta HTML escrito por la persona.** El texto rico se guarda como **JSON de TipTap** y se convierte en el servidor con `@tiptap/html/server`, con el mismo set de extensiones que `MailTextEditor.jsx`; hay que mantenerlos en sync.
 - Lo demás son datos validados por `sanitizeBlocks`: URLs solo http(s)/mailto, colores `#RRGGBB`.
 - TipTap se carga **perezoso** (`loadTiptap`): requerirlo arriba lo cargaría en cada require de la app, y Jest no puede parsear happy-dom. Por eso `tests/unit/mailingRender.test.js` lo mockea.
 - El **pie** (nombre + dirección postal + "Darme de baja") y el **pixel** se agregan siempre y no se pueden sacar desde el editor.
+- **Redes y pie de marca** (dic 2026, pedido de clientes: "una firma o los links a las redes"). Mismo patrón que Mailchimp/Brevo/MailerLite: un bloque de redes con íconos + datos de marca guardados una vez.
+  - **Bloque `social`:** `{ links: [{ network, url }], style: color|dark|gray, align }`. Redes en `SOCIAL_NETWORKS` (instagram, facebook, linkedin, tiktok, youtube, x, threads, whatsapp, pinterest, website, email), espejo en `SocialLinksEditor.jsx`. Al agregarlo en el editor viene precargado con las redes del pie de marca.
+  - **`normalizeSocialUrl`:** acepta la URL, el `@usuario` (se arma el perfil; LinkedIn no, porque puede ser `in/` o `company/`), un dominio sin `https`, un email (→ `mailto:`) o un número de WhatsApp (→ `wa.me`). Lo que no entiende se descarta al guardar. Los links de redes se trackean como cualquier otro.
+  - **Íconos:** PNG fijos en `frontend/public/mail-icons/<estilo>/<red>.png` (círculo + glifo blanco, 96 px que se muestran a 32), servidos por el host de la app (`frontendBase()`, el mismo de las páginas de baja). Tienen que ser PNG en una URL pública y permanente: Gmail y Outlook no muestran SVG, y un mail enviado los pide meses después. **No renombrar ni borrar esos archivos**: los mails ya enviados apuntan ahí. Los genera `backend/scripts/gen-mail-icons.js` (a mano, con `simple-icons` (CC0) + `@resvg/resvg-js` instalados aparte; las instrucciones están en el encabezado); LinkedIn ya no está en simple-icons y su glifo se dibujó aparte, y web/email salen de `lucide`. Para sumar una red: generar los 3 PNG, agregarla a `SOCIAL_NETWORKS` en los dos lados.
+  - **Pie de marca** (`MailingConfig.brandFooter`, JSON validado por `sanitizeBrandFooter`): `{ signature (TipTap), links, iconStyle, align: left|center }`. Se carga en Configuración → "Pie de marca" (el sitio del proyecto, `Project.websiteUrl`, se ofrece con un botón, no se precarga solo: guardar la config no tiene que prender un pie que nadie pidió). Va dentro de la tarjeta, después del cuerpo y arriba del pie legal; la firma en 14 px gris y con las líneas juntas. Sin firma ni links válidos se guarda `null` (= no hay pie). La campaña lo saca con `showBrandFooter: false` (tilde en el editor, debajo de los bloques). También sale en la versión de texto.
 - **Variables:** `{{nombre}}`, `{{apellido}}`, `{{email}}`, `{{campo.x}}` y `{{nombre|default}}`. Se escapan en HTML porque vienen de un CSV o de un formulario.
 - **Vista previa:** `POST .../preview` usa el mismo render que el envío, así lo que se ve es lo que sale.
 - **Imágenes:** `POST .../images` (multipart), magic bytes PNG/JPG/GIF/WEBP, nunca SVG. Van a R2 con **URL pública permanente**: un mail enviado la pide meses después, así que no puede ser una URL firmada. Sin R2 configurado responde 503 y se pega una URL.
@@ -245,6 +251,7 @@ Cada base puede tener un formulario (`POST .../lists/:listId/form { enabled }`).
 26 tools `mailing_*` (área "Mailing" en `mcp/guide.js`, sección `mailing` de la guía):
 
 - **Lectura:** config sin credenciales, bases, contactos, campañas, métricas y destinatarios.
+- **Pie de marca:** `mailing_config_get` trae `brandFooter`; `mailing_campaign_update` acepta el bloque `social` y `showBrandFooter`. La descripción le pide no repetir en un bloque las redes que ya trae el pie. Editar el pie de marca es de una persona (no hay tool de configuración).
 - **Borradores:** crear, editar, duplicar, preparar el reenvío, ver el HTML final (`mailing_campaign_preview`), desprogramar y borrar (solo `draft`). Un bloque de texto acepta `{ type: 'text', text }` en texto plano (`render.js` `plainTextDoc`), así el agente no arma JSON de TipTap.
 - **Imágenes:** `mailing_image_upload` → `POST /images/direct` (JSON con `contentBase64` o `url`, resuelto por `lib/directUpload.js` con `assertPublicUrl` en cada redirect; mismo chequeo de magic bytes y tope de 5MB que la subida multipart). Los links de la Nube no sirven en un mail porque no son públicos.
 - **Lanzar** (`mailing_campaign_launch`, ahora o con `scheduledAt`), **reanudar** y **cancelar** (`mailing_campaign_resume`/`_cancel`): un agente lo hace con el mismo permiso de escritura que una persona del equipo, sin opt-in por proyecto ni por agente (decisión del producto, dic 2026; antes era `HUMAN_ONLY`). El resguardo es el aviso: cuando un agente **lanza o programa**, `services/mailing/agentLaunchNotify.js` crea un `MAILING_LAUNCHED` para el equipo activo del proyecto + el dueño del agente (sin `actorId`, el mensaje nombra al agente y lleva destinatarios o fecha; deep-link a Mailing → Campañas). Best-effort: si el aviso falla, la respuesta no cambia. Reanudar y cancelar no avisan; cuando lanza una persona, tampoco. La guía le pide al agente lanzar solo si el usuario se lo pidió y después de preview + audiencia + prueba.
@@ -257,10 +264,11 @@ Cada base puede tener un formulario (`POST .../lists/:listId/form { enabled }`).
 - **Backend:**
   - `services/mailing/` (`render`, `audience`, `schedule`, `dispatcher`, `events`, `config`, `importer`, `optin`, `health`, `providers/` — `resend`, `ses`, `smtp`) y `services/monthlyReport/sectionBuilders/email.js`
   - `controllers/mailing/` (`config`, `contacts`, `campaigns`, `crm`, `images`, `public`, `summary`)
+  - migración `mailing_brand_footer`
   - `routes/mailing.routes.js` y `routes/publicMailing.routes.js`
   - `webhooks/mailingResend.webhook.js`, `webhooks/mailingSes.webhook.js` y `lib/snsVerify.js`
   - el cron en `index.js`
-- **Frontend:** `components/marketing/mailing/` (`MailingTab`, `CampaignsPanel`, `CampaignEditor`, `BlockEditor`, `MailTextEditor`, `CampaignStats`, `ContactsPanel`, `CsvImportModal`, `MailingConfigPanel`, `MailingSummary`, `CrmImportModal`, `ListFormModal`, `csv.js`, `ui.jsx`), `pages/MailingUnsubscribe.jsx` y `pages/MailingSubscription.jsx`.
+- **Frontend:** `components/marketing/mailing/` (`MailingTab`, `CampaignsPanel`, `CampaignEditor`, `BlockEditor`, `MailTextEditor`, `SocialLinksEditor`, `CampaignStats`, `ContactsPanel`, `CsvImportModal`, `MailingConfigPanel`, `MailingSummary`, `CrmImportModal`, `ListFormModal`, `csv.js`, `ui.jsx`), `pages/MailingUnsubscribe.jsx` y `pages/MailingSubscription.jsx`.
 - **Tests:**
   - unit: `mailingRender`, `mailingSchedule`, `mailingAudience`, `mailingProviders`, `mailingDispatcher`, `mailingSns`, `mailingCrmFilter`, `mailingAbTest`, `mailingHealth`, `emailReportSection`
   - integración: `tests/integration/mailing.test.js`, `mailingPhase2.test.js` y `mailingPhase3.test.js`

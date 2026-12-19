@@ -1,9 +1,12 @@
 // Mailing → Configuración: con qué se manda (Resend o SMTP del cliente), desde
-// qué remitente, con qué pie, cuántos por día y en qué horario.
+// qué remitente, con qué pie (legal y de marca: firma + redes), cuántos por día y
+// en qué horario.
 import { useEffect, useState } from 'react'
 import { CheckCircle2, AlertTriangle, Copy } from 'lucide-react'
 import api from '../../../api/client'
 import { Icon } from '../../ui/Icon'
+import MailTextEditor from './MailTextEditor'
+import SocialLinksEditor, { ICON_STYLES } from './SocialLinksEditor'
 import { Card, Field, inputCls, btnPrimary, btnSecondary, ErrorNote, WarnNote, apiError, fmtDateTime, fmtInt } from './ui'
 
 const PROVIDERS = [
@@ -13,6 +16,8 @@ const PROVIDERS = [
 ]
 
 const AWS_REGIONS = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'sa-east-1', 'ca-central-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-north-1', 'eu-south-1', 'ap-south-1', 'ap-southeast-1', 'ap-southeast-2', 'ap-northeast-1', 'ap-northeast-2']
+
+const EMPTY_FOOTER = { signature: null, links: [], iconStyle: 'color', align: 'left' }
 
 const STATUS = {
   active:     { label: 'Verificada', icon: CheckCircle2, cls: 'text-green-700 dark:text-green-400' },
@@ -41,6 +46,7 @@ export default function MailingConfigPanel({ projectId }) {
         postalAddress: r.data.postalAddress || '', brandColor: r.data.brandColor || '',
         dailyLimit: r.data.dailyLimit ?? 500, warmupEnabled: !!r.data.warmupEnabled,
         sendWindowStart: r.data.sendWindowStart || '09:00', sendWindowEnd: r.data.sendWindowEnd || '20:00',
+        brandFooter: { ...EMPTY_FOOTER, ...(r.data.brandFooter || {}) },
       })
       const hint = r.data.credentialsHint
       setCreds(
@@ -68,6 +74,8 @@ export default function MailingConfigPanel({ projectId }) {
       if (form.provider === 'ses' && creds.accessKeyId) body.credentials = { accessKeyId: creds.accessKeyId, secretAccessKey: creds.secretAccessKey || undefined, region: creds.region || 'us-east-1', configurationSet: creds.configurationSet || undefined }
       const { data } = await api.put(`${base}/config`, body)
       setConfig(data); setCreds(c => ({ ...c, apiKey: '', pass: '', accessKeyId: '', secretAccessKey: '' })); setSaved(true)
+      // Los links vuelven normalizados (@usuario → URL) y sin los que quedaron vacíos.
+      setForm(f => ({ ...f, brandFooter: { ...f.brandFooter, links: data.brandFooter?.links ?? [] } }))
       return data
     } catch (err) {
       setError(apiError(err, 'No se pudo guardar'))
@@ -185,6 +193,8 @@ export default function MailingConfigPanel({ projectId }) {
           </Field>
         </Card>
 
+        <BrandFooterCard footer={form.brandFooter} projectWebsite={config.projectWebsite} onChange={v => set('brandFooter', v)} />
+
         <Card className="p-5 space-y-4">
           <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">Ritmo de envío</p>
           <div className="grid sm:grid-cols-3 gap-3">
@@ -275,6 +285,49 @@ export default function MailingConfigPanel({ projectId }) {
         )}
       </div>
     </div>
+  )
+}
+
+// Pie de marca: firma + sitio + redes que se agregan solas al final de cada
+// campaña (cada campaña puede sacarlo). Se carga una vez por proyecto.
+function BrandFooterCard({ footer, projectWebsite, onChange }) {
+  const set = patch => onChange({ ...footer, ...patch })
+  const hasWebsite = footer.links.some(l => l.network === 'website')
+  return (
+    <Card className="p-5 space-y-4">
+      <div>
+        <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">Pie de marca</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">
+          Firma, sitio web y redes del cliente. Se agregan solos al final de cada campaña, arriba del pie legal; en una campaña puntual se pueden sacar.
+        </p>
+      </div>
+      <Field label="Firma (opcional)" hint="Nombre, cargo, teléfono… Va en letra más chica.">
+        <MailTextEditor value={footer.signature} onChange={signature => set({ signature })} />
+      </Field>
+      <div>
+        <span className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">Sitio web y redes</span>
+        <SocialLinksEditor links={footer.links} style={footer.iconStyle} onChange={links => set({ links })} />
+        {projectWebsite && !hasWebsite && (
+          <button type="button" className="mt-2 text-xs text-primary-700 dark:text-primary-400 hover:underline"
+            onClick={() => set({ links: [...footer.links, { network: 'website', url: projectWebsite }] })}>
+            + Usar el sitio del proyecto ({projectWebsite.replace(/^https?:\/\//, '').replace(/\/$/, '')})
+          </button>
+        )}
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Field label="Estilo de los íconos">
+          <select className={inputCls} value={footer.iconStyle} onChange={e => set({ iconStyle: e.target.value })}>
+            {ICON_STYLES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Alineación">
+          <select className={inputCls} value={footer.align} onChange={e => set({ align: e.target.value })}>
+            <option value="left">Izquierda</option>
+            <option value="center">Centro</option>
+          </select>
+        </Field>
+      </div>
+    </Card>
   )
 }
 

@@ -98,6 +98,7 @@ async function updateCampaign(req, res, next) {
     if (b.subject !== undefined) data.subject = String(b.subject || '').slice(0, 200)
     if (b.preheader !== undefined) data.preheader = String(b.preheader || '').slice(0, 200) || null
     if (b.blocks !== undefined) data.blocks = sanitizeBlocks(b.blocks)
+    if (b.showBrandFooter !== undefined) data.showBrandFooter = b.showBrandFooter !== false
     if (b.includeListIds !== undefined) data.includeListIds = await ownListIds(ctx.projectId, b.includeListIds)
     if (b.excludeListIds !== undefined) data.excludeListIds = await ownListIds(ctx.projectId, b.excludeListIds)
     // A/B de asunto: `subjectB: null` lo apaga.
@@ -126,7 +127,7 @@ async function duplicateCampaign(req, res, next) {
       data: {
         workspaceId: ctx.workspaceId, projectId: ctx.projectId,
         name: `${c.name} (copia)`.slice(0, 120), subject: c.subject, preheader: c.preheader,
-        blocks: c.blocks, includeListIds: c.includeListIds, excludeListIds: c.excludeListIds,
+        blocks: c.blocks, showBrandFooter: c.showBrandFooter, includeListIds: c.includeListIds, excludeListIds: c.excludeListIds,
         subjectB: c.subjectB, abTestPercent: c.abTestPercent, abWaitHours: c.abWaitHours,
         createdById: ctx.userId, createdByAgentId: ctx.agentId,
       },
@@ -154,7 +155,7 @@ async function resendNonOpeners(req, res, next) {
       data: {
         workspaceId: ctx.workspaceId, projectId: ctx.projectId,
         name: `${c.name} — reenvío a quienes no abrieron`.slice(0, 120),
-        subject: c.subject, preheader: c.preheader, blocks: c.blocks, resendOfId: c.id,
+        subject: c.subject, preheader: c.preheader, blocks: c.blocks, showBrandFooter: c.showBrandFooter, resendOfId: c.id,
         createdById: ctx.userId, createdByAgentId: ctx.agentId,
       },
     })
@@ -179,7 +180,7 @@ async function deleteCampaign(req, res, next) {
 
 /**
  * POST /projects/:id/mailing/campaigns/:campaignId/preview
- * { subject?, preheader?, blocks? } — lo que todavía no se guardó. Devuelve el
+ * { subject?, preheader?, blocks?, showBrandFooter? } — lo que todavía no se guardó. Devuelve el
  * HTML exacto que va a salir (mismo render que el envío), con datos de ejemplo.
  */
 async function previewCampaign(req, res, next) {
@@ -197,6 +198,8 @@ async function previewCampaign(req, res, next) {
       brandColor: config?.brandColor,
       senderName: config?.fromName || '',
       postalAddress: config?.postalAddress || '(dirección del remitente)',
+      brandFooter: config?.brandFooter,
+      showBrandFooter: (b.showBrandFooter ?? c.showBrandFooter) !== false,
     })
     const sample = { firstName: 'Ana', lastName: 'García', email: 'ana@ejemplo.com', fields: {} }
     res.json({ html: personalize(html, { contact: sample, system: { unsub_url: '#', open_url: '' } }) })

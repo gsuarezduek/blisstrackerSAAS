@@ -1,11 +1,13 @@
 // Configuración de envío de un proyecto: proveedor + credenciales del cliente,
 // remitente, pie, tope diario y ventana horaria.
 const prisma = require('../../lib/prisma')
+const { Prisma } = require('@prisma/client')
 const { encrypt } = require('../../lib/encryption')
 const { normalizeEmail } = require('../../lib/normalizeEmail')
 const { getProvider, PROVIDER_KEYS } = require('../../services/mailing/providers')
 const { readCredentials, writeCredentials, publicConfig, webhookUrlFor } = require('../../services/mailing/config')
 const { isHHMM } = require('../../services/mailing/schedule')
+const { sanitizeBrandFooter } = require('../../services/mailing/render')
 const { resolveCtx, sendError } = require('./_shared')
 
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/
@@ -13,7 +15,7 @@ const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
 const DEFAULTS = {
   provider: 'resend', fromName: null, fromEmail: null, replyTo: null, postalAddress: null,
-  brandColor: null, dailyLimit: 500, sendWindowStart: '09:00', sendWindowEnd: '20:00', warmupEnabled: false, warmupStartedAt: null,
+  brandColor: null, brandFooter: null, dailyLimit: 500, sendWindowStart: '09:00', sendWindowEnd: '20:00', warmupEnabled: false, warmupStartedAt: null,
   status: 'unverified', configured: false, credentialsHint: null, webhookConfigured: false, webhookUrl: null,
 }
 
@@ -22,8 +24,13 @@ async function getConfig(req, res, next) {
   try {
     const ctx = await resolveCtx(req, res)
     if (!ctx) return
-    const config = await prisma.mailingConfig.findUnique({ where: { projectId: ctx.projectId } })
-    res.json(config ? publicConfig(config) : { ...DEFAULTS, exists: false })
+    const [config, project] = await Promise.all([
+      prisma.mailingConfig.findUnique({ where: { projectId: ctx.projectId } }),
+      prisma.project.findUnique({ where: { id: ctx.projectId }, select: { websiteUrl: true } }),
+    ])
+    // El sitio del proyecto (Ajustes) sugiere el primer link del pie de marca.
+    const projectWebsite = project?.websiteUrl || null
+    res.json(config ? { ...publicConfig(config), projectWebsite } : { ...DEFAULTS, exists: false, projectWebsite })
   } catch (err) { next(err) }
 }
 
@@ -100,6 +107,8 @@ async function saveConfig(req, res, next) {
       if (b.brandColor && !HEX_RE.test(b.brandColor)) return res.status(400).json({ error: 'Color inválido (formato #RRGGBB)' })
       data.brandColor = b.brandColor || null
     }
+    // Pie de marca: firma + redes. Lo que no se entiende se descarta; vacío → null.
+    if (b.brandFooter !== undefined) data.brandFooter = sanitizeBrandFooter(b.brandFooter) ?? Prisma.DbNull
     if (b.dailyLimit !== undefined) {
       const n = Number(b.dailyLimit)
       if (!Number.isInteger(n) || n < 1 || n > 1000000) return res.status(400).json({ error: 'El tope diario tiene que ser un número entre 1 y 1.000.000' })

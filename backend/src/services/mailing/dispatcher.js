@@ -47,6 +47,8 @@ function buildSnapshot(campaign, config) {
     brandColor: brandOf(config),
     senderName: config?.fromName || '',
     postalAddress: config?.postalAddress || '',
+    brandFooter: config?.brandFooter,
+    showBrandFooter: campaign.showBrandFooter !== false,
   }
   const { html, links } = prepareTracking(renderCampaignHtml(base))
   return { html, text: renderCampaignText(base), links }

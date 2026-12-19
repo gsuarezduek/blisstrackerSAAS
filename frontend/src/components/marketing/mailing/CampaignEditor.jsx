@@ -203,7 +203,7 @@ export default function CampaignEditor({ projectId, campaignId, onBack, onLaunch
       setSaveState('saving')
       try {
         await api.patch(`${base}/campaigns/${c.id}`, {
-          name: c.name, subject: c.subject, preheader: c.preheader, blocks: c.blocks,
+          name: c.name, subject: c.subject, preheader: c.preheader, blocks: c.blocks, showBrandFooter: c.showBrandFooter !== false,
           includeListIds: c.includeListIds, excludeListIds: c.excludeListIds,
           subjectB: c.subjectB ?? null, abTestPercent: c.subjectB != null ? (c.abTestPercent ?? 20) : null, abWaitHours: c.abWaitHours ?? 4,
         })
@@ -218,11 +218,11 @@ export default function CampaignEditor({ projectId, campaignId, onBack, onLaunch
   useEffect(() => {
     if (!c) return
     const t = setTimeout(() => {
-      api.post(`${base}/campaigns/${c.id}/preview`, { subject: c.subject, preheader: c.preheader, blocks: c.blocks })
+      api.post(`${base}/campaigns/${c.id}/preview`, { subject: c.subject, preheader: c.preheader, blocks: c.blocks, showBrandFooter: c.showBrandFooter !== false })
         .then(r => setPreviewHtml(r.data.html)).catch(() => {})
     }, 600)
     return () => clearTimeout(t)
-  }, [c?.subject, c?.preheader, c?.blocks, base]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [c?.subject, c?.preheader, c?.blocks, c?.showBrandFooter, base]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Audiencia en vivo (de las bases, o los que no abrieron la original si es un reenvío).
   useEffect(() => {
@@ -310,8 +310,20 @@ export default function CampaignEditor({ projectId, campaignId, onBack, onLaunch
 
           <Card className="p-5">
             <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3">Contenido</p>
-            <BlockEditor blocks={c.blocks || []} onChange={blocks => set({ blocks })} uploadUrl={`${base}/images`} disabled={!editable} />
-            <p className="text-[11px] text-gray-500 mt-3">El pie con la dirección del remitente y el link de baja se agrega solo a todos los mails.</p>
+            <BlockEditor blocks={c.blocks || []} onChange={blocks => set({ blocks })} uploadUrl={`${base}/images`} disabled={!editable}
+              blockDefaults={{ socialLinks: config?.brandFooter?.links, iconStyle: config?.brandFooter?.iconStyle }} />
+            {config?.brandFooter ? (
+              <label className="flex items-start gap-2 mt-4 text-sm text-gray-700 dark:text-gray-300">
+                <input type="checkbox" className="mt-0.5 rounded" disabled={!editable} checked={c.showBrandFooter !== false} onChange={e => set({ showBrandFooter: e.target.checked })} />
+                <span>
+                  Incluir el pie de marca del proyecto
+                  <span className="block text-[11px] text-gray-500 dark:text-gray-400">La firma y las redes de Mailing → Configuración, al final del mail.</span>
+                </span>
+              </label>
+            ) : (
+              <p className="text-[11px] text-gray-500 mt-3">¿Querés una firma o las redes del cliente en todos los mails? Configuralas una vez en Mailing → Configuración → Pie de marca.</p>
+            )}
+            <p className="text-[11px] text-gray-500 mt-2">El pie con la dirección del remitente y el link de baja se agrega solo a todos los mails.</p>
           </Card>
         </div>
 

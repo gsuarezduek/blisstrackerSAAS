@@ -103,6 +103,58 @@ describe('configuración — las credenciales del cliente nunca salen', () => {
   })
 })
 
+describe('configuración — pie de marca (firma + redes)', () => {
+  it('guarda la firma y los links normalizados, y descarta lo que no se entiende', async () => {
+    mockBase()
+    prisma.mailingConfig.findUnique.mockResolvedValue(null)
+    prisma.mailingConfig.create.mockImplementation(({ data }) => Promise.resolve({ id: 1, webhookToken: 'tok', status: 'unverified', ...data }))
+    const res = await req('put', `${BASE}/config`).send({
+      brandFooter: {
+        signature: 'Ana García\nDirectora',
+        links: [
+          { network: 'instagram', url: '@marca' },
+          { network: 'website', url: 'cliente.com' },
+          { network: 'x', url: 'javascript:alert(1)' },
+          { network: 'myspace', url: 'https://myspace.com/x' },
+          { network: 'whatsapp', url: '+54 9 11 5555-1234' },
+        ],
+        iconStyle: 'dark', align: 'center',
+      },
+    })
+    expect(res.status).toBe(200)
+    const saved = prisma.mailingConfig.create.mock.calls[0][0].data.brandFooter
+    expect(saved.links).toEqual([
+      { network: 'instagram', url: 'https://www.instagram.com/marca' },
+      { network: 'website', url: 'https://cliente.com' },
+      { network: 'whatsapp', url: 'https://wa.me/5491155551234' },
+    ])
+    expect(saved.signature.type).toBe('doc')
+    expect(saved).toMatchObject({ iconStyle: 'dark', align: 'center' })
+    expect(res.body.brandFooter.links).toHaveLength(3)
+  })
+
+  it('un pie vacío se guarda como null (no hay pie)', async () => {
+    mockBase()
+    prisma.mailingConfig.findUnique.mockResolvedValue({ id: 1, projectId: PROJECT_ID, provider: 'resend', webhookToken: 'tok' })
+    prisma.mailingConfig.update.mockImplementation(({ data }) => Promise.resolve({ id: 1, webhookToken: 'tok', provider: 'resend', ...data }))
+    const res = await req('put', `${BASE}/config`).send({ brandFooter: { signature: null, links: [{ network: 'instagram', url: '' }] } })
+    expect(res.status).toBe(200)
+    const { Prisma } = require('@prisma/client')
+    expect(prisma.mailingConfig.update.mock.calls[0][0].data.brandFooter).toBe(Prisma.DbNull)
+  })
+
+  it('el GET sugiere el sitio web del proyecto', async () => {
+    mockBase()
+    prisma.mailingConfig.findUnique.mockResolvedValue(null)
+    prisma.project.findUnique.mockImplementation(({ select }) => Promise.resolve(
+      select?.websiteUrl ? { websiteUrl: 'https://cliente.com' } : { isPrivate: false, marketingEnabled: true, contenidoEnabled: true },
+    ))
+    const res = await req('get', `${BASE}/config`)
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ exists: false, brandFooter: null, projectWebsite: 'https://cliente.com' })
+  })
+})
+
 describe('importación de contactos', () => {
   it('pide la declaración de consentimiento', async () => {
     mockBase()

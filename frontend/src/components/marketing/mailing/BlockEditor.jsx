@@ -5,6 +5,7 @@ import { ArrowUp, ArrowDown, Copy, Trash2 } from 'lucide-react'
 import api from '../../../api/client'
 import { Icon } from '../../ui/Icon'
 import MailTextEditor from './MailTextEditor'
+import SocialLinksEditor, { ICON_STYLES } from './SocialLinksEditor'
 import { inputCls, btnGhost, ErrorNote, apiError } from './ui'
 
 export const BLOCK_CATALOG = [
@@ -14,11 +15,14 @@ export const BLOCK_CATALOG = [
   { type: 'button',  label: 'Botón' },
   { type: 'divider', label: 'Separador' },
   { type: 'spacer',  label: 'Espacio' },
+  { type: 'social',  label: 'Redes' },
 ]
 
 const newId = () => Math.random().toString(36).slice(2, 10)
 
-export function newBlock(type) {
+// `defaults.socialLinks`: las redes del pie de marca del proyecto, para que el
+// bloque nuevo ya venga cargado.
+export function newBlock(type, defaults = {}) {
   const id = newId()
   switch (type) {
     case 'heading': return { id, type, text: 'Título', align: 'left', size: 'lg' }
@@ -26,6 +30,7 @@ export function newBlock(type) {
     case 'image':   return { id, type, url: '', alt: '', href: '', width: 100, align: 'center' }
     case 'button':  return { id, type, label: 'Ver más', href: 'https://', color: null, align: 'center' }
     case 'spacer':  return { id, type, height: 24 }
+    case 'social':  return { id, type, links: structuredClone(defaults.socialLinks || []), style: defaults.iconStyle || 'color', align: 'center' }
     default:        return { id, type }
   }
 }
@@ -82,6 +87,19 @@ function ImageFields({ block, set, uploadUrl }) {
 }
 
 function BlockFields({ block, set, uploadUrl }) {
+  if (block.type === 'social') {
+    return (
+      <div className="space-y-2">
+        <SocialLinksEditor links={block.links || []} style={block.style} onChange={links => set({ links })} />
+        <div className="flex flex-wrap items-center gap-2">
+          <select className={`${inputCls} w-48`} value={block.style} onChange={e => set({ style: e.target.value })}>
+            {ICON_STYLES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
+          <AlignPicker value={block.align} onChange={align => set({ align })} />
+        </div>
+      </div>
+    )
+  }
   switch (block.type) {
     case 'heading':
       return (
@@ -123,7 +141,7 @@ function BlockFields({ block, set, uploadUrl }) {
   }
 }
 
-export default function BlockEditor({ blocks, onChange, uploadUrl, disabled }) {
+export default function BlockEditor({ blocks, onChange, uploadUrl, disabled, blockDefaults }) {
   const update = (i, patch) => onChange(blocks.map((b, k) => (k === i ? { ...b, ...patch } : b)))
   const move = (i, d) => {
     const j = i + d
@@ -134,7 +152,7 @@ export default function BlockEditor({ blocks, onChange, uploadUrl, disabled }) {
   }
   const remove = i => onChange(blocks.filter((_, k) => k !== i))
   const duplicate = i => onChange([...blocks.slice(0, i + 1), { ...structuredClone(blocks[i]), id: newId() }, ...blocks.slice(i + 1)])
-  const add = (type, at = blocks.length) => onChange([...blocks.slice(0, at), newBlock(type), ...blocks.slice(at)])
+  const add = (type, at = blocks.length) => onChange([...blocks.slice(0, at), newBlock(type, blockDefaults), ...blocks.slice(at)])
 
   return (
     <fieldset disabled={disabled} className="space-y-2">

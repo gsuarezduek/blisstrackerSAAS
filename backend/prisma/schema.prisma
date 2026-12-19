@@ -6780,6 +6780,9 @@ model MailingConfig {
   replyTo         String?
   postalAddress   String? // va al pie de cada mail (exigido por las leyes anti-spam)
   brandColor      String? // color de botones y links — el de la marca del CLIENTE, no el del workspace
+  // Pie de marca: { signature (JSON de TipTap), links: [{ network, url }], iconStyle, align }.
+  // Se agrega solo a cada campaña, encima del pie legal. Lo valida render.js sanitizeBrandFooter.
+  brandFooter     Json?
   dailyLimit      Int       @default(500)
   sendWindowStart String    @default("09:00") // HH:MM en la tz del workspace
   sendWindowEnd   String    @default("20:00")
@@ -6892,6 +6895,7 @@ model MailingCampaign {
   subject          String    @default("")
   preheader        String?
   blocks           Json      @default("[]")
+  showBrandFooter  Boolean   @default(true) // lleva el pie de marca del proyecto (firma + redes)
   html             String?
   text             String?
   includeListIds   Json      @default("[]")

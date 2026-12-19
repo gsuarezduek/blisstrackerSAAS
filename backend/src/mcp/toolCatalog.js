@@ -2177,7 +2177,7 @@ const tools = [
   // hace una persona: la API responde 403 HUMAN_ONLY a esas acciones vía MCP.
   {
     name: 'mailing_config_get',
-    description: 'Cómo manda mails un proyecto: proveedor (resend/ses/smtp), remitente, dirección del pie, tope diario, ventana horaria, calentamiento y si la configuración está verificada (`status: active`). Nunca trae credenciales. Si `status` no es `active`, ninguna campaña puede lanzarse ni salir.',
+    description: 'Cómo manda mails un proyecto: proveedor (resend/ses/smtp), remitente, dirección del pie, pie de marca (`brandFooter`: firma + redes que se agregan solas a cada campaña), tope diario, ventana horaria, calentamiento y si la configuración está verificada (`status: active`). Nunca trae credenciales. Si `status` no es `active`, ninguna campaña puede lanzarse ni salir.',
     inputSchema: { ...projectIdParam },
     request: ({ projectId }) => ({ method: 'GET', path: `/marketing/projects/${projectId}/mailing/config` }),
   },
@@ -2238,7 +2238,7 @@ const tools = [
   },
   {
     name: 'mailing_campaign_update',
-    description: 'Edita un borrador (o una programada). Una clave ausente no se toca. `blocks` REEMPLAZA el contenido completo: es un array de bloques en orden, cada uno uno de: {type:"heading", text, align?:"left|center|right", size?:"lg|sm"} · {type:"text", text} (texto plano; párrafos separados por línea en blanco) · {type:"image", url (https, pública), alt?, href?, width?: 20-100, align?} · {type:"button", label, href, color?:"#RRGGBB", align?} · {type:"divider"} · {type:"spacer", height?: 8-80}. Variables en los textos: {{nombre}}, {{apellido}}, {{email}}, {{campo.x}}, con default {{nombre|hola}}. El pie con dirección y link de baja se agrega solo. Test A/B de asunto: `subjectB` + `abTestPercent` (10, 20, 30, 50 o 100) + `abWaitHours` (1-72); `subjectB: null` lo apaga.',
+    description: 'Edita un borrador (o una programada). Una clave ausente no se toca. `blocks` REEMPLAZA el contenido completo: es un array de bloques en orden, cada uno uno de: {type:"heading", text, align?:"left|center|right", size?:"lg|sm"} · {type:"text", text} (texto plano; párrafos separados por línea en blanco) · {type:"image", url (https, pública), alt?, href?, width?: 20-100, align?} · {type:"button", label, href, color?:"#RRGGBB", align?} · {type:"divider"} · {type:"spacer", height?: 8-80} · {type:"social", links:[{network, url}], style?:"color|dark|gray", align?} (fila de íconos de redes; network: instagram, facebook, linkedin, tiktok, youtube, x, threads, whatsapp, pinterest, website, email; url acepta la URL, el @usuario, un dominio, un email o un número de WhatsApp). Variables en los textos: {{nombre}}, {{apellido}}, {{email}}, {{campo.x}}, con default {{nombre|hola}}. El pie con dirección y link de baja se agrega solo, y también el pie de marca del proyecto (firma + redes, ver `brandFooter` en mailing_config_get) salvo que `showBrandFooter: false` lo saque de esta campaña: no repitas las redes en un bloque si el pie ya las trae. Test A/B de asunto: `subjectB` + `abTestPercent` (10, 20, 30, 50 o 100) + `abWaitHours` (1-72); `subjectB: null` lo apaga.',
     inputSchema: {
       ...projectIdParam,
       campaignId:     z.number().int(),
@@ -2246,6 +2246,7 @@ const tools = [
       subject:        z.string().optional(),
       preheader:      z.string().optional().describe('Texto de vista previa al lado del asunto'),
       blocks:         z.array(z.record(z.any())).optional(),
+      showBrandFooter: z.boolean().optional().describe('false = esta campaña va sin el pie de marca (firma + redes) del proyecto'),
       includeListIds: z.array(z.number().int()).optional().describe('Bases a las que se manda (alguna de ellas)'),
       excludeListIds: z.array(z.number().int()).optional().describe('…excepto quienes estén en estas'),
       subjectB:       z.string().nullable().optional(),
