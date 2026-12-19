@@ -880,10 +880,18 @@ async function editTask(req, res, next) {
     // Scopear por workspace: evita que un admin/owner edite tareas de otros workspaces vía ID.
     const task = await prisma.task.findFirst({ where: { id, workDay: { workspaceId } } })
     if (!task) return res.status(404).json({ error: 'Tarea no encontrada' })
+    // Quién edita: el responsable, quien delegó la tarea (createdById: la escribió para
+    // otra persona, así que corregirla, moverla o pasársela a alguien más es gestionar lo
+    // que encargó — ya podía borrarla, y editar no puede ser más estricto que borrar) y
+    // admin/owner. El detalle de la tarea (TaskCommentsModal `canEdit`) usa el mismo
+    // criterio; antes le mostraba el lápiz a quien delegó y acá le daba 403.
     // Vía MCP un agente solo edita tareas de su dueño (aunque el dueño sea admin).
     const viaAgent = requestAgentId(req) !== null
-    if (viaAgent ? task.userId !== requesterId : (!isAdmin(req) && task.userId !== requesterId)) {
-      return res.status(403).json({ error: viaAgent ? 'Un agente solo puede editar tareas de la persona para la que trabaja' : 'No tenés permiso para editar esta tarea' })
+    const canEditTask = viaAgent
+      ? task.userId === requesterId
+      : (isAdmin(req) || task.userId === requesterId || (task.createdById != null && task.createdById === requesterId))
+    if (!canEditTask) {
+      return res.status(403).json({ error: viaAgent ? 'Un agente solo puede editar tareas de la persona para la que trabaja' : 'Solo el responsable, quien delegó la tarea o un admin pueden editarla' })
     }
 
     // Reasignar proyecto/responsable de una tarea ya completada reescribe en silencio
@@ -931,6 +939,16 @@ async function editTask(req, res, next) {
         return res.status(400).json({ error: 'El usuario no pertenece a este workspace' })
       }
       data.userId = newUserId
+      // Una tarea humana en curso no se pasa a otra persona: le llegaría con el cronómetro
+      // andando, ocupando su lugar de "1 en curso" sin que la haya iniciado (y chocando con
+      // el índice one_active_task_per_user si ya tenía otra), y el tiempo de quien la venía
+      // trabajando quedaría a nombre de la nueva. Primero se pausa.
+      if (!task.isAgentTask && task.status === 'IN_PROGRESS') {
+        return res.status(409).json({ error: 'La tarea está en curso: pausala antes de pasársela a otra persona' })
+      }
+      // Quien la delegó se la vuelve a quedar: createdById vuelve a null, que es la
+      // convención de "la creó su responsable" (si no, figuraría delegada a sí misma).
+      if (task.createdById != null && newUserId === task.createdById) data.createdById = null
       // Un agente trabaja solo para su dueño: reasignar una tarea de agente a otra
       // persona la vuelve una tarea humana de esa persona. En curso no se puede (pasaría
       // a ocupar su lugar de "1 en curso" sin que esa persona la haya iniciado).
@@ -1049,6 +1067,26 @@ async function editTask(req, res, next) {
         },
       })
       sendPushToUser({ userId: data.userId, workspaceId, type: 'TASK_MENTION', taskId: id, message: `${req.user.name} ${message}` }).catch(() => {})
+    }
+
+    // Reasignada por alguien que no era su responsable (quien la delegó o un admin): el
+    // responsable anterior no la ve más en su Dashboard, así que se le avisa a dónde fue.
+    // Si se la pasó él mismo ("Delegar a otra persona"), ya lo sabe. Una tarea que todavía
+    // no aparece (scheduledFor futuro) tampoco la veía: no hay nada que avisar.
+    if (data.userId != null && task.userId !== requesterId && !stillFuture) {
+      const newOwner = await prisma.user.findUnique({ where: { id: data.userId }, select: { name: true } })
+      const shortDesc = desc.length > 60 ? desc.slice(0, 57) + '...' : desc
+      const message = data.userId === requesterId
+        ? `se quedó con tu tarea "${shortDesc}"`
+        : `le pasó tu tarea "${shortDesc}" a ${newOwner?.name ?? 'otra persona'}`
+      await prisma.notification.create({
+        data: {
+          userId: task.userId, actorId: requesterId, taskId: id,
+          projectId: data.projectId ?? task.projectId, workspaceId,
+          type: 'TASK_MENTION', message,
+        },
+      })
+      sendPushToUser({ userId: task.userId, workspaceId, type: 'TASK_MENTION', taskId: id, message: `${req.user.name} ${message}` }).catch(() => {})
     }
 
     // Fecha límite cambiada: avisa a la otra parte de una tarea delegada. Si en la misma

@@ -179,7 +179,8 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
   const [deleting, setDeleting]           = useState(false)
   const [deleteError, setDeleteError]     = useState('')
 
-  // Admin/owner del workspace, dueño de la tarea, o quien la delegó (creador)
+  // Admin/owner del workspace, dueño de la tarea, o quien la delegó (creador). Mismo
+  // criterio que editTask en el backend (antes el backend no dejaba a quien delegó).
   const canEdit = user && (user.isAdmin || user.id === task.userId || user.id === task.createdById)
 
   // Quién la creó, siempre. `createdById` solo se guarda cuando alguien la crea para
