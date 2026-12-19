@@ -14,6 +14,7 @@ jest.mock('../../src/lib/prisma', () => {
     financeAuditLog: { create: jest.fn() },
   }
   m.$transaction = jest.fn(arg => (typeof arg === 'function' ? arg(m) : Promise.all(arg)))
+  m.$queryRaw = jest.fn().mockResolvedValue([]) // pg_advisory_xact_lock
   return m
 })
 jest.mock('../../src/services/cardStatementParser.service', () => ({
@@ -220,6 +221,21 @@ describe('POST /card-statements (confirmar)', () => {
     const res = await post('/card-statements').field('payload', JSON.stringify(payload)).attach('file', PDF, 'r.pdf')
     expect(res.status).toBe(409)
     expect(objectStorage.putObject).not.toHaveBeenCalled()
+  })
+
+  it('doble clic: el segundo pedido, ya dentro del lock, ve los renglones recién importados → 409 y no crea nada', async () => {
+    mockConfirmRefs()
+    const payload = confirmPayload()
+    prisma.financeCardStatementLine.findMany
+      .mockResolvedValueOnce([])                                              // chequeo previo: el primero todavía no guardó
+      .mockResolvedValueOnce([{ fingerprint: payload.groups[0].lines[0].fingerprint }]) // dentro del lock: ya está
+    const res = await post('/card-statements').field('payload', JSON.stringify(payload)).attach('file', PDF, 'r.pdf')
+    expect(res.status).toBe(409)
+    expect(res.body.error).toMatch(/doble clic/)
+    expect(prisma.$queryRaw).toHaveBeenCalled()
+    expect(prisma.financeCardStatement.create).not.toHaveBeenCalled()
+    expect(prisma.financeMovement.create).not.toHaveBeenCalled()
+    expect(objectStorage.deleteObject).toHaveBeenCalledWith('finance/1/card-statements/x.pdf')
   })
 
   it('si la transacción falla, borra el PDF que subió', async () => {

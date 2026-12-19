@@ -124,9 +124,9 @@ function sendParserError(err, res, next) {
  * vivo, por huella. Un renglón cuyo movimiento se borró (o cuya importación se
  * deshizo) se puede volver a importar.
  */
-async function importedFingerprints(cardId, fingerprints) {
+async function importedFingerprints(cardId, fingerprints, db = prisma) {
   if (fingerprints.length === 0) return new Set()
-  const rows = await prisma.financeCardStatementLine.findMany({
+  const rows = await db.financeCardStatementLine.findMany({
     where: { cardId, fingerprint: { in: fingerprints }, movementId: { not: null }, movement: { deletedAt: null } },
     select: { fingerprint: true },
   })
@@ -319,6 +319,13 @@ async function confirmStatement(req, res, next) {
     const checks = Array.isArray(payload.checks) ? payload.checks.slice(0, 4) : []
 
     const created = await prisma.$transaction(async (tx) => {
+      // Doble clic o dos pestañas confirmando a la vez: el chequeo de arriba no alcanza
+      // (los dos pedidos lo pasan antes de que alguno guarde). Con este lock por tarjeta
+      // el segundo espera a que el primero termine y vuelve a mirar, ya con lo guardado.
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${'finance-card-statement:' + card.id}))`
+      const raced = await importedFingerprints(card.id, toCreate.flatMap(g => g.lines.map(l => l.fingerprint)), tx)
+      if (raced.size) throw businessError(409, 'Este resumen se acaba de importar (¿doble clic?): no se volvió a cargar')
+
       const statement = await tx.financeCardStatement.create({
         data: {
           workspaceId, cardId: card.id,

@@ -23,6 +23,7 @@ jest.mock('../../src/lib/prisma', () => {
     financeAuditLog:    { create: jest.fn() },
   }
   m.$transaction = jest.fn(arg => (typeof arg === 'function' ? arg(m) : Promise.all(arg)))
+  m.$queryRaw = jest.fn().mockResolvedValue([]) // pg_advisory_xact_lock
   return m
 })
 

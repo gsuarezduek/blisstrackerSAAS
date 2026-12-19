@@ -12,7 +12,7 @@ jest.mock('../../src/lib/prisma', () => {
       create:     jest.fn(),
       aggregate:  jest.fn(),
     },
-    financeCheck:        { create: jest.fn(), findMany: jest.fn() },
+    financeCheck:        { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
     financeItem:         { findFirst: jest.fn() },
     financeCategory:     { findFirst: jest.fn() },
     financeAccount:      { findFirst: jest.fn() },
@@ -22,6 +22,7 @@ jest.mock('../../src/lib/prisma', () => {
     financeAuditLog:     { create: jest.fn() },
   }
   m.$transaction = jest.fn(arg => (typeof arg === 'function' ? arg(m) : Promise.all(arg)))
+  m.$queryRaw = jest.fn().mockResolvedValue([]) // pg_advisory_xact_lock
   return m
 })
 
@@ -65,6 +66,7 @@ function mockRefs({ tracksAccount = true } = {}) {
   let nextId = 100
   prisma.financeMovement.create.mockImplementation(({ data }) => Promise.resolve({ id: nextId++, ...data }))
   prisma.financeCheck.create.mockResolvedValue({})
+  prisma.financeCheck.findFirst.mockResolvedValue(null)
   prisma.financeMovement.findMany.mockResolvedValue([])
   prisma.financeMovement.findUnique.mockResolvedValue({ id: 100 })
 }
@@ -92,6 +94,32 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockAccess()
   mockRefs()
+})
+
+describe('POST /api/finanzas/movements — el mismo cheque no se carga dos veces', () => {
+  it('ya hay un cheque vivo con ese número para el item (doble clic, dos pestañas): 409 y no crea nada', async () => {
+    prisma.financeCheck.findFirst.mockResolvedValue({ number: '002' })
+    const res = await post({ ...BASE, amount: 1, checks: THREE_CHECKS })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toMatch(/N° 002/)
+    expect(prisma.$queryRaw).toHaveBeenCalled() // lock por item: el segundo pedido espera al primero
+    const { where } = prisma.financeCheck.findFirst.mock.calls[0][0]
+    expect(where).toMatchObject({ workspaceId: WORKSPACE_ID, number: { in: ['001', '002', '003'] }, deletedAt: null, status: { not: 'rejected' }, movement: { itemId: CUSTOMER_ID, deletedAt: null } })
+    expect(prisma.financeMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('dos cheques con el mismo número en el mismo pago: 400', async () => {
+    const checks = [THREE_CHECKS[0], { ...THREE_CHECKS[1], number: '001' }]
+    const res = await post({ ...BASE, amount: 1, checks })
+    expect(res.status).toBe(400)
+    expect(prisma.financeMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('un pago sin cheque no toma el lock ni busca duplicados', async () => {
+    await post({ ...BASE, paymentMethod: 'transfer', amount: 1000 })
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
+    expect(prisma.financeCheck.findFirst).not.toHaveBeenCalled()
+  })
 })
 
 describe('POST /api/finanzas/movements — un pago en varios cheques', () => {

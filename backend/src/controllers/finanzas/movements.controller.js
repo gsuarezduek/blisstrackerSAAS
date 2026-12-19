@@ -245,7 +245,25 @@ async function createMovement(req, res, next) {
       : [{ amount: amountDecimal, check: resolvedPaymentMethod === 'check' ? check : null }]
     const paymentGroup = multi ? randomUUID() : null
 
+    const checkNumbers = parts.filter(p => p.check).map(p => p.check.number.trim())
+    if (new Set(checkNumbers).size !== checkNumbers.length) {
+      return res.status(400).json({ error: 'Hay dos cheques con el mismo número en este pago' })
+    }
     const movementIds = await prisma.$transaction(async (tx) => {
+      // Un cheque no se carga dos veces (doble clic, dos pestañas, o el mismo cheque
+      // cargado de nuevo días después): mismo número y mismo item, vivo y no rechazado.
+      // El lock por item hace que un segundo pedido simultáneo espere y vea el primero.
+      if (checkNumbers.length) {
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`finance-check:${workspaceId}:${itemId}`}))`
+        const dup = await tx.financeCheck.findFirst({
+          where: {
+            workspaceId, number: { in: checkNumbers }, deletedAt: null, status: { not: 'rejected' },
+            movement: { itemId, deletedAt: null },
+          },
+          select: { number: true },
+        })
+        if (dup) throw businessError(409, `Ya hay un cheque N° ${dup.number} cargado para este item`)
+      }
       const ids = []
       for (const [i, part] of parts.entries()) {
         const first = i === 0

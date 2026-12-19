@@ -1,6 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { logFinanceAudit } = require('../../lib/financeAudit')
-const { parseDate, resolveAndApplyTaxes } = require('./_shared')
+const { parseDate, resolveAndApplyTaxes, businessError } = require('./_shared')
 
 const CHECK_INCLUDE = {
   movement: {
@@ -75,8 +75,11 @@ async function creditCheck(req, res, next) {
     const cleanTaxIds = Array.isArray(taxIds) ? [...new Set(taxIds.filter(Number.isInteger))] : []
 
     await prisma.$transaction(async (tx) => {
+      // Primero el cambio de estado, condicionado a que siga pendiente: con doble clic
+      // los dos pedidos pasaban el chequeo de arriba y cargaban los impuestos dos veces.
+      const { count } = await tx.financeCheck.updateMany({ where: { id, status: 'pending' }, data: { status: 'credited', creditedAt: parsedDate, creditedAccountId } })
+      if (!count) throw businessError(409, 'Este cheque ya fue acreditado o rechazado')
       await tx.financeMovement.update({ where: { id: check.movementId }, data: { date: parsedDate, accountId: creditedAccountId } })
-      await tx.financeCheck.update({ where: { id }, data: { status: 'credited', creditedAt: parsedDate, creditedAccountId } })
       if (cleanTaxIds.length > 0) {
         await resolveAndApplyTaxes(tx, {
           workspaceId, accountId: creditedAccountId, taxIds: cleanTaxIds, baseAmount: check.movement.amount, currency: account.currency,
@@ -111,7 +114,9 @@ async function rejectCheck(req, res, next) {
 
     const now = new Date()
     await prisma.$transaction(async (tx) => {
-      await tx.financeCheck.update({ where: { id }, data: { status: 'rejected', rejectedAt: now } })
+      // Condicionado a que siga pendiente (mismo motivo que al acreditar).
+      const { count } = await tx.financeCheck.updateMany({ where: { id, status: 'pending' }, data: { status: 'rejected', rejectedAt: now } })
+      if (!count) throw businessError(409, 'Este cheque ya fue acreditado o rechazado')
       await tx.financeMovement.update({ where: { id: check.movementId }, data: { deletedAt: now, deletedById: req.user.userId } })
     })
 
