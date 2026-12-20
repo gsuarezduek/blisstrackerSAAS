@@ -9,7 +9,7 @@ import FunLoader from './networks/FunLoader'
 import { WEB_AI_LOADING_MESSAGES } from './networks/loadingMessages'
 import ObjectiveProgressBars from './ObjectiveProgressBars'
 import useObjectiveProgress from './useObjectiveProgress'
-import CreateTaskModal from './web/CreateTaskModal'
+import CreateTaskModal from './CreateTaskModal'
 import { MetricCard, SectionTitle, AllEventsBlock, ConversionsBlock } from './web/WebAnalyticsBlocks'
 import MonthlyTrendChart from './web/MonthlyTrendChart'
 import AskAnalyticsPanel from './web/AskAnalyticsPanel'
@@ -894,7 +894,7 @@ export default function WebAnalyticsTab({ projectId, onSelectProject }) {
       {/* Modal crear tarea desde recomendación IA */}
       {taskModal && (
         <CreateTaskModal
-          title={taskModal.title}
+          defaultDescription={`Analytics - ${taskModal.title}`}
           projectId={projectId}
           projectName={analytics?.projectName ?? ''}
           onClose={() => setTaskModal(null)}

@@ -4,23 +4,13 @@ import api from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import useRoles from '../hooks/useRoles'
 import { avatarUrl } from '../utils/avatarUrl'
-import HowToButton from './HowToButton'
 import { useTaskFileUpload, MAX_FILE_BYTES, fmtMb } from './taskFileUpload'
 import { fmtBytes, iconFor } from '../lib/fileIcons'
-import { TriangleAlert, Lightbulb, Paperclip, Repeat, CalendarDays, ListChecks, AlarmClock } from 'lucide-react'
+import { TriangleAlert, Lightbulb, Paperclip, ListChecks } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
 import { useChecklistTemplates } from './dashboard/ChecklistTemplates'
-import DueDatePicker from './dashboard/DueDatePicker'
-
-const MONTH_NAMES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
-
-// Horarios cada 15 minutos (00:00–23:45) para el bloqueo de Calendario — evita minutos sueltos tipo "9:38".
-const SCHEDULED_TIME_OPTIONS = Array.from({ length: 24 * 4 }, (_, i) => {
-  const h = String(Math.floor(i / 4)).padStart(2, '0')
-  const m = String((i % 4) * 15).padStart(2, '0')
-  return `${h}:${m}`
-})
+import TaskWhenSection, { useTaskWhen } from './dashboard/TaskWhenSection'
 
 function ProjectCombobox({ projects, value, onChange, userId }) {
   const [query, setQuery] = useState('')
@@ -168,27 +158,15 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
     ? members.filter(m => matchesSearch(m.name, mentionQuery))
     : []
 
-  // Opciones de tarea recurrente / futura (mutuamente excluyentes con la tarea normal)
-  const [taskMode, setTaskMode] = useState('normal') // 'normal' | 'recurring' | 'future'
+  // Sección "Cuándo" (components/dashboard/TaskWhenSection.jsx): el día en que se hace
+  // (hoy / otro día / se repite), el horario en el Calendario y la fecha límite.
+  const when = useTaskWhen({ defaultDueDate })
+  const taskMode = when.mode // 'normal' | 'future' | 'recurring'
   // Subtareas opcionales, una por línea. Se escriben acá porque el checklist se piensa
   // junto con la tarea, no después de crearla. En una tarea recurrente quedan como
   // plantilla de la serie y cada ocurrencia nace con ellas sin tildar.
   const [showChecklist, setShowChecklist] = useState(false)
-  // Fecha límite real (Task.dueDate): para cuándo TIENE que estar. Plegada por default:
-  // la mayoría de las tareas no tiene una, y GTD insiste en no inventarlas.
-  const [dueDate, setDueDate] = useState(defaultDueDate || '')
-  const [showDue, setShowDue] = useState(!!defaultDueDate)
   const [checklistText, setChecklistText] = useState('')
-  const [frequency, setFrequency] = useState('weekly') // daily | weekly | monthly | annual
-  const [weekdays, setWeekdays] = useState([]) // 0=domingo … 6=sábado (solo weekly)
-  const [recurDate, setRecurDate] = useState(() => new Date().toLocaleDateString('en-CA')) // calendario: monthly usa el día, annual usa día+mes
-  const [endMode, setEndMode] = useState('never') // never | custom
-  const [endDate, setEndDate] = useState('')
-  const [scheduledDate, setScheduledDate] = useState('')
-  // Bloqueo horario opcional en el Calendario (ver Task.scheduledTime) — aplica a
-  // cualquier modo (normal/recurring/future), independiente entre sí.
-  const [scheduledTime, setScheduledTime] = useState('')
-  const [scheduledDurationMins, setScheduledDurationMins] = useState(30)
   const [optErr, setOptErr] = useState('')
   const [submitError, setSubmitError] = useState('')
 
@@ -249,9 +227,6 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
   // Ocupado: mientras se guarda la tarea, o después de creada mientras se suben
   // los adjuntos elegidos (el modal sigue abierto solo para eso).
   const attaching = createdTaskId !== null
-
-  const todayStr = new Date().toLocaleDateString('en-CA')
-  const toggleWeekday = (d) => setWeekdays(prev => prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d].sort((a, b) => a - b))
 
   const gtdWarning = useMemo(() => getGtdWarning(description), [description])
 
@@ -345,25 +320,10 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
         const agentId = assigneeId.slice('agent:'.length)
         if (agentId !== 'any') body.agentId = Number(agentId)
       } else if (assigneeId && assigneeId !== String(user?.id)) body.targetUserId = assigneeId
-      if (scheduledTime) {
-        body.scheduledTime = scheduledTime
-        body.scheduledDurationMins = scheduledDurationMins
-      }
+      Object.assign(body, when.body())
       // El backend parte por líneas y limpia viñetas (lib/taskChecklist.js), así que
       // se manda el texto crudo.
       if (checklistText.trim()) body.checklist = checklistText
-      if (dueDate && taskMode !== 'recurring') body.dueDate = dueDate
-      if (taskMode === 'future') {
-        body.scheduledFor = scheduledDate
-      } else if (taskMode === 'recurring') {
-        body.recurrence = {
-          frequency,
-          ...(frequency === 'weekly' ? { weekdays } : {}),
-          ...(frequency === 'monthly' ? { dayOfMonth: Number(recurDate.slice(8, 10)) } : {}),
-          ...(frequency === 'annual' ? { dayOfMonth: Number(recurDate.slice(8, 10)), month: Number(recurDate.slice(5, 7)) } : {}),
-          ...(endMode === 'custom' && endDate ? { endDate } : {}),
-        }
-      }
       let { data } = await api.post('/tasks', body)
       if (startNow) {
         // La tarea ya quedó creada; si no se pudo iniciar (p. ej. ya hay una en
@@ -388,25 +348,9 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
     }
   }
 
-  function validateOptions() {
-    if (taskMode === 'future') {
-      if (!scheduledDate) return 'Elegí la fecha en que debe aparecer la tarea.'
-      if (scheduledDate <= todayStr) return 'La fecha debe ser posterior a hoy.'
-      if (dueDate && dueDate < scheduledDate) return 'La fecha límite no puede ser anterior al día en que aparece la tarea.'
-    }
-    if (dueDate && taskMode !== 'recurring' && dueDate < todayStr) return 'La fecha límite no puede ser anterior a hoy.'
-    if (taskMode === 'recurring') {
-      if (frequency === 'weekly' && weekdays.length === 0) return 'Elegí al menos un día de la semana.'
-      if ((frequency === 'monthly' || frequency === 'annual') && !recurDate) return 'Elegí desde el calendario el día en que se repite.'
-      if (endMode === 'custom' && !endDate) return 'Elegí la fecha de finalización o seleccioná "Nunca".'
-      if (endMode === 'custom' && endDate && endDate < todayStr) return 'La fecha de finalización no puede ser anterior a hoy.'
-    }
-    return ''
-  }
-
   async function attemptSubmit(startNow) {
     if (!description.trim() || !projectId) return
-    const err = validateOptions()
+    const err = when.validate()
     if (err) { setOptErr(err); return }
     setOptErr('')
     if (gtdWarning && !showGtdWarning) {
@@ -421,7 +365,7 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
     attemptSubmit(false)
   }
 
-  // "Iniciar ahora" solo aplica a tareas normales asignadas a uno mismo:
+  // "Iniciar ahora" solo aplica a tareas para hoy asignadas a uno mismo:
   // no se puede iniciar una tarea futura/recurrente ni la de otra persona.
   const canStartNow = taskMode === 'normal' && (!assigneeId || assigneeId === String(user?.id))
 
@@ -429,9 +373,7 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
     ? (uploadQueue.some(it => it.status === 'error') ? 'Revisá los adjuntos con error' : 'Subiendo adjuntos...')
     : loading ? 'Guardando...'
     : showGtdWarning ? 'Guardar igual'
-    : taskMode === 'recurring' ? 'Crear tarea recurrente'
-    : taskMode === 'future' ? 'Programar tarea'
-    : 'Agregar tarea'
+    : when.actionLabel('Agregar tarea')
 
   const startLabel = loading ? 'Guardando...' : showGtdWarning ? 'Iniciar igual' : 'Iniciar ahora'
 
@@ -507,6 +449,45 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
               </div>
             )}
           </div>
+
+          {/* Subtareas (checklist), pegadas a la descripción: se piensan junto con la tarea.
+              Ver TaskChecklist.jsx: no son Task, son texto + tilde */}
+          <div>
+            {showChecklist ? (
+              <>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Subtareas <span className="font-normal text-gray-400 dark:text-gray-500">(una por línea)</span>
+                </label>
+                <TemplatePicker projectId={projectId} onPick={t => setChecklistText(prev => {
+                  // Se suma a lo que ya estaba escrito, no lo pisa: puede venir de otra
+                  // plantilla o de pasos propios de esta tarea.
+                  const current = prev.trim()
+                  return (current ? current + '\n' : '') + t.items.join('\n')
+                })} />
+                <textarea
+                  rows={3}
+                  value={checklistText}
+                  onChange={e => setChecklistText(e.target.value)}
+                  placeholder={'Escribir el borrador\nRevisar con el cliente\nPublicar'}
+                  className="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
+                />
+                <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+                  {taskMode === 'recurring'
+                    ? 'Cada ocurrencia de la serie nace con estas subtareas sin tildar.'
+                    : 'Se ven como checklist en la tarea, con el progreso en el Dashboard.'}
+                </p>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowChecklist(true)}
+                className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+              >
+                <Icon as={ListChecks} size={14} />Agregar subtareas
+              </button>
+            )}
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Proyecto / Cliente</label>
             {lockedProject ? (
@@ -561,23 +542,23 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
             </div>
           )}
 
+          <TaskWhenSection when={when} />
+
+          {/* Adjuntos: se eligen antes de crear y se suben apenas existe la tarea */}
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Adjuntos</label>
-              {!attaching && (
-                <button
-                  type="button"
-                  onClick={() => pendingFileInputRef.current?.click()}
-                  className="text-xs font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 inline-flex items-center gap-1"
-                >
-                  <Icon as={Paperclip} size={13} />Adjuntar archivo
-                </button>
-              )}
-              <input ref={pendingFileInputRef} type="file" multiple className="hidden" onChange={handlePickPendingFiles} />
-            </div>
-            {pendingFileError && <p className="text-xs text-red-500 mb-1">{pendingFileError}</p>}
+            {!attaching && (
+              <button
+                type="button"
+                onClick={() => pendingFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+              >
+                <Icon as={Paperclip} size={14} />Adjuntar archivo
+              </button>
+            )}
+            <input ref={pendingFileInputRef} type="file" multiple className="hidden" onChange={handlePickPendingFiles} />
+            {pendingFileError && <p className="text-xs text-red-500 mt-1">{pendingFileError}</p>}
             {!attaching && pendingFiles.length > 0 && (
-              <div className="space-y-1">
+              <div className="space-y-1 mt-1.5">
                 {pendingFiles.map((f, i) => (
                   <div key={`${f.name}-${i}`} className="group flex items-center gap-2 text-sm px-2 py-1 rounded-lg bg-gray-50 dark:bg-gray-700/40">
                     <Icon as={iconFor(f.type)} size={15} className="text-gray-400" />
@@ -596,7 +577,7 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
               </div>
             )}
             {attaching && (
-              <div className="space-y-1">
+              <div className="space-y-1 mt-1.5">
                 {uploadQueue.map(item => (
                   <div key={item.id} className="flex items-center gap-2 text-sm px-2 py-1 rounded-lg bg-gray-50 dark:bg-gray-700/40">
                     <Icon as={Paperclip} size={14} className="text-gray-400" />
@@ -610,276 +591,37 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
             )}
           </div>
 
-          {/* Subtareas (checklist) — ver TaskChecklist.jsx: no son Task, son texto + tilde */}
-          <div>
-            {showChecklist ? (
-              <>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Subtareas <span className="font-normal text-gray-400 dark:text-gray-500">(una por línea)</span>
-                </label>
-                <TemplatePicker projectId={projectId} onPick={t => setChecklistText(prev => {
-                  // Se suma a lo que ya estaba escrito, no lo pisa: puede venir de otra
-                  // plantilla o de pasos propios de esta tarea.
-                  const current = prev.trim()
-                  return (current ? current + '\n' : '') + t.items.join('\n')
-                })} />
-                <textarea
-                  rows={3}
-                  value={checklistText}
-                  onChange={e => setChecklistText(e.target.value)}
-                  placeholder={'Escribir el borrador\nRevisar con el cliente\nPublicar'}
-                  className="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
-                />
-                <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
-                  {taskMode === 'recurring'
-                    ? 'Cada ocurrencia de la serie nace con estas subtareas sin tildar.'
-                    : 'Se ven como checklist en la tarea, con el progreso en el Dashboard.'}
-                </p>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowChecklist(true)}
-                className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
-              >
-                <Icon as={ListChecks} size={14} />Agregar subtareas
-              </button>
-            )}
-          </div>
-
-          {/* Fecha límite (Task.dueDate) — distinta de "Tarea futura", que dice cuándo aparece */}
-          <div>
-            {taskMode === 'recurring' ? (
-              showDue && <p className="text-[11px] text-gray-400 dark:text-gray-500">Una tarea recurrente todavía no lleva fecha límite.</p>
-            ) : showDue ? (
-              <>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Fecha límite</label>
-                <DueDatePicker value={dueDate} onChange={setDueDate}
-                  min={taskMode === 'future' && scheduledDate > todayStr ? scheduledDate : todayStr} />
-                <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
-                  Solo si hay una fecha real: una entrega al cliente, una publicación, un plazo acordado. Te avisamos cuando se acerque.
-                </p>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowDue(true)}
-                className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
-              >
-                <Icon as={AlarmClock} size={14} />Poner fecha límite
-              </button>
-            )}
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            {canStartNow && (
-              <button
-                type="button"
-                onClick={() => attemptSubmit(true)}
-                disabled={loading || attaching || !projectId}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 text-white rounded-lg py-2 text-sm font-medium transition-colors disabled:opacity-60 bg-green-600 hover:bg-green-700"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
-                  <path fillRule="evenodd" d="M4.5 5.653c0-1.427 1.529-2.33 2.779-1.643l11.54 6.347c1.295.712 1.295 2.573 0 3.286L7.28 19.99c-1.25.687-2.779-.217-2.779-1.643V5.653z" clipRule="evenodd" />
-                </svg>
-                {startLabel}
-              </button>
-            )}
-            <button
-              type="submit"
-              disabled={loading || attaching || !projectId}
-              className={`flex-1 text-white rounded-lg py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
-                showGtdWarning
-                  ? 'bg-amber-500 hover:bg-amber-600'
-                  : 'bg-primary-600 hover:bg-primary-700'
-              }`}
-            >
-              {submitLabel}
-            </button>
-          </div>
-
-          {/* Opciones avanzadas: tarea recurrente / futura */}
-          <div className="pt-2 border-t border-gray-100 dark:border-gray-700 space-y-3">
-            <div className="flex gap-2 items-center">
-              <button
-                type="button"
-                onClick={() => { setTaskMode(m => m === 'recurring' ? 'normal' : 'recurring'); setOptErr('') }}
-                className={`flex-1 rounded-lg py-1.5 text-xs font-medium border transition-colors ${
-                  taskMode === 'recurring'
-                    ? 'bg-primary-50 dark:bg-primary-900/30 border-primary-300 text-primary-700 dark:text-primary-400'
-                    : 'border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-                }`}
-              >
-                <span className="inline-flex items-center justify-center gap-1.5"><Icon as={Repeat} size={13} />Tarea recurrente</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { setTaskMode(m => m === 'future' ? 'normal' : 'future'); setOptErr('') }}
-                className={`flex-1 rounded-lg py-1.5 text-xs font-medium border transition-colors ${
-                  taskMode === 'future'
-                    ? 'bg-primary-50 dark:bg-primary-900/30 border-primary-300 text-primary-700 dark:text-primary-400'
-                    : 'border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-                }`}
-              >
-                <span className="inline-flex items-center justify-center gap-1.5"><Icon as={CalendarDays} size={13} />Tarea futura</span>
-              </button>
-              <HowToButton topic="tarea.recurrente" />
-            </div>
-
-            {taskMode === 'recurring' && (
-              <div className="space-y-3 rounded-lg bg-gray-50 dark:bg-gray-700/40 p-3">
-                <div>
-                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Tipo de recurrencia</label>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {[['daily', 'Diaria'], ['weekly', 'Semanal'], ['monthly', 'Mensual'], ['annual', 'Anual']].map(([val, lbl]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setFrequency(val)}
-                        className={`rounded-md py-1.5 text-xs font-medium border transition-colors ${
-                          frequency === val
-                            ? 'bg-primary-600 border-primary-600 text-white'
-                            : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300'
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {frequency === 'weekly' && (
-                  <div>
-                    <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Se repite el</label>
-                    <div className="flex gap-1">
-                      {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((lbl, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => toggleWeekday(idx)}
-                          className={`flex-1 rounded-md py-1.5 text-[11px] font-medium border transition-colors ${
-                            weekdays.includes(idx)
-                              ? 'bg-primary-600 border-primary-600 text-white'
-                              : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300'
-                          }`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {(frequency === 'monthly' || frequency === 'annual') && (
-                  <div>
-                    <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
-                      {frequency === 'monthly' ? 'Día del mes en que aparece' : 'Fecha en que aparece'}
-                    </label>
-                    <input
-                      type="date"
-                      value={recurDate}
-                      onChange={e => setRecurDate(e.target.value)}
-                      className="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    />
-                    {recurDate && (
-                      <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
-                        {frequency === 'monthly'
-                          ? `Se repite el día ${Number(recurDate.slice(8, 10))} de cada mes.`
-                          : `Se repite cada año el ${Number(recurDate.slice(8, 10))} de ${MONTH_NAMES[Number(recurDate.slice(5, 7)) - 1]}.`}
-                        {frequency === 'monthly' && Number(recurDate.slice(8, 10)) > 28 && ' En meses más cortos se ajusta al último día.'}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Fecha de finalización</label>
-                  <div className="flex gap-2 items-center">
-                    <select
-                      value={endMode}
-                      onChange={e => setEndMode(e.target.value)}
-                      className="border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    >
-                      <option value="never">Nunca</option>
-                      <option value="custom">Personalizada</option>
-                    </select>
-                    {endMode === 'custom' && (
-                      <input
-                        type="date"
-                        min={todayStr}
-                        value={endDate}
-                        onChange={e => setEndDate(e.target.value)}
-                        className="flex-1 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {taskMode === 'future' && (
-              <div className="rounded-lg bg-gray-50 dark:bg-gray-700/40 p-3">
-                <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Aparece el día</label>
-                <input
-                  type="date"
-                  min={todayStr}
-                  value={scheduledDate}
-                  onChange={e => setScheduledDate(e.target.value)}
-                  className="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                />
-                <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">La tarea aparecerá en tu dashboard ese día.</p>
-              </div>
-            )}
-
-            {/* Bloqueo horario opcional en el Calendario — independiente del modo
-                (normal/recurrente/futura): si tiene hora, ocupa esa franja en el
-                calendario de quien la tiene asignada (ver Task.scheduledTime). */}
-            <div className="rounded-lg bg-gray-50 dark:bg-gray-700/40 p-3">
-              <label className="flex items-center gap-2 text-xs font-medium text-gray-600 dark:text-gray-300">
-                <input
-                  type="checkbox"
-                  checked={!!scheduledTime}
-                  onChange={e => setScheduledTime(e.target.checked ? '09:00' : '')}
-                  className="rounded"
-                />
-                Bloquear horario en el Calendario
-              </label>
-              {scheduledTime && (
-                <div className="mt-2">
-                  {taskMode === 'future' && scheduledDate && (
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">
-                      Hora ese día ({Number(scheduledDate.slice(8, 10))}/{Number(scheduledDate.slice(5, 7))}):
-                    </p>
-                  )}
-                  <div className="flex gap-2">
-                    <select
-                      value={scheduledTime}
-                      onChange={e => setScheduledTime(e.target.value)}
-                      className="flex-1 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    >
-                      {SCHEDULED_TIME_OPTIONS.map(t => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                    <select
-                      value={scheduledDurationMins}
-                      onChange={e => setScheduledDurationMins(Number(e.target.value))}
-                      className="border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    >
-                      {[15, 30, 45, 60, 90, 120].map(d => <option key={d} value={d}>{d} min</option>)}
-                    </select>
-                  </div>
-                </div>
-              )}
-              <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-                {taskMode === 'future' && scheduledDate
-                  ? `Reserva esa franja el ${Number(scheduledDate.slice(8, 10))} de ${MONTH_NAMES[Number(scheduledDate.slice(5, 7)) - 1]} (no espera a que inicies la tarea ese día) — así nadie te agenda una reunión encima.`
-                  : taskMode === 'recurring'
-                    ? 'Reserva esa franja cada vez que se repita la tarea (no espera a que la inicies) — así nadie te agenda una reunión encima.'
-                    : 'Reserva esa franja en tu Calendario desde ya (no espera a que inicies la tarea) — así nadie te agenda una reunión encima.'}
-              </p>
-            </div>
-
+          {/* Pie: resumen de lo elegido, errores y botones — siempre al final del formulario */}
+          <div className="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-2.5">
+            {when.summary && <p className="text-xs text-gray-600 dark:text-gray-300">{when.summary}</p>}
             {optErr && <p className="text-xs text-red-500">{optErr}</p>}
             {submitError && <p className="text-xs text-red-500">{submitError}</p>}
+            <div className="flex gap-3">
+              {canStartNow && (
+                <button
+                  type="button"
+                  onClick={() => attemptSubmit(true)}
+                  disabled={loading || attaching || !projectId}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 text-white rounded-lg py-2 text-sm font-medium transition-colors disabled:opacity-60 bg-green-600 hover:bg-green-700"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
+                    <path fillRule="evenodd" d="M4.5 5.653c0-1.427 1.529-2.33 2.779-1.643l11.54 6.347c1.295.712 1.295 2.573 0 3.286L7.28 19.99c-1.25.687-2.779-.217-2.779-1.643V5.653z" clipRule="evenodd" />
+                  </svg>
+                  {startLabel}
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={loading || attaching || !projectId}
+                className={`flex-1 text-white rounded-lg py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
+                  showGtdWarning
+                    ? 'bg-amber-500 hover:bg-amber-600'
+                    : 'bg-primary-600 hover:bg-primary-700'
+                }`}
+              >
+                {submitLabel}
+              </button>
+            </div>
           </div>
         </form>
       </div>

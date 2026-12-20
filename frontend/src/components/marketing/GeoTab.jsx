@@ -3,7 +3,7 @@ import api from '../../api/client'
 import SetupHintCard from '../SetupHintCard'
 import { Globe } from 'lucide-react'
 import LoadingSpinner from '../LoadingSpinner'
-import CreateTaskModal from './geo/CreateTaskModal'
+import CreateTaskModal from './CreateTaskModal'
 import CrossProjectPanel from './geo/CrossProjectPanel'
 import GeoAuditResults from './geo/GeoAuditResults'
 import AuditHistoryPanel from './geo/AuditHistoryPanel'
@@ -31,6 +31,18 @@ export default function GeoTab({ projectId, projects, onSelectProject }) {
   const pollStartRef = useRef(null)
 
   const selectedProject = projects.find(p => String(p.id) === projectId)
+
+  // Una tarea creada desde un hallazgo de la auditoría queda vinculada a él (el hallazgo
+  // pasa a mostrar su tarea). La tarea ya existe: si el vínculo falla (p. ej. ya había
+  // uno) no es un error que la persona tenga que ver.
+  async function linkFindingTask(origin, task) {
+    if (origin?.auditId == null || origin?.itemIndex == null) return
+    try {
+      await api.post(`/marketing/geo/audits/${origin.auditId}/findings/${origin.itemIndex}/task`, { taskId: task.id })
+      const { data } = await api.get(`/marketing/geo/audits/${origin.auditId}`)
+      setActive(data)
+    } catch {}
+  }
 
   async function loadAuditDetail(id) {
     try {
@@ -321,13 +333,11 @@ export default function GeoTab({ projectId, projects, onSelectProject }) {
       {/* Estado vacío */}
       {taskModal && selectedProject && (
         <CreateTaskModal
-          title={taskModal.title}
-          auditId={taskModal.auditId}
-          itemIndex={taskModal.itemIndex}
+          defaultDescription={`GEO - ${taskModal.title}`}
           projectId={selectedProject.id}
           projectName={selectedProject.name}
           onClose={() => setTaskModal(null)}
-          onLinked={updated => setActive(updated)}
+          onCreated={task => linkFindingTask(taskModal, task)}
         />
       )}
 

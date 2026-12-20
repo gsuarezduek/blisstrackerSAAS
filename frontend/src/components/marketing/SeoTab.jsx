@@ -5,7 +5,7 @@ import DomainRatingCard from './seo/DomainRatingCard'
 import CrossProjectSeoPanel from './seo/CrossProjectSeoPanel'
 import DeviceBar from './seo/DeviceBar'
 import GscErrorPanel from './seo/GscErrorPanel'
-import CreateTaskModal from './seo/CreateTaskModal'
+import CreateTaskModal from './CreateTaskModal'
 import AiInsightsPanel from './seo/AiInsightsPanel'
 import { TopQueriesTable, OpportunityPagesTable, TopPagesTable, TopCountriesTable } from './seo/SeoLiveTables'
 import KeywordsSparklineTable from './seo/KeywordsSparklineTable'
@@ -360,7 +360,7 @@ export default function SeoTab({ projectId, projects, onSelectProject }) {
 
       {/* Modal tarea */}
       {taskModal && (
-        <CreateTaskModal title={taskModal.title} projectId={projectId}
+        <CreateTaskModal defaultDescription={`SEO - ${taskModal.title}`} projectId={projectId}
           projectName={projectName} onClose={() => setTaskModal(null)} />
       )}
     </div>

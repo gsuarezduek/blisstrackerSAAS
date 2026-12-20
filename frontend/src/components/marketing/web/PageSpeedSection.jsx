@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Monitor, Smartphone } from 'lucide-react'
 import { Icon } from '../../ui/Icon'
-import CreateTaskModal from './CreateTaskModal'
+import CreateTaskModal from '../CreateTaskModal'
 import {
   PS_SCORE_COLOR, PS_SCORE_BG, RATING_DOT, METRIC_LABELS,
   FIELD_METRIC_LABELS, fmtFieldValue, fmtMs, fmtBytes, shortResource,
@@ -300,7 +300,7 @@ export default function PageSpeedSection({ websiteUrl, strategy, onStrategyChang
 
       {taskModal && (
         <CreateTaskModal
-          title={taskModal.title}
+          defaultDescription={`Analytics - ${taskModal.title}`}
           projectId={projectId}
           projectName={projectName}
           onClose={() => setTaskModal(null)}

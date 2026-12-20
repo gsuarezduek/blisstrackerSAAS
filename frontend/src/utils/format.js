@@ -222,7 +222,12 @@ export function todayYMD(now = new Date()) { return dayKey(now) }
 // Atajos del selector de fecha límite: Hoy, Mañana, el viernes de esta semana (o el
 // de la próxima si hoy ya es viernes o fin de semana) y el lunes que viene.
 export function dueDateShortcuts(now = new Date()) {
-  const today = dayKey(now)
+  return shortcutsFromDay(dayKey(now))
+}
+
+// Lo mismo a partir de un "hoy" ya calculado ("YYYY-MM-DD"), p. ej. el de la zona del
+// workspace (useWorkspaceToday) — lo usa la sección "Cuándo" de crear tarea.
+export function shortcutsFromDay(today) {
   const add = n => new Date(Date.parse(`${today}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
   const dow = new Date(`${today}T12:00:00Z`).getUTCDay() // 0=domingo
   const toFriday = dow < 5 ? 5 - dow : 12 - dow

@@ -147,6 +147,7 @@ frontend/
     lib/
       agentFolders.test.js              # Preferencias → Agentes IA: groupAgents (Sin carpeta al final, archivadas y revocados aparte, carpeta desaparecida no esconde al agente, búsqueda), linkableProjects (activos, visibles, donde estoy, sin otra carpeta mía vinculada) y el aviso de salida del equipo
       backdropClickGuard.test.jsx       # modales: seleccionar texto adentro y soltar sobre el fondo (o al revés) no cierra; un clic normal en el fondo sí; clics dentro del panel, elementos que no son fondo y clics sintéticos pasan intactos; fondo marcado con data-modal-backdrop
+      taskWhen.test.js                  # sección "Cuándo" de crear tarea (lib/taskWhen.js): modo (hoy/otro día/se repite), validación, campos de POST /tasks (la recurrente no manda dueDate), rótulos y resumen
       googleDisconnect.test.js          # confirm de desconectar algo de Google: "última conexión" (se revoca en Google) vs. la lista de dónde sigue conectada, la fecha de borrado de YouTube, y solo la pregunta si la cuenta es desconocida
     components/
       whatsappAttribution.test.jsx      # detalle de la atribución (clic del link / anuncio de Meta), catálogo con los orígenes nuevos, chip "Origen" de la conversación y su corrección manual
@@ -161,6 +162,7 @@ frontend/
       finanzasWithholding.test.jsx      # Registrar cobro → "Tiene retenciones": sugiere pendiente − recibido y lo manda aparte del monto, sigue al monto hasta que se edita a mano, destildado no manda nada, aviso si supera el pendiente
       finanzasInvoiceConversion.test.jsx # cobro de una factura en otra moneda: helpers de cotización (par, conversión, recuperar la cotización), pide la cotización y manda `invoiceAppliedAmount`, aviso si supera el pendiente; `totalsByCurrency` de Clientes
       finanzasCharts.test.jsx           # gráficos de Finanzas: `niceScale`/`fmtCompactMoney`, tooltip y tabla de facturado vs. cobrado, tramos de antigüedad que filtran Clientes, evolución del disponible plegada que se pide al abrir, selector de entidad de Resumen (`none`)
+      taskWhenSection.test.jsx          # sección "Cuándo": valores por defecto, las filas se abren de a una, otro día + horario (dice qué día bloquea, botón "Programar para…"), "Se repite" deja la fecha límite en "No aplica"
       taskDueDateEditor.test.jsx        # fecha límite en el detalle: quien delegó la pone (endpoint propio, avisa a la otra parte), "Quitar" manda null, un ajeno la ve sin poder cambiarla (y sin fecha no ve nada), una completada no se cambia, el error del backend se muestra
       taskCommentsModalComplete.test.jsx # "Completar" en el detalle de la tarea: la pendiente pide duración opcional, en curso/pausada en un click, no aparece en ajenas/bloqueadas/completadas
       preferencesAgentFolders.test.jsx  # Preferencias → Agentes IA: secciones por carpeta (Sin carpeta al final), plegado recordado, fila que se despliega, Mover a… sin desplegar la fila, nueva carpeta con sugerencia de proyectos o por nombre, aviso al borrar una vinculada, token que nace en la carpeta, búsqueda

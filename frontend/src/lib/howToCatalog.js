@@ -187,8 +187,8 @@ export const HOW_TO_CATALOG = {
       {
         id: 'uso',
         bullets: [
-          { text: 'Usá "futura" para algo puntual que sabés que no podés encarar todavía.', tone: 'do' },
-          { text: 'Usá "recurrente" para lo que se repite siempre igual (un reporte semanal, un chequeo mensual).', tone: 'do' },
+          { text: 'Para algo puntual que no podés encarar todavía, elegí otro día en "Cuándo → La hago": la tarea queda programada para ese día.', tone: 'do' },
+          { text: 'Para lo que se repite siempre igual (un reporte semanal, un chequeo mensual), elegí "Se repite" en esa misma fila.', tone: 'do' },
           { text: 'No uses una recurrente para algo que en realidad es "cuando tenga tiempo" — eso es Backlog, no una fecha fija.', tone: 'dont' },
         ],
       },
