@@ -110,7 +110,10 @@ export function ChatProvider({ children }) {
     }
 
     // `chat:read` solo llega a las pestañas de esta persona (las otras se ponen al día).
+    // Un backend anterior lo mandaba a todo el workspace con el `userId` de quien leyó:
+    // la lectura de otra persona no limpia mis no leídos.
     function onRead(payload) {
+      if (payload?.userId && payload.userId !== user.id) return
       applyOrReload(list => applyRead(list, payload), payload?.channelId)
     }
 

@@ -95,6 +95,12 @@ describe('ChatContext', () => {
     expect(get).toHaveBeenCalledTimes(1)
   })
 
+  test('la lectura de otra persona (backend anterior, a todo el workspace) no limpia mis no leídos', async () => {
+    await mount()
+    act(() => handlers['chat:read']({ channelId: 6, userId: 2 }))
+    expect(chat.channels.find(c => c.id === 6).unreadCount).toBe(2)
+  })
+
   test('una mención suma en su canal; otras notificaciones no tocan el chat', async () => {
     await mount()
     act(() => handlers['notification:new']({ type: 'CHAT_MENTION', channelId: 5 }))
