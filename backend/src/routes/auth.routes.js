@@ -1,5 +1,5 @@
 const router = require('express').Router()
-const { login, verifyMfa, me, forgotPassword, resetPassword, verifyEmailChange, verifyEmail, resendVerificationEmail, connectGoogleWithToken, googleLogin, createAuthHandoff, exchangeAuthHandoff, switchWorkspace, recordLogin, logout } = require('../controllers/auth.controller')
+const { login, verifyMfa, me, forgotPassword, resetPassword, verifyEmailChange, verifyEmail, resendVerificationEmail, connectGoogleWithToken, googleLogin, createAuthHandoff, exchangeAuthHandoff, switchWorkspace, refreshSession, recordLogin, logout } = require('../controllers/auth.controller')
 const { auth } = require('../middleware/auth')
 const { resolveWorkspace } = require('../middleware/workspace')
 const prisma = require('../lib/prisma')
@@ -17,6 +17,8 @@ router.post('/verify-email',        verifyEmail)
 router.post('/resend-verification', auth, resendVerificationEmail)
 router.post('/connect-google',      connectGoogleWithToken)
 router.post('/switch-workspace',  auth, switchWorkspace)
+// Renovación silenciosa de la sesión (tope de 30 días desde el ingreso, lib/sessionToken.js).
+router.post('/refresh',           auth, refreshSession)
 
 // Verificar si un email ya tiene cuenta (público, para el formulario de registro)
 router.get('/check-email', async (req, res) => {

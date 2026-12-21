@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs')
-const jwt = require('jsonwebtoken')
 const prisma = require('../../lib/prisma')
+const { signSessionToken } = require('../../lib/sessionToken')
 const stripe  = require('../../lib/stripe')
 const { sendPlatformNotification, platformCard, escHtml } = require('../../services/email.service')
 const { getSetting } = require('../../lib/platformSettings')
@@ -251,19 +251,7 @@ async function createWorkspace(req, res, next) {
     // este token por un código de un solo uso y navega a /auth?code=, el mismo
     // mecanismo que usa el login normal) en vez de
     // mandarlo a una pantalla de login.
-    const token = jwt.sign(
-      {
-        userId:       result.owner.id,
-        workspaceId:  result.workspace.id,
-        role:         'owner',
-        teamRole:     '',
-        isSuperAdmin: result.owner.isSuperAdmin ?? false,
-        name:         result.owner.name,
-        email:        result.owner.email,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: '12h' }
-    )
+    const token = signSessionToken(result.owner, { role: 'owner', teamRole: '' }, result.workspace)
 
     res.status(201).json({
       workspace: { id: result.workspace.id, name: result.workspace.name, slug: result.workspace.slug },

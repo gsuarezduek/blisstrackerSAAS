@@ -4,14 +4,16 @@ const { sessionRevoked } = require('../lib/sessionFreshness')
 async function auth(req, res, next) {
   const header = req.headers.authorization
   if (!header || !header.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'No token provided' })
+    return res.status(401).json({ error: 'No token provided', code: 'NO_SESSION' })
   }
   try {
     const token = header.slice(7)
     req.user = verifyToken(token)
     // req.user contiene: { userId, workspaceId, role, isSuperAdmin, iat, exp }
   } catch {
-    return res.status(401).json({ error: 'Invalid token' })
+    // `code`: el frontend distingue "venció la sesión" (pide reingresar sin perder la
+    // pantalla) de un 401 de credenciales (contraseña mal en el login, etc.).
+    return res.status(401).json({ error: 'Invalid token', code: 'SESSION_INVALID' })
   }
   if (await sessionRevoked(req.user)) {
     return res.status(401).json({ error: 'Invalid token', code: 'SESSION_EXPIRED' })

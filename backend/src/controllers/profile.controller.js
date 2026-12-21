@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
 const jwt = require('jsonwebtoken')
 const prisma = require('../lib/prisma')
+const { signSessionToken } = require('../lib/sessionToken')
 const { WITH_SECRETS, checkPassword } = require('../lib/userSecrets')
 const { workspaceUrl } = require('../lib/publicUrls')
 const { resolveLegajoFields, coerceCustomValue, BUILTIN_KEYS } = require('../lib/legajoCatalog')
@@ -319,19 +320,7 @@ async function changePassword(req, res, next) {
     })
     // Esta pestaña sigue adentro: el token nuevo nace después del corte. El resto
     // de las sesiones (otros dispositivos, una impersonación abierta) dejan de servir.
-    const token = jwt.sign(
-      {
-        userId: user.id,
-        workspaceId: req.workspace.id,
-        role: req.workspaceMember.role,
-        teamRole: req.workspaceMember.teamRole,
-        isSuperAdmin: user.isSuperAdmin ?? false,
-        name: user.name,
-        email: user.email,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: '12h' },
-    )
+    const token = signSessionToken(user, req.workspaceMember, req.workspace)
     res.json({ message: 'Contraseña actualizada correctamente', token })
     // Después de responder: esta pestaña ya guardó el token nuevo cuando su socket
     // reconecta; los de otros dispositivos quedan afuera en el handshake.

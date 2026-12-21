@@ -16,29 +16,13 @@ const { normalizeEmail } = require('../lib/normalizeEmail')
 const { hasMfa, verifySecondFactor, countUnusedRecoveryCodes } = require('../lib/mfa')
 const { signChallenge, verifyChallenge, assertNotExhausted, registerFailure, consumeChallenge } = require('../lib/mfaChallenge')
 const { verifyToken, isImpersonation } = require('../lib/jwt')
+const { signSessionToken, sessionAuthAt, sessionExpired } = require('../lib/sessionToken')
 const { disconnectUserSockets } = require('../lib/socket')
 const { cancelInactivityMark } = require('../services/inactiveWorkspaces.service')
 const { createHandoff, consumeHandoff } = require('../lib/authHandoff')
 
-/**
- * Genera un JWT con el contexto workspace.
- * payload: { userId, workspaceId, role (workspace role), isSuperAdmin, name, email }
- */
-function signToken(user, member, workspace) {
-  return jwt.sign(
-    {
-      userId: user.id,
-      workspaceId: workspace.id,
-      role: member.role,           // "owner" | "admin" | "member"
-      teamRole: member.teamRole,   // "DESIGNER" | "CM" etc.
-      isSuperAdmin: user.isSuperAdmin ?? false,
-      name: user.name,
-      email: user.email,
-    },
-    process.env.JWT_SECRET,
-    { expiresIn: '12h' }
-  )
-}
+// Token de sesión: lib/sessionToken.js (dura 12 h, se renueva hasta 30 días desde el ingreso).
+const signToken = signSessionToken
 
 // Formatea el objeto user para la respuesta, dado el member del workspace
 function formatUser(user, member) {
@@ -631,6 +615,38 @@ async function exchangeAuthHandoff(req, res, next) {
 }
 
 /**
+ * POST /api/auth/refresh
+ * Renueva el token de sesión sin pedir nada (auditoría 6.1): mismo workspace, rol
+ * y equipo leídos de nuevo de la base (si cambiaron, el token nuevo los trae) y
+ * el mismo `authAt`. Pasados 30 días desde el último ingreso real, 401
+ * SESSION_MAX_AGE: hay que volver a entrar. Una sesión revocada (cambio de
+ * contraseña) ya la frena el middleware `auth`. La sesión de soporte y los
+ * tokens internos del MCP no se renuevan.
+ */
+async function refreshSession(req, res, next) {
+  try {
+    if (isImpersonation(req.user) || req.user.mcpTokenId != null || !req.user.workspaceId) {
+      return res.status(403).json({ error: 'Esta sesión no se puede renovar.' })
+    }
+    const authAt = sessionAuthAt(req.user)
+    if (sessionExpired(authAt)) {
+      return res.status(401).json({ error: 'La sesión venció: volvé a ingresar.', code: 'SESSION_MAX_AGE' })
+    }
+    const [user, member] = await Promise.all([
+      prisma.user.findUnique({ where: { id: req.user.userId }, select: { id: true, name: true, email: true, isSuperAdmin: true } }),
+      prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId: req.user.workspaceId, userId: req.user.userId } },
+        select: { role: true, teamRole: true, active: true },
+      }),
+    ])
+    if (!user || !member || !member.active) {
+      return res.status(401).json({ error: 'La sesión ya no es válida.', code: 'SESSION_EXPIRED' })
+    }
+    res.json({ token: signToken(user, member, { id: req.user.workspaceId }, { authAt }) })
+  } catch (err) { next(err) }
+}
+
+/**
  * POST /api/auth/switch-workspace
  * Requiere auth. Genera un token para otro workspace del mismo usuario.
  */
@@ -658,7 +674,8 @@ async function switchWorkspace(req, res, next) {
 
     recordLoginEvent(user.id, workspace.id, 'switch', req)
 
-    res.json({ token: signToken(user, member, workspace), slug: targetSlug })
+    // Cambiar de workspace no es un ingreso nuevo: conserva el tope de 30 días.
+    res.json({ token: signToken(user, member, workspace, { authAt: sessionAuthAt(req.user) }), slug: targetSlug })
   } catch (err) {
     next(err)
   }
@@ -696,4 +713,4 @@ function logout(req, res) {
   res.json({ ok: true })
 }
 
-module.exports = { login, verifyMfa, me, forgotPassword, resetPassword, verifyEmailChange, verifyEmail, resendVerificationEmail, connectGoogleWithToken, googleLogin, createAuthHandoff, exchangeAuthHandoff, switchWorkspace, recordLogin, logout }
+module.exports = { login, verifyMfa, me, forgotPassword, resetPassword, verifyEmailChange, verifyEmail, resendVerificationEmail, connectGoogleWithToken, googleLogin, createAuthHandoff, exchangeAuthHandoff, switchWorkspace, refreshSession, recordLogin, logout }

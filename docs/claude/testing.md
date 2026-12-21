@@ -123,6 +123,7 @@ backend/
       taskSchedule.test.js                # programar para otro día: pendiente y pausada sí; en curso, bloqueada, completada, recurrente, reserva de reunión y fecha límite anterior → 400; sale del Backlog y pierde la estrella; solo el responsable
       taskCompleteDirect.test.js          # completar directo una pendiente/pausada: no toca la tarea en curso, conserva lo trabajado de la pausada, duración opcional solo en la pendiente, sale de Backlog/Programadas, bloqueada → 400, vía MCP la tarea sigue siendo de quien era y la delegada a "cualquiera" queda del agente que la cierra
       taskSessionReview.test.js           # sesión que quedó corriendo: el cron de medianoche marca autoClosed, qué se pregunta (cerrada por el sistema ≥30 min o >10 h; propias, humanas, mes abierto), corregir con minutos (0..lo que corrió) o "estuvo bien así", y la pausa por inactividad con idleSince (corta en el último momento con actividad; antes de la sesión, futuro o inválido → ahora)
+      sessionRefresh.test.js              # renovación de sesión: authAt y tope de 30 días (el token no vence después), rol releído de la base, miembro inactivo/revocada → 401, soporte y MCP → 403, vencido no se renueva, switch-workspace conserva authAt
       taskSearch.test.js                  # búsqueda de tareas: filas recortadas, atajo "open", admin para ver las de otra persona, proyectos privados afuera
       cannibalResolution.test.js          # marcar/desmarcar un conflicto como resuelto (persona y agente), el split abierto/resuelto en la lectura del reporte con los conteos recalculados, y los permisos (canWrite)
       connectionsStatus.test.js           # GET /marketing/connections: los tres estados + reconnectUrl, secciones apagadas, vista de todo el workspace y gate de proyectos privados resuelto en el handler
@@ -163,6 +164,7 @@ frontend/
       dueDate.test.js                     # fecha límite: textos de fmtDueDate (hoy/mañana/en 2 días/el viernes/venció ayer/hace N días), semáforo, effectiveDueDate (dueDate o publicación, la más próxima) y los atajos del selector según el día de la semana
       format.test.js                      # incluye fmtPublishDate (hoy/mañana/en 2 días/vencida) y publishToneClass (rojo/naranja/celeste)
       workedMinutes.test.js               # espejo de taskMins del backend (completedMinutes/activeSeconds): mismos casos que backend tests/unit/workedMinutesRule.test.js
+      postLoginPath.test.js               # volver adonde estaba: solo rutas internas (sin //, esquema, \ ni el propio login), se guarda y se lee una vez, revalida al leer
       textSearch.test.js                  # búsqueda sin tildes del lado del browser (normalizeText/matchesSearch/matchesAnyField)
       realtimeView.test.js                # Actividad: agentes trabajando/en reposo, chips por dueño, dueño compartido (el "de X" va una vez en el título), plurales y hora de la jornada
       projectsView.test.js                # listado de Proyectos: abiertas y su desglose, última actividad (hoy/ayer por día calendario, semanas, meses, "sin movimiento" pasados 14 días) y los órdenes (reciente, sin movimiento primero, bloqueadas, destacados)
@@ -173,6 +175,11 @@ frontend/
       backdropClickGuard.test.jsx       # modales: seleccionar texto adentro y soltar sobre el fondo (o al revés) no cierra; un clic normal en el fondo sí; clics dentro del panel, elementos que no son fondo y clics sintéticos pasan intactos; fondo marcado con data-modal-backdrop
       taskWhen.test.js                  # sección "Cuándo" de crear tarea (lib/taskWhen.js): modo (hoy/otro día/se repite), validación, campos de POST /tasks (la recurrente no manda dueDate), rótulos y resumen
       googleDisconnect.test.js          # confirm de desconectar algo de Google: "última conexión" (se revoca en Google) vs. la lista de dónde sigue conectada, la fecha de borrado de YouTube, y solo la pregunta si la cuenta es desconocida
+      sessionRefresh.test.js            # renovación silenciosa: solo en la última hora y con actividad en la última media hora, no pisa un token que cambió, SESSION_MAX_AGE sigue con el actual, un pedido para dos llamadas
+    api/
+      sessionInterceptor.test.js        # 401 de sesión: espera el reingreso y reintenta con el token nuevo sin recargar, varios pedidos un solo aviso, un 401 de credenciales no toca nada, skipAuthRedirect, "ir al login" con ?next=
+    context/
+      authConnection.test.jsx           # al abrir: red caída o 5xx conserva el token y reintenta (backoff y evento online), un 401 real cierra la sesión
     components/
       whatsappAttribution.test.jsx      # detalle de la atribución (clic del link / anuncio de Meta), catálogo con los orígenes nuevos, chip "Origen" de la conversación y su corrección manual
       teamTabDeactivate.test.jsx        # diálogo de desactivar: directo si no hay tareas ni nada en EOS, se abre con solo EOS y exige destino (o "sin responsable"), y elegir destino de tareas precarga el de EOS
@@ -205,6 +212,7 @@ frontend/
       mailingResendPlan.test.jsx        # Mailing → Configuración: tarjeta "Plan de Resend" (gratuito con barras del mes y del día + aviso del tope de 100, pago sin barra diaria, key de solo envío explicada)
       youtubeTermsNote.test.jsx         # conexión de YouTube: linkea los YouTube ToS, la Google Privacy Policy y /privacidad en pestaña aparte (YouTube Developer Policy III.A.1)
       forgottenSessionReview.test.jsx   # aviso de sesión que quedó corriendo: nada si no hay, horas+minutos → minutos y pasa a la siguiente, no más de lo que corrió, "Estuvo bien así", "Ahora no" la saltea en la pestaña
+      sessionExpiredModal.test.jsx      # reingreso sin salir de la pantalla: aparece al vencer con el email de la sesión, contraseña → destraba, 2FA, error visible, otra persona → recarga, "ir al login"
     pages/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)

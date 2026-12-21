@@ -1,7 +1,7 @@
 const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
-const jwt = require('jsonwebtoken')
 const prisma = require('../../lib/prisma')
+const { signSessionToken } = require('../../lib/sessionToken')
 const { WITH_SECRETS, checkPassword } = require('../../lib/userSecrets')
 const { sendInvitationEmail, sendMfaRecoveryCodeUsedNotice } = require('../../services/email.service')
 const { syncSeatsToStripe } = require('../billing.controller')
@@ -197,19 +197,7 @@ async function joinWorkspace(req, res, next) {
     })
 
     // Generar JWT para el workspace
-    const jwtToken = jwt.sign(
-      {
-        userId:      user.id,
-        workspaceId: inv.workspace.id,
-        role:        member.role,
-        teamRole:    member.teamRole,
-        isSuperAdmin: user.isSuperAdmin ?? false,
-        name:        user.name,
-        email:       user.email,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: '12h' }
-    )
+    const jwtToken = signSessionToken(user, member, inv.workspace)
 
     // Sincronizar seats en Stripe (fire-and-forget)
     syncSeatsToStripe(workspaceId).catch(err => console.error('[Workspace] Error sincronizando seats (join):', err.message))
