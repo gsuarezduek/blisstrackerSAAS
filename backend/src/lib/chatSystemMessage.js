@@ -2,6 +2,7 @@ const prisma = require('./prisma')
 const { emitTo } = require('./socket')
 const { ensureProjectChannel } = require('./chatChannels')
 const { MESSAGE_INCLUDE } = require('./chatMessageInclude')
+const { createChannelMessage } = require('./chatLastMessage')
 
 // Catálogo de mensajes de sistema del chat — agregar acá antes de usar un `systemType`
 // nuevo en algún controller. Espejo de íconos en el frontend: SYSTEM_ICONS en
@@ -33,7 +34,7 @@ async function postProjectSystemMessage(projectId, workspaceId, systemType, cont
       channel = await ensureProjectChannel({ ...project, workspaceId })
     }
 
-    const message = await prisma.chatMessage.create({
+    const message = await createChannelMessage({
       data: { workspaceId, channelId: channel.id, authorId: null, content, systemType },
       include: MESSAGE_INCLUDE,
     })

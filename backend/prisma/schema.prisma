@@ -4628,6 +4628,10 @@ model ChatChannel {
   // desde un candado en el header del widget (no requiere ser kind="custom" — aplica a
   // cualquier canal, incluido #general y los de proyecto). Ver chat.controller.js.
   isPrivate   Boolean   @default(false)
+  // Último mensaje del canal, movido en la misma transacción del envío
+  // (lib/chatLastMessage.js). Sin FK a propósito: es un puntero de lectura.
+  lastMessageId Int?
+  lastMessageAt DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -4675,6 +4679,7 @@ model ChatMessage {
   attachment    ChatAttachment?
 
   @@index([channelId, createdAt])
+  @@index([channelId, id]) // no leídos (id > lastReadMessageId) y el último por canal
   @@index([channelId, pinnedAt])
   @@index([workspaceId])
   @@index([replyToId])

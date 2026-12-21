@@ -1,10 +1,13 @@
 jest.mock('../../src/lib/prisma', () => ({
+  // El envío crea el mensaje y mueve el puntero del canal en una transacción
+  // (lib/chatLastMessage.js): acá la transacción corre sobre el mismo mock.
+  $transaction: jest.fn(fn => fn(require('../../src/lib/prisma'))),
   workspace:            { findUnique: jest.fn() },
   workspaceMember:      { findUnique: jest.fn(), findMany: jest.fn() },
   projectMember:        { findMany: jest.fn(), findUnique: jest.fn() },
   project:              { findUnique: jest.fn() },
-  chatChannel:          { findFirst: jest.fn(), findMany: jest.fn() },
-  chatMessage:          { create: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn() },
+  chatChannel:          { findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+  chatMessage:          { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn() },
   chatChannelRead:      { upsert: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
   projectStar:          { findMany: jest.fn() },
   chatMessageReaction:  { findUnique: jest.fn(), create: jest.fn(), delete: jest.fn() },
@@ -69,6 +72,7 @@ function makeMessage(overrides = {}) {
 beforeEach(() => {
   jest.clearAllMocks()
   prisma.deviceToken.findMany.mockResolvedValue([])
+  prisma.chatChannel.updateMany.mockResolvedValue({ count: 1 })
 })
 
 // ── POST /api/chat/channels/:id/messages (sendMessage) ────────────────────────
@@ -143,6 +147,8 @@ describe('POST /api/chat/channels/:id/messages', () => {
     expect(prisma.chatChannelRead.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { channelId_userId: { channelId: 5, userId: 1 } },
     }))
+    // Auditoría 7.4: el envío mueve el puntero del último mensaje del canal.
+    expect(prisma.chatChannel.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ lastMessageId: 100 }) }))
   })
 
   // Auditoría 7.3: el aviso al workspace trae lo justo para sumar el no-leído y
@@ -387,6 +393,8 @@ describe('DELETE /api/chat/messages/:messageId', () => {
 
     expect(res.status).toBe(200)
     expect(prisma.chatMessage.delete).toHaveBeenCalledWith({ where: { id: 100 } })
+    // Si era el último del canal, el puntero del canal se corrige (lib/chatLastMessage.js).
+    expect(prisma.chatChannel.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 5, lastMessageId: 100 } }))
   })
 
   it('el propio autor puede eliminar su mensaje aunque sea member', async () => {
@@ -460,8 +468,7 @@ describe('POST /api/chat/channels/:id/read', () => {
   beforeEach(() => mockWorkspace())
 
   it('marca leído el canal y limpia las notificaciones CHAT_MENTION pendientes', async () => {
-    prisma.chatChannel.findFirst.mockResolvedValue(makeChannel())
-    prisma.chatMessage.findFirst.mockResolvedValue({ id: 123 })
+    prisma.chatChannel.findFirst.mockResolvedValue(makeChannel({ lastMessageId: 123 }))
     prisma.chatChannelRead.upsert.mockResolvedValue({})
     prisma.notification.updateMany.mockResolvedValue({ count: 2 })
 
@@ -553,9 +560,10 @@ describe('GET /api/chat/channels', () => {
   // ahí el selector cae al segundo nivel de orden (la actividad del canal).
   it('devuelve lastReadAt por canal, y null en los que nunca abrí', async () => {
     prisma.chatChannel.findMany.mockResolvedValue([
-      makeChannel({ id: 5, slug: 'general', kind: 'general', messages: [{ id: 100, content: 'Hola', createdAt: new Date('2026-11-20T09:00:00Z') }] }),
-      makeChannel({ id: 6, slug: 'nuevo', kind: 'custom', name: 'Nuevo', messages: [] }),
+      makeChannel({ id: 5, slug: 'general', kind: 'general', lastMessageId: 100, lastMessageAt: new Date('2026-11-20T09:00:00Z') }),
+      makeChannel({ id: 6, slug: 'nuevo', kind: 'custom', name: 'Nuevo', lastMessageId: null }),
     ])
+    prisma.chatMessage.findMany.mockResolvedValue([{ id: 100, content: 'Hola', createdAt: new Date('2026-11-20T09:00:00Z') }])
     prisma.chatChannelRead.findMany.mockResolvedValue([
       { channelId: 5, userId: 1, lastReadMessageId: 100, lastReadAt: new Date('2026-11-20T10:00:00Z') },
     ])
@@ -569,6 +577,31 @@ describe('GET /api/chat/channels', () => {
     expect(res.body.map(c => [c.id, c.lastReadAt])).toEqual([
       [5, '2026-11-20T10:00:00.000Z'],
       [6, null],
+    ])
+  })
+
+  // Auditoría 7.4: el último mensaje sale del puntero del canal (una consulta por id),
+  // no de un include `messages: { take: 1 }` que traía todos los mensajes.
+  it('arma lastMessage y los no leídos desde el puntero del canal', async () => {
+    prisma.chatChannel.findMany.mockResolvedValue([
+      makeChannel({ id: 5, slug: 'general', kind: 'general', lastMessageId: 130 }),
+      makeChannel({ id: 6, slug: 'vacio', kind: 'custom', name: 'Vacío', lastMessageId: null }),
+    ])
+    prisma.chatChannelRead.findMany.mockResolvedValue([{ channelId: 5, userId: 1, lastReadMessageId: 120, lastReadAt: new Date() }])
+    prisma.chatMessage.findMany.mockResolvedValue([{ id: 130, content: 'Último', gifUrl: null, createdAt: new Date('2026-12-21T12:00:00Z'), authorId: 2 }])
+    prisma.chatMessage.count.mockResolvedValue(3)
+
+    const res = await request(app)
+      .get('/api/chat/channels')
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+
+    expect(prisma.chatChannel.findMany.mock.calls[0][0].include).not.toHaveProperty('messages')
+    expect(prisma.chatMessage.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: [130] } } }))
+    expect(prisma.chatMessage.count).toHaveBeenCalledWith({ where: { channelId: 5, id: { gt: 120 } } })
+    expect(res.body.map(c => [c.id, c.lastMessage?.content ?? null, c.unreadCount])).toEqual([
+      [5, 'Último', 3],
+      [6, null, 0],
     ])
   })
 })

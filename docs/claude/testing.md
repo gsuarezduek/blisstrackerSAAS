@@ -9,6 +9,7 @@ backend/
     setup.js          ← define JWT_SECRET, NODE_ENV, RESEND_API_KEY (dummy) para evitar que email.service.js falle al importarse
     unit/
       auth.middleware.test.js
+      chatLastMessage.test.js             # puntero del último mensaje del canal (lib/chatLastMessage.js): crear y mover en una transacción, solo hacia adelante; al borrar el último pasa al anterior o a null
       publicUrls.test.js                  # criterio único de las tres bases (lib/publicUrls.js): el sitio público es el apex, la app es app.<dominio>, el workspace su subdominio; que sin slug caiga a la app y no al apex (ahí no existe /reset-password ni /oauth-result), y la regla de retorno de OAuth en dev vs producción
       assertNoActiveTask.test.js
       workdaysFutureTasks.test.js         # las programadas de GET /workdays/today traen la regla de su serie (tarea recurrente o reunión recurrente del Calendario) en las DOS consultas — la propia y la de un admin mirando a otra persona; sin eso la pestaña Programadas muestra una fila por fecha
@@ -115,7 +116,7 @@ backend/
       projectTasksShape.test.js           # la pestaña Tareas del proyecto re-mapea la fila con un `shape()`: fija que lleve `userId`/`createdById` (el detalle los usa para mostrar Completar y editar) y el `_count.files` filtrado del badge 📎
       projectAccess.test.js               # accesos del proyecto: editar sin revelar el secreto (clave ausente = sin cambios), no inventar cambios al reescribir el mismo valor, y el historial (alta/edición/baja/reveal) sin valores
       vacation.controller.test.js         # usa fechas dinámicas (futureDate) para respetar validación ≥48h
-      chat.controller.test.js             # @everyone/@equipo/menciones individuales, responder=mención (+dedup), canal privado y proyecto privado, permisos de editar/eliminar/fijar, listChannels expone lastReadAt (null si nunca abrí el canal), `chat:read` solo a la sala `member:` de quien leyó, `chat:unread` con ids y hora y sin contenido
+      chat.controller.test.js             # @everyone/@equipo/menciones individuales, responder=mención (+dedup), canal privado y proyecto privado, permisos de editar/eliminar/fijar, listChannels expone lastReadAt (null si nunca abrí el canal), `chat:read` solo a la sala `member:` de quien leyó, `chat:unread` con ids y hora y sin contenido, lastMessage y no leídos desde el puntero del canal (sin include de mensajes), enviar y borrar mueven el puntero
       mfaLogin.test.js                    # login con 2FA no entrega sesión, el mfaToken no sirve como Bearer, verify con TOTP/código de recuperación, desafío quemado a los 5 intentos, reset de contraseña exige el código
       mfaSetup.test.js                    # setup/confirm/disable/regenerate: el secret se guarda cifrado y nunca sale en GET /profile, confirm valida el primer código, disable pide contraseña Y código
       agentTasks.test.js                  # tareas de agente: crear/iniciar/delegar/borrar vía MCP, la bandeja de novedades (las dos fuentes), y el desbloqueo desde la app (PAUSED + respuesta como comentario + disparo de los canales de salida), los filtros de la cola (por bot y por fecha) y el cierre con fecha hacia atrás (`logged-at`: jornada + completedAt juntos, tope del mes en curso)

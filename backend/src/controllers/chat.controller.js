@@ -6,6 +6,7 @@ const { emitTo, revalidateChannelRooms, memberRoom } = require('../lib/socket')
 const { channelLabel, uniqueSlug, materializeChannels } = require('../lib/chatChannels')
 const { channelAccessError, isAdminMember } = require('../lib/chatChannelAccess')
 const { MESSAGE_INCLUDE } = require('../lib/chatMessageInclude')
+const { createChannelMessage, refreshLastMessageAfterDelete } = require('../lib/chatLastMessage')
 const { sendPushToUser } = require('../services/pushNotification.service')
 const objectStorage = require('../services/objectStorage.service')
 const { validateImageUpload } = require('../lib/imageType')
@@ -74,16 +75,17 @@ async function listChannels(req, res, next) {
           ],
         }),
       },
-      include: {
-        project: { select: { name: true } },
-        messages: { orderBy: { id: 'desc' }, take: 1, select: { id: true, content: true, gifUrl: true, createdAt: true, authorId: true } },
-      },
+      include: { project: { select: { name: true } } },
       orderBy: { createdAt: 'asc' },
     })
 
     const channelIds = channels.map(c => c.id)
     const projectIds = channels.map(c => c.projectId).filter(Boolean)
-    const [reads, mentionCounts, stars] = await Promise.all([
+    // El último mensaje de cada canal sale del puntero del canal (lib/chatLastMessage.js):
+    // una consulta por clave primaria en vez del include `messages: { take: 1 }`, que
+    // Prisma resolvía trayendo todos los mensajes de todos los canales.
+    const lastMessageIds = channels.map(c => c.lastMessageId).filter(Boolean)
+    const [reads, mentionCounts, stars, lastMessages] = await Promise.all([
       prisma.chatChannelRead.findMany({ where: { userId, channelId: { in: channelIds } } }),
       prisma.notification.groupBy({
         by: ['channelId'],
@@ -94,7 +96,11 @@ async function listChannels(req, res, next) {
       // un concepto de favorito propio del chat — un canal de proyecto es favorito si su
       // proyecto lo es.
       prisma.projectStar.findMany({ where: { userId, projectId: { in: projectIds } }, select: { projectId: true } }),
+      lastMessageIds.length
+        ? prisma.chatMessage.findMany({ where: { id: { in: lastMessageIds } }, select: { id: true, content: true, gifUrl: true, createdAt: true, authorId: true } })
+        : [],
     ])
+    const lastMessageMap = new Map(lastMessages.map(m => [m.id, m]))
     const readMap = new Map(reads.map(r => [r.channelId, r.lastReadMessageId]))
     // `lastReadAt` es la señal de "mi participación" que usa la vista "Últimos" del
     // selector de canales: se mueve tanto al escribir un mensaje (sendMessage marca
@@ -107,7 +113,7 @@ async function listChannels(req, res, next) {
     // Sin tabla de "read" por mensaje: no-leídos = mensajes con id > lastReadMessageId.
     // Se evita la query por canal cuando ya está al día (lastRead >= último mensaje).
     const unreadPairs = await Promise.all(channels.map(async c => {
-      const lastMessageId = c.messages[0]?.id ?? null
+      const lastMessageId = c.lastMessageId ?? null
       const lastRead = readMap.get(c.id) ?? 0
       if (!lastMessageId || lastMessageId <= lastRead) return [c.id, 0]
       const count = await prisma.chatMessage.count({ where: { channelId: c.id, id: { gt: lastRead } } })
@@ -125,7 +131,7 @@ async function listChannels(req, res, next) {
       projectId: c.projectId,
       isPrivate: c.isPrivate,
       starred: c.projectId ? starredProjectIds.has(c.projectId) : false,
-      lastMessage: c.messages[0] || null,
+      lastMessage: (c.lastMessageId && lastMessageMap.get(c.lastMessageId)) || null,
       lastReadAt: lastReadAtMap.get(c.id) || null,
       unreadCount: unreadMap.get(c.id) || 0,
       mentionCount: mentionMap.get(c.id) || 0,
@@ -516,7 +522,7 @@ async function sendMessage(req, res, next) {
     const requestedReplyToId = req.body?.replyToId ? Number(req.body.replyToId) : null
     const replyTarget = await resolveReplyTarget(channelId, requestedReplyToId)
 
-    const message = await prisma.chatMessage.create({
+    const message = await createChannelMessage({
       data: { workspaceId, channelId, authorId: userId, content: text || null, gifUrl, replyToId: replyTarget?.id ?? null },
       include: MESSAGE_INCLUDE,
     })
@@ -578,7 +584,7 @@ async function sendMessageWithMedia(req, res, next) {
         })()
       : { objectKey: null, fileData: req.file.buffer, sizeBytes: req.file.buffer.length }
 
-    const message = await prisma.chatMessage.create({
+    const message = await createChannelMessage({
       data: {
         workspaceId, channelId, authorId: userId,
         content: text || null,
@@ -644,6 +650,7 @@ async function deleteMessage(req, res, next) {
       await objectStorage.deleteObject(existing.attachment.objectKey)
     }
     await prisma.chatMessage.delete({ where: { id: messageId } })
+    await refreshLastMessageAfterDelete(existing.channelId, messageId)
     emitTo(`channel:${existing.channelId}`, 'chat:message:deleted', { id: messageId, channelId: existing.channelId })
     res.json({ ok: true })
   } catch (err) { next(err) }
@@ -659,7 +666,7 @@ async function markRead(req, res, next) {
     if (!channel) return res.status(404).json({ error: 'Canal no encontrado' })
     if (!await assertChannelAccess(req, res, channel)) return
 
-    const last = await prisma.chatMessage.findFirst({ where: { channelId }, orderBy: { id: 'desc' }, select: { id: true } })
+    const last = channel.lastMessageId ? { id: channel.lastMessageId } : null
 
     const lastReadAt = new Date()
     await Promise.all([
