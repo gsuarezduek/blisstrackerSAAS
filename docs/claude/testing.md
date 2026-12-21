@@ -149,6 +149,7 @@ frontend/
       dueDate.test.js                     # fecha límite: textos de fmtDueDate (hoy/mañana/en 2 días/el viernes/venció ayer/hace N días), semáforo, effectiveDueDate (dueDate o publicación, la más próxima) y los atajos del selector según el día de la semana
       format.test.js                      # incluye fmtPublishDate (hoy/mañana/en 2 días/vencida) y publishToneClass (rojo/naranja/celeste)
       textSearch.test.js                  # búsqueda sin tildes del lado del browser (normalizeText/matchesSearch/matchesAnyField)
+      realtimeView.test.js                # Actividad: agentes trabajando/en reposo, chips por dueño, dueño compartido (el "de X" va una vez en el título), plurales y hora de la jornada
       linkify.test.jsx
       webTabDates.test.js                 # getDateParams, formatDateLabel, currentMonthStr, prevMonthStr
     lib/
@@ -189,6 +190,7 @@ frontend/
     pages/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)
+      realtimeLayout.test.jsx           # Actividad: personas antes que agentes y "Sin jornada hoy" al final, chips de agentes en la tarjeta de la persona, desglose de horas, lista compacta de agentes en reposo
     hooks/
       useRoles.test.js
 ```
