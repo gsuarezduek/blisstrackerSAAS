@@ -249,7 +249,9 @@ export default function ContentBriefTab({ projectId, projects }) {
       await api.delete(`/marketing/projects/${projectId}/content-briefs/${id}`)
       setList(prev => prev.filter(b => b.id !== id))
       if (active && list.find(b => b.id === id)?.keyword === active.keyword) setActive(null)
-    } catch {}
+    } catch (err) {
+      alert(err.response?.data?.error || 'No se pudo eliminar el content brief')
+    }
   }
 
   if (!projectId) {

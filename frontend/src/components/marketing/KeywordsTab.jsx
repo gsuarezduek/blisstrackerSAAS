@@ -275,7 +275,8 @@ export default function KeywordsTab({ projectId, projects }) {
                     onToggle={() => setExpanded(expanded === kw.id ? null : kw.id)}
                     onRemove={handleRemove}
                     onAddKeyword={async q => {
-                      await api.post(`/marketing/projects/${projectId}/keywords`, { query: q }).catch(() => {})
+                      await api.post(`/marketing/projects/${projectId}/keywords`, { query: q })
+                        .catch(err => alert(err.response?.data?.error || 'No se pudo agregar la keyword'))
                       loadKeywords(country)
                     }}
                   />
@@ -305,7 +306,8 @@ export default function KeywordsTab({ projectId, projects }) {
           projectId={projectId}
           keywords={keywords}
           onAddKeyword={async q => {
-            await api.post(`/marketing/projects/${projectId}/keywords`, { query: q }).catch(() => {})
+            await api.post(`/marketing/projects/${projectId}/keywords`, { query: q })
+                        .catch(err => alert(err.response?.data?.error || 'No se pudo agregar la keyword'))
             loadKeywords(country)
           }}
         />

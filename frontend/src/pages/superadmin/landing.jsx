@@ -545,7 +545,7 @@ function TestimonialsEditor() {
     try {
       const { data } = await api.patch(`/superadmin/landing/testimonials/${id}/toggle`)
       setItems(prev => prev.map(t => t.id === id ? { ...t, active: data.active } : t))
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el cambio') }
   }
 
   async function handleDelete(id) {
@@ -731,7 +731,7 @@ function TrustedCompaniesEditor() {
         name: editName, websiteUrl: editUrl.trim() || null,
       })
       setCompanies(prev => prev.map(c => c.id === id ? { ...c, name: data.name, websiteUrl: data.websiteUrl } : c))
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el cambio') }
     setEditId(null)
   }
 
@@ -739,7 +739,7 @@ function TrustedCompaniesEditor() {
     try {
       const { data } = await api.patch(`/superadmin/landing/trusted-companies/${id}/toggle`)
       setCompanies(prev => prev.map(c => c.id === id ? { ...c, active: data.active } : c))
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el cambio') }
   }
 
   async function handleDelete(id) {

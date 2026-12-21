@@ -169,6 +169,9 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
   const [checklistText, setChecklistText] = useState('')
   const [optErr, setOptErr] = useState('')
   const [submitError, setSubmitError] = useState('')
+  // "Iniciar ahora" creó la tarea pero no la pudo iniciar (casi siempre: ya hay otra
+  // en curso). Se dice en vez de cerrar como si nada (auditoría 6.6).
+  const [startError, setStartError] = useState('')
 
   // Adjuntos elegidos ANTES de crear la tarea: se guardan como File[] en memoria
   // (no se puede presignar sin un taskId real — la carpeta destino en R2 depende
@@ -204,11 +207,11 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
   // pobló. Si algo falla, resolvedCount nunca llega al total — queda visible
   // con su error y el usuario cierra manualmente con la × sabiendo qué faltó.
   useEffect(() => {
-    if (createdTaskId && resolvedCount >= pendingFiles.length) {
+    if (createdTaskId && resolvedCount >= pendingFiles.length && !startError) {
       onClose()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createdTaskId, resolvedCount])
+  }, [createdTaskId, resolvedCount, startError])
 
   function handlePickPendingFiles(e) {
     const files = Array.from(e.target.files || [])
@@ -325,22 +328,26 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
       // se manda el texto crudo.
       if (checklistText.trim()) body.checklist = checklistText
       let { data } = await api.post('/tasks', body)
+      let startFailed = ''
       if (startNow) {
         // La tarea ya quedó creada; si no se pudo iniciar (p. ej. ya hay una en
         // curso), la agregamos igual como pendiente.
         try {
           const res = await api.patch(`/tasks/${data.id}/start`)
           data = res.data
-        } catch { /* se agrega sin iniciar */ }
+        } catch (err) {
+          startFailed = err.response?.data?.error || 'No se pudo iniciar.'
+        }
       }
       // La tarea ya existe: la reflejamos ya mismo en la lista del usuario aunque
       // los adjuntos (si eligió alguno) sigan subiendo en segundo plano.
       onAdd(data)
+      if (startFailed) setStartError(startFailed)
       if (pendingFiles.length > 0) {
         setCreatedTaskId(data.id) // dispara el efecto que sube los adjuntos y cierra al terminar
         return
       }
-      onClose()
+      if (!startFailed) onClose()
     } catch (err) {
       setSubmitError(err.response?.data?.error || 'No se pudo crear la tarea')
     } finally {
@@ -391,6 +398,22 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
           </svg>
         </button>
         <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4 pr-8">Nueva tarea</h2>
+        {startError ? (
+          <div className="space-y-4" role="alert">
+            <p className="text-sm text-gray-700 dark:text-gray-200">
+              La tarea se agregó como <strong>pendiente</strong>, pero no se pudo iniciar:
+            </p>
+            <p className="text-sm text-red-600 dark:text-red-400">{startError}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Solo puede haber una tarea en curso a la vez: pausá o completá la que está corriendo y después iniciá esta desde el Dashboard.
+            </p>
+            {attaching && <p className="text-xs text-gray-500 dark:text-gray-400">Subiendo adjuntos…</p>}
+            <button type="button" onClick={onClose}
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white rounded-lg py-2 text-sm font-medium transition-colors">
+              Entendido
+            </button>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Descripción</label>
@@ -615,6 +638,7 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
             </div>
           </div>
         </form>
+        )}
       </div>
     </div>
   )

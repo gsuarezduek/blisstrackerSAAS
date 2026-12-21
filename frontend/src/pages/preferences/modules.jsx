@@ -122,7 +122,7 @@ export default function ModulesTab({ loaded }) {
       await api.patch(`/workspaces/current/features/${key}`, { disabled: next })
       setWsFeatures(prev => prev.map(f => f.key === key ? { ...f, disabled: next } : f))
       invalidateFeatureFlag(key)
-    } catch (_) {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo cambiar el módulo') }
     finally { setTogglingFeature(null) }
   }
 

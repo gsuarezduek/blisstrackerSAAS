@@ -188,13 +188,19 @@ function IssueCard({ issue, members, onUpdate, onDelete }) {
 
 function QuickAdd({ type, onAdd }) {
   const [text, setText] = useState('')
+  const [error, setError] = useState('')
   const inputRef = useRef(null)
 
+  // Se limpia solo si se guardó: si falla, el texto queda y se dice (auditoría 6.6).
   async function handleKeyDown(e) {
     if (e.key === 'Enter' && text.trim()) {
       e.preventDefault()
-      await onAdd(text.trim(), type)
-      setText('')
+      try {
+        await onAdd(text.trim(), type)
+        setText(''); setError('')
+      } catch (err) {
+        setError(err?.response?.data?.error || 'No se pudo guardar el asunto. Intentá de nuevo.')
+      }
       inputRef.current?.focus()
     }
     if (e.key === 'Escape') {
@@ -203,7 +209,7 @@ function QuickAdd({ type, onAdd }) {
   }
 
   return (
-    <div className="flex items-center gap-2 px-3 py-2 border border-dashed border-gray-300 dark:border-gray-600 rounded-xl">
+    <div className="flex flex-wrap items-center gap-2 px-3 py-2 border border-dashed border-gray-300 dark:border-gray-600 rounded-xl">
       <span className="text-gray-400 text-sm">+</span>
       <input
         ref={inputRef}
@@ -214,6 +220,7 @@ function QuickAdd({ type, onAdd }) {
         onChange={e => setText(e.target.value)}
         onKeyDown={handleKeyDown}
       />
+      {error && <p role="alert" className="basis-full text-xs text-red-600 dark:text-red-400">{error}</p>}
     </div>
   )
 }
@@ -320,11 +327,10 @@ export default function AsuntosTab({ onWeeklyOpenChange }) {
     }
   }
 
+  // Si falla, el error llega a QuickAdd, que conserva el texto y lo muestra.
   async function handleAdd(title, type) {
-    try {
-      const { data } = await api.post('/eos/issues', { title, type })
-      setIssues(prev => [...prev, data])
-    } catch {}
+    const { data } = await api.post('/eos/issues', { title, type })
+    setIssues(prev => [...prev, data])
   }
 
   async function handleUpdate(id, patch) {

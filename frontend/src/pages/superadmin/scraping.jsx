@@ -113,7 +113,7 @@ function TokensPanel({ tokens, loading, onChanged }) {
     try {
       await api.patch(`/superadmin/apify-tokens/${id}`, { label: editLabel })
       onChanged()
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el cambio') }
     setEditId(null)
   }
 
@@ -133,7 +133,7 @@ function TokensPanel({ tokens, loading, onChanged }) {
     try {
       await api.patch(`/superadmin/apify-tokens/${id}/toggle`)
       onChanged()
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el cambio') }
   }
 
   async function handleDelete(id) {

@@ -174,7 +174,7 @@ export default function AiVisibilityTab({ projectId, projects }) {
     try {
       await api.delete(`/marketing/projects/${projectId}/visibility/prompts/${prompt.id}`)
       setPrompts(prev => prev.filter(p => p.id !== prompt.id))
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo eliminar la pregunta') }
   }
 
   async function addCompetitor(e) {
@@ -193,7 +193,7 @@ export default function AiVisibilityTab({ projectId, projects }) {
     try {
       await api.delete(`/marketing/projects/${projectId}/visibility/competitors/${competitor.id}`)
       setCompetitors(prev => prev.filter(c => c.id !== competitor.id))
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo eliminar el competidor') }
   }
 
   async function runCheck() {
@@ -218,7 +218,7 @@ export default function AiVisibilityTab({ projectId, projects }) {
       await api.delete(`/marketing/projects/${projectId}/visibility/runs/${id}`)
       setRuns(prev => prev.filter(r => r.id !== id))
       if (active?.id === id) setActive(null)
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo eliminar la corrida') }
   }
 
   if (!projectId) {

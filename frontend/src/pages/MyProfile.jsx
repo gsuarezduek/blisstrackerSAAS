@@ -347,7 +347,7 @@ export default function MyProfile() {
       const { data } = await api.patch('/profile/avatar', { avatar: selectedAvatar })
       setProfile(prev => ({ ...prev, avatar: data.avatar }))
       updateUser({ avatar: data.avatar })
-    } catch (_) {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el avatar') }
     finally { setAvatarSaving(false) }
   }
 

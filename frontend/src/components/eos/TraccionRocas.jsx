@@ -215,17 +215,23 @@ export function RockStats({ rocks }) {
 
 export function QuickAddRock({ onAdd }) {
   const [text, setText] = useState('')
+  const [error, setError] = useState('')
   const inputRef = useRef(null)
 
+  // Se limpia solo si se guardó: si falla, el texto queda y se dice (auditoría 6.6).
   async function submit() {
     if (!text.trim()) return
-    await onAdd(text.trim())
-    setText('')
+    try {
+      await onAdd(text.trim())
+      setText(''); setError('')
+    } catch (err) {
+      setError(err?.response?.data?.error || 'No se pudo guardar la roca. Intentá de nuevo.')
+    }
     inputRef.current?.focus()
   }
 
   return (
-    <div className="flex items-center gap-2 px-3 py-2 border border-dashed border-gray-300 dark:border-gray-600 rounded-xl">
+    <div className="flex flex-wrap items-center gap-2 px-3 py-2 border border-dashed border-gray-300 dark:border-gray-600 rounded-xl">
       <span className="text-gray-400"><Icon as={Mountain} size={14} /></span>
       <input
         ref={inputRef}
@@ -239,6 +245,7 @@ export function QuickAddRock({ onAdd }) {
           if (e.key === 'Escape') setText('')
         }}
       />
+      {error && <p role="alert" className="basis-full text-xs text-red-600 dark:text-red-400">{error}</p>}
     </div>
   )
 }
@@ -268,11 +275,10 @@ export function RocasSection() {
     }
   }
 
+  // Si falla, el error llega a QuickAddRock, que conserva el texto y lo muestra.
   async function handleAdd(title) {
-    try {
-      const { data } = await api.post('/eos/traction/rocks', { title, quarter })
-      setRocks(prev => [...prev, data])
-    } catch {}
+    const { data } = await api.post('/eos/traction/rocks', { title, quarter })
+    setRocks(prev => [...prev, data])
   }
 
   async function handleUpdate(id, patch) {

@@ -32,6 +32,8 @@ export default function BulkCreateTaskModal({ items, projectId, projectName, onC
     e.preventDefault()
     setSaving(true)
     let created = 0
+    let failed = 0
+    let lastError = ''
     for (const it of items) {
       try {
         const body = { description: it.description, projectId: String(projectId) }
@@ -39,11 +41,15 @@ export default function BulkCreateTaskModal({ items, projectId, projectName, onC
         await api.post('/tasks', body)
         created++
         if (it.source && it.title) onItemCreated?.({ source: it.source, title: it.title })
-      } catch {}
+      } catch (err) {
+        failed++
+        lastError = err.response?.data?.error || ''
+      }
     }
     setSaving(false)
-    setDone({ created })
-    setTimeout(onClose, 1200)
+    setDone({ created, failed, lastError })
+    // Si alguna no se pudo crear, el modal queda abierto para que se vea (auditoría 6.6).
+    if (!failed) setTimeout(onClose, 1200)
   }
 
   return (
@@ -56,6 +62,14 @@ export default function BulkCreateTaskModal({ items, projectId, projectName, onC
           <div className="flex flex-col items-center py-6 gap-2">
             <span><Icon as={CircleCheck} size={28} className="inline-block text-green-500" /></span>
             <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{done.created} tarea(s) creada(s)</p>
+            {done.failed > 0 && (
+              <>
+                <p role="alert" className="text-sm text-red-600 dark:text-red-400 text-center">
+                  {done.failed === 1 ? 'Una no se pudo crear' : `${done.failed} no se pudieron crear`}{done.lastError ? `: ${done.lastError}` : '.'}
+                </p>
+                <button type="button" onClick={onClose} className="mt-2 text-sm font-medium text-primary-600 hover:underline">Cerrar</button>
+              </>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">

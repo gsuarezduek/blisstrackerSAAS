@@ -208,10 +208,13 @@ function QuickAddTodo({ onAdd }) {
   const [text, setText] = useState('')
   const inputRef = useRef(null)
 
+  // Se limpia solo si se guardó: si falla, el texto queda (el error lo muestra la página).
   async function submit() {
     if (!text.trim()) return
-    await onAdd(text.trim())
-    setText('')
+    try {
+      await onAdd(text.trim())
+      setText('')
+    } catch { /* el error ya está arriba, en la página; el texto queda para reintentar */ }
     inputRef.current?.focus()
   }
 
@@ -709,7 +712,10 @@ export default function ProjectMeetings({ projectId, canEdit, deepLinkMeetingId 
     try {
       const { data } = await api.post(`/projects/${projectId}/meetings/${meetingId}/todos`, { title })
       patchTodos(meetingId, todos => [...todos, data])
-    } catch (e) { setError(e.response?.data?.error || 'No se pudo agregar la tarea') }
+    } catch (e) {
+      setError(e.response?.data?.error || 'No se pudo agregar la tarea')
+      throw e // QuickAddTodo conserva el texto
+    }
   }
 
   function findMeetingOf(todoId) {

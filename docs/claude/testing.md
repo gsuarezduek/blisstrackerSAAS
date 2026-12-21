@@ -220,6 +220,9 @@ frontend/
       forgottenSessionReview.test.jsx   # aviso de sesión que quedó corriendo: nada si no hay, horas+minutos → minutos y pasa a la siguiente, no más de lo que corrió, "Estuvo bien así", "Ahora no" la saltea en la pestaña
       sessionExpiredModal.test.jsx      # reingreso sin salir de la pantalla: aparece al vencer con el email de la sesión, contraseña → destraba, 2FA, error visible, otra persona → recarga, "ir al login"
       contentSaveIndicator.test.jsx     # indicador del autoguardado de la pieza: nada sin editar, Guardando…/Guardado, el error manda y Reintentar reintenta solo los fallidos
+      addTaskStartNow.test.jsx          # "Iniciar ahora" con otra tarea en curso: la agrega como pendiente, dice por qué no arrancó y no se cierra solo; si arranca, cierra con la tarea en curso
+      eosQuickAddErrors.test.jsx        # To-Dos y Rocas de EOS: si el guardado falla el texto queda y se ve el error; si se guarda, limpia
+      bulkCreateTaskErrors.test.jsx     # crear varias tareas desde Marketing: las que fallan se cuentan y el modal no se cierra solo; si salen todas, se cierra como antes
     pages/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)

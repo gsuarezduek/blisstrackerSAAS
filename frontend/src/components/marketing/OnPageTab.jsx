@@ -186,7 +186,7 @@ export default function OnPageTab({ projectId, projects }) {
       await api.delete(`/marketing/projects/${projectId}/onpage/audits/${id}`)
       setAudits(prev => prev.filter(a => a.id !== id))
       if (active?.id === id) setActive(null)
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo eliminar la auditoría') }
   }
 
   if (!projectId) {

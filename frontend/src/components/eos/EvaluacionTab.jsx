@@ -340,7 +340,9 @@ export default function EvaluacionTab() {
     try {
       await api.post('/eos/assessment/start')
       await load()
-    } catch {}
+    } catch (err) {
+      alert(err?.response?.data?.error || 'No se pudo iniciar la evaluación')
+    }
   }
 
   async function handleSubmit(answers) {

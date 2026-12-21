@@ -527,17 +527,23 @@ export function TodoItem({ todo, members, meetingProjectReady, onUpdate, onDelet
 
 export function QuickAddTodo({ onAdd }) {
   const [text, setText] = useState('')
+  const [error, setError] = useState('')
   const inputRef = useRef(null)
 
+  // Se limpia solo si se guardó: si falla, el texto queda y se dice (auditoría 6.6).
   async function submit() {
     if (!text.trim()) return
-    await onAdd(text.trim())
-    setText('')
+    try {
+      await onAdd(text.trim())
+      setText(''); setError('')
+    } catch (err) {
+      setError(err?.response?.data?.error || 'No se pudo guardar el to-do. Intentá de nuevo.')
+    }
     inputRef.current?.focus()
   }
 
   return (
-    <div className="flex items-center gap-2 px-1 py-1.5 border-t border-gray-100 dark:border-gray-700 mt-1">
+    <div className="flex flex-wrap items-center gap-2 px-1 py-1.5 border-t border-gray-100 dark:border-gray-700 mt-1">
       <span className="w-5 h-5 shrink-0 rounded border-2 border-dashed border-gray-300 dark:border-gray-600" />
       <input
         ref={inputRef}
@@ -551,6 +557,7 @@ export function QuickAddTodo({ onAdd }) {
           if (e.key === 'Escape') setText('')
         }}
       />
+      {error && <p role="alert" className="basis-full text-xs text-red-600 dark:text-red-400">{error}</p>}
     </div>
   )
 }
@@ -824,11 +831,10 @@ export function MeetingSection() {
     } catch {}
   }
 
+  // Si falla, el error llega a QuickAddTodo, que conserva el texto y lo muestra.
   async function handleAddTodo(title) {
-    try {
-      const { data } = await api.post('/eos/traction/todos', { title, week })
-      setTodos(prev => [...prev, data])
-    } catch {}
+    const { data } = await api.post('/eos/traction/todos', { title, week })
+    setTodos(prev => [...prev, data])
   }
 
   async function handleUpdateTodo(id, patch) {
@@ -866,7 +872,9 @@ export function MeetingSection() {
       setMeeting(data)
       // Si el tipo cambió, refresco la lista de especiales
       if (patch.type !== undefined) loadSpecials()
-    } catch {}
+    } catch (err) {
+      alert(err?.response?.data?.error || 'No se pudo guardar la reunión')
+    }
   }
 
   const doneCount  = todos.filter(t => t.done).length

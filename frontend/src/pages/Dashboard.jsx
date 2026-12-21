@@ -611,7 +611,9 @@ export default function Dashboard() {
       }
       setDelegatedFilter('ALL')
       setDismissConfirm(false)
-    } catch (_) {}
+    } catch (err) {
+      alert(err.response?.data?.error || 'No se pudo limpiar la lista. Probá de nuevo.')
+    }
     setDismissing(false)
   }
 
@@ -629,7 +631,9 @@ export default function Dashboard() {
         await api.delete(`/tasks/${task.id}/follow`)
         setFollowedTasks(prev => prev.filter(t => t.id !== task.id))
       }
-    } catch (_) {}
+    } catch (err) {
+      alert(err.response?.data?.error || 'No se pudo sacar la tarea de la lista. Probá de nuevo.')
+    }
   }
 
   // Tras seguir/dejar de seguir una tarea desde el modal, refrescar la lista de Seguidas.
@@ -751,7 +755,10 @@ export default function Dashboard() {
     try {
       const { data } = await api.patch(`/tasks/${autoPausedTask.id}/resume`)
       handleUpdateTask(data)
-    } catch (_) {}
+    } catch (err) {
+      // Casi siempre: ya hay otra tarea en curso. Se dice en vez de cerrar como si nada.
+      alert(err.response?.data?.error || 'No se pudo reanudar la tarea. Probá de nuevo.')
+    }
     clearAutoPaused()
   }
 

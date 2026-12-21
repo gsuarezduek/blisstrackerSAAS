@@ -53,7 +53,7 @@ export function SectionAvatars() {
     try {
       const { data } = await api.patch(`/superadmin/avatars/${id}`, { label: editLabel })
       setAvatars(prev => prev.map(a => a.id === id ? { ...a, label: data.label } : a))
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el cambio') }
     setEditId(null)
   }
 
@@ -63,7 +63,7 @@ export function SectionAvatars() {
     try {
       const { data } = await api.patch(`/superadmin/avatars/${id}/toggle`)
       setAvatars(prev => prev.map(a => a.id === id ? { ...a, active: data.active } : a))
-    } catch {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar el cambio') }
   }
 
   // ── Eliminar ──────────────────────────────────────────────────────────────

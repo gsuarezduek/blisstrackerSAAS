@@ -215,7 +215,9 @@ function ProjectPending({ projectId, projects, onNavigate }) {
       await api.post(`/marketing/projects/${projectId}/pending/dismiss`, { source: it.source, title: it.title })
       setSelected(prev => { const n = new Set(prev); n.delete(it.key); return n })
       silentReload(projectId)
-    } catch {}
+    } catch (err) {
+      alert(err.response?.data?.error || 'No se pudo ignorar el pendiente')
+    }
   }
 
   function toggleDismissedPanel() {
@@ -233,7 +235,9 @@ function ProjectPending({ projectId, projects, onNavigate }) {
       await api.delete(`/marketing/projects/${projectId}/pending/dismissed/${id}`)
       setDismissedList(prev => prev.filter(d => d.id !== id))
       silentReload(projectId) // el item ignorado puede volver a la lista principal
-    } catch {}
+    } catch (err) {
+      alert(err.response?.data?.error || 'No se pudo restaurar el pendiente')
+    }
   }
 
   if (loading) return <LoadingSpinner size="lg" />

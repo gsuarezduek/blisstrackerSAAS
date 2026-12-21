@@ -22,7 +22,7 @@ export default function PersonalTab({ loaded, weeklyEmail, dailyInsight, notesBo
     try {
       await api.patch('/profile/preferences', { weeklyEmailEnabled: next })
       setWeeklyEmail(next)
-    } catch (_) {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar la preferencia') }
     finally { setTogglingW(false) }
   }
 
@@ -33,7 +33,7 @@ export default function PersonalTab({ loaded, weeklyEmail, dailyInsight, notesBo
       await api.patch('/profile/preferences', { notesBoardEnabled: next })
       setNotesBoard(next)
       updateUser({ notesBoardEnabled: next })   // para que la pizarra aparezca/desaparezca al instante
-    } catch (_) {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar la preferencia') }
     finally { setTogglingN(false) }
   }
 
@@ -49,7 +49,7 @@ export default function PersonalTab({ loaded, weeklyEmail, dailyInsight, notesBo
       })
       setDailyInsight(next)
       updateUser({ dailyInsightEnabled: next })
-    } catch (_) {}
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo guardar la preferencia') }
     finally { setTogglingD(false) }
   }
 

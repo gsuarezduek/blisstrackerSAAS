@@ -198,7 +198,7 @@ export default function ContentGapTab({ projectId, projects }) {
   async function remove(id, e) {
     e.stopPropagation()
     if (!confirm('¿Eliminar este análisis?')) return
-    try { await api.delete(`/marketing/projects/${projectId}/content-gaps/${id}`); setList(prev => prev.filter(g => g.id !== id)); if (active?.id === id) setActive(null) } catch {}
+    try { await api.delete(`/marketing/projects/${projectId}/content-gaps/${id}`); setList(prev => prev.filter(g => g.id !== id)); if (active?.id === id) setActive(null) } catch (e2) { alert(e2.response?.data?.error || 'No se pudo eliminar el análisis') }
   }
 
   if (!projectId) {

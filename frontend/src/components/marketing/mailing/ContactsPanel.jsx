@@ -274,7 +274,7 @@ export default function ContactsPanel({ projectId }) {
         onCancel={() => setConfirm(null)}
         onConfirm={async () => {
           const c = confirm; setConfirm(null)
-          if (c.type === 'list') { await api.delete(`${base}/lists/${c.item.id}`).catch(() => {}); if (listId === c.item.id) setListId(null); refresh() }
+          if (c.type === 'list') { await api.delete(`${base}/lists/${c.item.id}`).catch(err => alert(err.response?.data?.error || 'No se pudo eliminar la base')); if (listId === c.item.id) setListId(null); refresh() }
           else bulk('delete')
         }}
       />
