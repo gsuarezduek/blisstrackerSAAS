@@ -1,5 +1,5 @@
 const prisma = require('../../lib/prisma')
-const { isGameVisible, computeLeaderboard } = require('../../services/gamification.service')
+const { isGameVisible, computeLeaderboard, cachedLeaderboard, invalidateLeaderboard } = require('../../services/gamification.service')
 const { tzOf, GAME_SELECT, GAME_SELECT_TEAMS, findGame, shapeGame } = require('./_shared')
 
 // ─── Admin: puntajes manuales ─────────────────────────────────────────────────
@@ -26,6 +26,7 @@ async function setScores(req, res, next) {
       prisma.gameScore.deleteMany({ where: { gameId: game.id } }),
       ...(rows.length ? [prisma.gameScore.createMany({ data: rows })] : []),
     ])
+    invalidateLeaderboard(game.id)
     const leaderboard = await computeLeaderboard(game)
     res.json({ ok: true, leaderboard })
   } catch (err) { next(err) }
@@ -89,9 +90,12 @@ async function getActive(req, res, next) {
     })
     const newGameIds = new Set(unseenLaunches.map((n) => n.gameId))
 
+    // Rankings en paralelo y desde el caché (auditoría 7.5): antes uno detrás de otro
+    // y recalculados en cada pedido de cada persona.
+    const leaderboards = await Promise.all(shown.map((g) => cachedLeaderboard(g)))
     const out = []
-    for (const g of shown) {
-      const leaderboard = maskLeaderboard(g, await computeLeaderboard(g))
+    for (const [i, g] of shown.entries()) {
+      const leaderboard = maskLeaderboard(g, leaderboards[i])
       out.push({
         ...shapeGame(g, { teams: g.teams }),
         finished: g.status === 'finished',
@@ -120,7 +124,7 @@ async function getLeaderboard(req, res, next) {
       select: GAME_SELECT_TEAMS,
     })
     if (!game) return res.status(404).json({ error: 'Juego no encontrado' })
-    const leaderboard = maskLeaderboard(game, await computeLeaderboard(game))
+    const leaderboard = maskLeaderboard(game, await cachedLeaderboard(game))
     res.json({ game: shapeGame(game, { teams: game.teams }), leaderboard })
   } catch (err) { next(err) }
 }
@@ -178,7 +182,9 @@ async function castVote(req, res, next) {
       create: { gameId: game.id, voterId: req.user.userId, targetUserId },
     })
 
-    const leaderboard = maskLeaderboard(game, await computeLeaderboard(game))
+    // El voto cambia el ranking: se descarta el guardado y se calcula de nuevo.
+    invalidateLeaderboard(game.id)
+    const leaderboard = maskLeaderboard(game, await cachedLeaderboard(game))
     res.json({ ok: true, myVote: String(targetUserId), leaderboard })
   } catch (err) { next(err) }
 }

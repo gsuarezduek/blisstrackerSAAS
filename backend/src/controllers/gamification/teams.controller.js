@@ -1,5 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { findGame, shapeTeam } = require('./_shared')
+const { invalidateLeaderboard } = require('../../services/gamification.service')
 
 function parseTeamBody(body) {
   const name = body.name?.trim()
@@ -21,6 +22,7 @@ async function createTeam(req, res, next) {
     const { error, data } = parseTeamBody(req.body)
     if (error) return res.status(400).json({ error })
     const team = await prisma.gameTeam.create({ data: { ...data, gameId: game.id } })
+    invalidateLeaderboard(game.id) // el nombre del equipo sale en el ranking
     res.status(201).json({ team: shapeTeam(team) })
   } catch (err) { next(err) }
 }
@@ -34,6 +36,7 @@ async function updateTeam(req, res, next) {
     if (error) return res.status(400).json({ error })
     const r = await prisma.gameTeam.updateMany({ where: { id: req.params.teamId, gameId: game.id }, data })
     if (r.count === 0) return res.status(404).json({ error: 'Equipo no encontrado' })
+    invalidateLeaderboard(game.id)
     const team = await prisma.gameTeam.findUnique({ where: { id: req.params.teamId } })
     res.json({ team: shapeTeam(team) })
   } catch (err) { next(err) }
@@ -46,6 +49,7 @@ async function deleteTeam(req, res, next) {
     if (!game) return res.status(404).json({ error: 'Juego no encontrado' })
     const r = await prisma.gameTeam.deleteMany({ where: { id: req.params.teamId, gameId: game.id } })
     if (r.count === 0) return res.status(404).json({ error: 'Equipo no encontrado' })
+    invalidateLeaderboard(game.id)
     res.json({ ok: true })
   } catch (err) { next(err) }
 }

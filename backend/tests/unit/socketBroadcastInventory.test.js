@@ -17,6 +17,7 @@ const SRC = path.join(__dirname, '../../src')
 // evento → por qué es seguro mandarlo a todo el workspace.
 const ALLOWED = {
   'chat:unread':             'ids de canal, autor y mensaje, y la hora del mensaje',
+  'gamification:changed':    'id del juego',
   'voice:presence':          'quién está en una llamada: nombres de gente del mismo workspace',
   'calendar:event:created':  'id',
   'calendar:event:updated':  'id',

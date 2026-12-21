@@ -9,6 +9,7 @@ backend/
     setup.js          ← define JWT_SECRET, NODE_ENV, RESEND_API_KEY (dummy) para evitar que email.service.js falle al importarse
     unit/
       auth.middleware.test.js
+      gamification.service.test.js        # visibilidad de juegos, rankings por tipo, métricas de Marketing en una consulta para todos los proyectos (baseline de seguidores en SQL) y caché de rankings: TTL, juego cambiado, invalidar, un cálculo fallido no queda
       chatLastMessage.test.js             # puntero del último mensaje del canal (lib/chatLastMessage.js): crear y mover en una transacción, solo hacia adelante; al borrar el último pasa al anterior o a null
       publicUrls.test.js                  # criterio único de las tres bases (lib/publicUrls.js): el sitio público es el apex, la app es app.<dominio>, el workspace su subdominio; que sin slug caiga a la app y no al apex (ahí no existe /reset-password ni /oauth-result), y la regla de retorno de OAuth en dev vs producción
       assertNoActiveTask.test.js
@@ -93,6 +94,7 @@ backend/
       workedMinutesRule.test.js           # minutos trabajados (taskMins): override, sesiones con tope de 10 h salvo revisadas, sesión abierta solo si está en curso, lo completado antes del 1/12/2026 y lo sin sesiones con la fórmula vieja — mismos casos que frontend utils/workedMinutes.test.js
       workedMinutesScripts.test.js        # scripts de la auditoría: resumen del cierre de sesiones colgadas (qué cambia métricas y qué es de un mes cerrado) y la comparación vieja/nueva por persona y proyecto (tarea de varios días 8 h → 18 h, tope de 10 h salvo revisada, último mes cerrado en hora de BA)
     integration/
+      gamification.controller.test.js    # crear/reordenar/votación a ciegas en /active, caché de rankings (dos pedidos = un cálculo, el voto invalida) y `gamification:changed` (cerrar y lanzar avisan, un borrador editado no)
       contentComments.test.js             # hilo de una pieza (equipo): lista mezclada + clientRecipients (vacío sin portal/Contenido, todos los contactos o solo los que participaron), responder al cliente exige portal y contactos activos, menciones, borrado
       contentPortal.controller.test.js    # portal → Contenido: gating, fuga de comentarios internos, aprobar/pedir cambios, comentario suelto del cliente y su aviso in-app (CONTENT_CLIENT_COMMENT) al equipo, la responsable y quien ya le respondió
       whatsappClickPublic.test.js         # link de seguimiento público: guarda el clic y redirige con "(ref: CÓDIGO)", Referer como landing sin snippet, referrer interno descartado, `msg` del botón, crawlers sin clic, 404 sin workspace/flag/opt-out/cuenta, slug inválido no consulta; snippet.js servido cross-origin y JS válido
@@ -232,6 +234,7 @@ frontend/
       realtimeLayout.test.jsx           # Actividad: personas antes que agentes y "Sin jornada hoy" al final, chips de agentes en la tarjeta de la persona, desglose de horas, lista compacta de agentes en reposo
       proyectosList.test.jsx            # listado de Proyectos: tarjeta como link, tres números + aviso de bloqueadas, "sin movimiento", agentes del equipo, la estrella no navega, vista de lista recordada, "Limpiar filtros" y conteo en los títulos
     hooks/
+      useActiveGames.test.jsx           # juegos del botón flotante: polling cada 5 min (no cada minuto), `gamification:changed` vuelve a pedir en el acto, un solo listener compartido que se suelta al desmontar el último
       useDebouncedCommit.test.jsx       # autoguardado: debounce con Guardando→Guardado, un PATCH fallido no borra lo escrito y Reintentar lo manda, cerrar manda lo pendiente (y no dos veces si ya se estaba mandando), lo de afuera entra sin cambios propios, beforeunload con cambios sin guardar
       useRoles.test.js
 ```

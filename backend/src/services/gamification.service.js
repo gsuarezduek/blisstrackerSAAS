@@ -8,6 +8,7 @@
 //   - vote        : cuenta GameVote por persona votada
 //   - manual      : lee GameScore (puntos cargados por el admin)
 
+const { Prisma } = require('@prisma/client')
 const prisma = require('../lib/prisma')
 const { marketingMetricDef } = require('../lib/gameCatalog')
 const { DEFAULT_TZ } = require('../utils/dates')
@@ -132,6 +133,52 @@ async function computeLeaderboard(game) {
   return { subjects: [], warnings: [] }
 }
 
+// ─── Caché de rankings ────────────────────────────────────────────────────────
+//
+// El botón flotante de juegos (`GET /gamification/active`) lo pide cada persona
+// conectada y calcula el ranking de cada juego visible; en los de métrica eso son
+// consultas a los snapshots de Marketing. El ranking es el mismo para todo el
+// workspace (lo que cambia por persona —ocultar votos, "mi voto"— se arma después),
+// así que se guarda unos minutos por juego (auditoría 7.5).
+//
+// La entrada vale mientras el juego no cambie (`updatedAt`, `status`) y no pase el
+// TTL. Lo que mueve un ranking sin tocar el juego —un voto, una entrega del
+// cuestionario, puntajes manuales— llama a `invalidateLeaderboard`. Desactivar a una
+// persona del equipo se ve al vencer el TTL. El panel de admin y el cierre del juego
+// calculan siempre al día (`computeLeaderboard`).
+const LEADERBOARD_TTL_MS = 3 * 60 * 1000
+const LEADERBOARD_CACHE_MAX = 500
+const leaderboardCache = new Map() // gameId → { stamp, at, promise }
+
+function gameStamp(game) {
+  const u = game.updatedAt instanceof Date ? game.updatedAt.getTime() : String(game.updatedAt ?? '')
+  return `${u}|${game.status ?? ''}`
+}
+
+/** Igual que `computeLeaderboard`, pero reutiliza el cálculo de los últimos minutos. */
+function cachedLeaderboard(game, now = Date.now()) {
+  const stamp = gameStamp(game)
+  const hit = leaderboardCache.get(game.id)
+  if (hit && hit.stamp === stamp && now - hit.at < LEADERBOARD_TTL_MS) return hit.promise
+  // Se guarda la promesa: dos pedidos simultáneos comparten un solo cálculo.
+  const promise = computeLeaderboard(game)
+  promise.catch(() => { if (leaderboardCache.get(game.id)?.promise === promise) leaderboardCache.delete(game.id) })
+  if (leaderboardCache.size >= LEADERBOARD_CACHE_MAX) {
+    for (const [id, e] of leaderboardCache) if (now - e.at >= LEADERBOARD_TTL_MS) leaderboardCache.delete(id)
+    if (leaderboardCache.size >= LEADERBOARD_CACHE_MAX) leaderboardCache.clear()
+  }
+  leaderboardCache.set(game.id, { stamp, at: now, promise })
+  return promise
+}
+
+function invalidateLeaderboard(gameId) {
+  leaderboardCache.delete(gameId)
+}
+
+function _resetLeaderboardCache() {
+  leaderboardCache.clear()
+}
+
 /**
  * Personas que pueden figurar en un ranking de sujetos-PERSONA, indexadas por userId.
  *
@@ -243,13 +290,16 @@ async function leaderboardAutoMetric(game) {
   })
   const months = monthsBetween(game.startDate, game.endDate, tz)
 
+  // Una consulta por métrica para todos los proyectos juntos (auditoría 7.5); antes
+  // eran una o dos por proyecto, una detrás de otra.
+  let values
+  try { values = await marketingMetricValues(metric, projects, game, months, tz) }
+  catch { values = new Map(projects.map((p) => [p.id, { value: null, detail: { error: true } }])) }
+
   const warnings = []
   const subjects = []
   for (const p of projects) {
-    let r
-    try { r = await marketingMetricValue(metric, p, game, months, tz) }
-    catch { r = { value: null, detail: { error: true } } }
-
+    const r = values.get(p.id) || { value: null, detail: {} }
     if (r.value == null) {
       subjects.push({ subjectId: String(p.id), label: p.name, score: 0, detail: { ...r.detail, noData: true } })
       warnings.push(`${p.name}: sin datos para esta métrica en el período`)
@@ -262,26 +312,38 @@ async function leaderboardAutoMetric(game) {
   return { subjects, warnings, metric: { key: metricKey, label: metric.label, unit: metric.unit, growth: !!metric.growth } }
 }
 
-// Tabla de modelos de log diario de seguidores por red (nombres del client Prisma).
+// Tabla de logs diarios de seguidores por red: delegate del client Prisma y nombre
+// de la tabla (para la consulta del baseline, que va en SQL).
 const FOLLOWER_LOG = {
-  instagram: 'instagramFollowerLog',
-  tiktok:    'tikTokFollowerLog',
-  linkedin:  'linkedinFollowerLog',
-  facebook:  'facebookFollowerLog',
+  instagram: { model: 'instagramFollowerLog', table: 'InstagramFollowerLog' },
+  tiktok:    { model: 'tikTokFollowerLog',    table: 'TikTokFollowerLog' },
+  linkedin:  { model: 'linkedinFollowerLog',  table: 'LinkedinFollowerLog' },
+  facebook:  { model: 'facebookFollowerLog',  table: 'FacebookFollowerLog' },
 }
 
-// Calcula el valor de la métrica de marketing para un proyecto.
-// Devuelve { value, detail }; value=null cuando no hay datos.
-async function marketingMetricValue(metric, project, game, months, tz) {
+function byProject(rows) {
+  const out = new Map()
+  for (const r of rows) {
+    if (!out.has(r.projectId)) out.set(r.projectId, [])
+    out.get(r.projectId).push(r)
+  }
+  return out
+}
+
+// Valor de la métrica de marketing de cada proyecto: Map projectId → { value, detail },
+// con value=null cuando no hay datos.
+async function marketingMetricValues(metric, projects, game, months, tz) {
+  const ids = projects.map((p) => p.id)
+  if (!ids.length) return new Map()
   switch (metric.kind) {
-    case 'followers':     return followerDelta(metric.network, project.id, game, tz)
-    case 'interaction':   return interactionSum(metric.network, project.id, game.workspaceId, months)
-    case 'web_visits':    return webVisits(project.id, game.workspaceId, months)
-    case 'geo_score':     return geoScore(project.id, game.workspaceId)
-    case 'domain_rating': return { value: project.domainRating ?? null, detail: {} }
-    case 'ads_ctr':       return adsMetric('ctr', project.id, game.workspaceId, game.config?.adsPlatform, months)
-    case 'ads_spend':     return adsMetric('spend', project.id, game.workspaceId, game.config?.adsPlatform, months)
-    default:              return { value: null, detail: {} }
+    case 'followers':     return followerDeltas(metric.network, ids, game, tz)
+    case 'interaction':   return interactionSums(metric.network, ids, game.workspaceId, months)
+    case 'web_visits':    return webVisits(ids, game.workspaceId, months)
+    case 'geo_score':     return geoScores(ids, game.workspaceId)
+    case 'domain_rating': return new Map(projects.map((p) => [p.id, { value: p.domainRating ?? null, detail: {} }]))
+    case 'ads_ctr':       return adsMetric('ctr', ids, game.workspaceId, game.config?.adsPlatform, months)
+    case 'ads_spend':     return adsMetric('spend', ids, game.workspaceId, game.config?.adsPlatform, months)
+    default:              return new Map()
   }
 }
 
@@ -291,89 +353,101 @@ async function marketingMetricValue(metric, project, game, months, tz) {
 // así "seguidores nuevos" cuenta también el salto entre el cierre del mes anterior y el primer
 // log del período, y no se pierde crecimiento si falta el log del primer día. Fallback: si no
 // hay ningún log antes del período, se usa el primer log dentro del rango.
-async function followerDelta(network, projectId, game, tz) {
-  const model = prisma[FOLLOWER_LOG[network]]
-  if (!model) return { value: null, detail: {} }
+async function followerDeltas(network, projectIds, game, tz) {
+  const def = FOLLOWER_LOG[network]
+  const model = def && prisma[def.model]
+  const out = new Map()
+  if (!model) return out
   const fromStr = game.startDate ? ymdString(game.startDate, tz) : null
   const toStr   = game.endDate ? ymdString(game.endDate, tz) : null
-  const logs = await model.findMany({
-    where: { projectId, ...(fromStr || toStr ? { date: { ...(fromStr ? { gte: fromStr } : {}), ...(toStr ? { lte: toStr } : {}) } } : {}) },
-    orderBy: { date: 'asc' },
-  })
-  if (!logs.length) return { value: null, detail: { insufficientData: true, endFollowers: null } }
-  const end = logs[logs.length - 1].followersCount
+  const [logs, baselines] = await Promise.all([
+    model.findMany({
+      where: { projectId: { in: projectIds }, ...(fromStr || toStr ? { date: { ...(fromStr ? { gte: fromStr } : {}), ...(toStr ? { lte: toStr } : {}) } } : {}) },
+      orderBy: { date: 'asc' },
+      select: { projectId: true, date: true, followersCount: true },
+    }),
+    // Último log antes del período, uno por proyecto. En SQL porque el `distinct` de
+    // Prisma deduplica en memoria: traería todo el historial de cada proyecto.
+    fromStr
+      ? prisma.$queryRaw`SELECT DISTINCT ON ("projectId") "projectId", "followersCount" FROM ${Prisma.raw(`"${def.table}"`)} WHERE "projectId" IN (${Prisma.join(projectIds)}) AND "date" < ${fromStr} ORDER BY "projectId", "date" DESC`
+      : [],
+  ])
+  const logsBy = byProject(logs)
+  const baseBy = new Map(baselines.map((b) => [Number(b.projectId), b.followersCount]))
 
-  // Baseline = cierre del período previo (último log antes del inicio).
-  let start = null
-  if (fromStr) {
-    const prev = await model.findFirst({
-      where: { projectId, date: { lt: fromStr } },
-      orderBy: { date: 'desc' },
-      select: { followersCount: true },
-    })
-    if (prev) start = prev.followersCount
+  for (const id of projectIds) {
+    const rows = logsBy.get(id) || []
+    if (!rows.length) { out.set(id, { value: null, detail: { insufficientData: true, endFollowers: null } }); continue }
+    const end = rows[rows.length - 1].followersCount
+    let start = baseBy.has(id) ? baseBy.get(id) : null
+    // Fallback: sin log previo, se ancla en el primer log dentro del rango.
+    if (start == null) {
+      if (rows.length < 2) { out.set(id, { value: null, detail: { insufficientData: true, endFollowers: end } }); continue }
+      start = rows[0].followersCount
+    }
+    out.set(id, { value: end - start, detail: { startFollowers: start, endFollowers: end } })
   }
-  // Fallback: sin log previo, se ancla en el primer log dentro del rango.
-  if (start == null) {
-    if (logs.length < 2) return { value: null, detail: { insufficientData: true, endFollowers: end } }
-    start = logs[0].followersCount
-  }
-  return { value: end - start, detail: { startFollowers: start, endFollowers: end } }
+  return out
+}
+
+// Arma el Map por proyecto con `fn(rows)` para los que tienen filas y `empty` para el resto.
+function perProject(projectIds, rows, fn, empty = { value: null, detail: {} }) {
+  const by = byProject(rows)
+  return new Map(projectIds.map((id) => [id, by.has(id) ? fn(by.get(id)) : empty]))
 }
 
 // Interacciones del período (snapshots mensuales). Fórmulas espejo del motor de objetivos.
-async function interactionSum(network, projectId, workspaceId, months) {
+async function interactionSums(network, projectIds, workspaceId, months) {
+  const where = { projectId: { in: projectIds }, workspaceId, month: { in: months } }
   if (network === 'instagram') {
-    const rows = await prisma.instagramSnapshot.findMany({ where: { projectId, workspaceId, month: { in: months } }, select: { avgLikes: true, avgComments: true, postsCount: true } })
-    if (!rows.length) return { value: null, detail: {} }
-    return { value: Math.round(rows.reduce((s, r) => s + ((r.avgLikes ?? 0) + (r.avgComments ?? 0)) * (r.postsCount ?? 0), 0)), detail: { approx: true } }
+    const rows = await prisma.instagramSnapshot.findMany({ where, select: { projectId: true, avgLikes: true, avgComments: true, postsCount: true } })
+    return perProject(projectIds, rows, (rs) => ({ value: Math.round(rs.reduce((s, r) => s + ((r.avgLikes ?? 0) + (r.avgComments ?? 0)) * (r.postsCount ?? 0), 0)), detail: { approx: true } }))
   }
   if (network === 'tiktok') {
-    const rows = await prisma.tikTokSnapshot.findMany({ where: { projectId, workspaceId, month: { in: months } }, select: { avgLikes: true, avgComments: true, avgShares: true, postsThisMonth: true } })
-    if (!rows.length) return { value: null, detail: {} }
-    return { value: Math.round(rows.reduce((s, r) => s + ((r.avgLikes ?? 0) + (r.avgComments ?? 0) + (r.avgShares ?? 0)) * (r.postsThisMonth ?? 0), 0)), detail: { approx: true } }
+    const rows = await prisma.tikTokSnapshot.findMany({ where, select: { projectId: true, avgLikes: true, avgComments: true, avgShares: true, postsThisMonth: true } })
+    return perProject(projectIds, rows, (rs) => ({ value: Math.round(rs.reduce((s, r) => s + ((r.avgLikes ?? 0) + (r.avgComments ?? 0) + (r.avgShares ?? 0)) * (r.postsThisMonth ?? 0), 0)), detail: { approx: true } }))
   }
   const model = network === 'facebook' ? prisma.facebookSnapshot : prisma.linkedinSnapshot
-  const rows = await model.findMany({ where: { projectId, workspaceId, month: { in: months } }, select: { totalLikes: true, totalComments: true, totalShares: true } })
-  if (!rows.length) return { value: null, detail: {} }
-  return { value: rows.reduce((s, r) => s + (r.totalLikes ?? 0) + (r.totalComments ?? 0) + (r.totalShares ?? 0), 0), detail: {} }
+  const rows = await model.findMany({ where, select: { projectId: true, totalLikes: true, totalComments: true, totalShares: true } })
+  return perProject(projectIds, rows, (rs) => ({ value: rs.reduce((s, r) => s + (r.totalLikes ?? 0) + (r.totalComments ?? 0) + (r.totalShares ?? 0), 0), detail: {} }))
 }
 
 // Visitas web (suma de sesiones de AnalyticsSnapshot del período).
-async function webVisits(projectId, workspaceId, months) {
-  const rows = await prisma.analyticsSnapshot.findMany({ where: { projectId, workspaceId, month: { in: months } }, select: { sessions: true } })
-  if (!rows.length) return { value: null, detail: {} }
-  return { value: rows.reduce((s, r) => s + (r.sessions ?? 0), 0), detail: { monthsWithData: rows.length } }
+async function webVisits(projectIds, workspaceId, months) {
+  const rows = await prisma.analyticsSnapshot.findMany({ where: { projectId: { in: projectIds }, workspaceId, month: { in: months } }, select: { projectId: true, sessions: true } })
+  return perProject(projectIds, rows, (rs) => ({ value: rs.reduce((s, r) => s + (r.sessions ?? 0), 0), detail: { monthsWithData: rs.length } }))
 }
 
-// Score GEO más reciente (GeoAudit completado).
-async function geoScore(projectId, workspaceId) {
-  const a = await prisma.geoAudit.findFirst({
-    where: { projectId, workspaceId, status: 'completed', score: { not: null } },
-    orderBy: { updatedAt: 'desc' }, select: { score: true, updatedAt: true },
+// Score GEO más reciente (GeoAudit completado) de cada proyecto.
+async function geoScores(projectIds, workspaceId) {
+  const rows = await prisma.geoAudit.findMany({
+    where: { projectId: { in: projectIds }, workspaceId, status: 'completed', score: { not: null } },
+    orderBy: { updatedAt: 'desc' }, select: { projectId: true, score: true, updatedAt: true },
   })
-  return { value: a?.score ?? null, detail: { date: a?.updatedAt ?? null } }
+  // Vienen del más nuevo al más viejo: el primero de cada proyecto es el vigente.
+  return perProject(projectIds, rows, (rs) => ({ value: rs[0].score ?? null, detail: { date: rs[0].updatedAt ?? null } }), { value: null, detail: { date: null } })
 }
 
 // Ads: CTR (ponderado por impresiones) o inversión (suma de spend) del período.
 const ADS_METRIC_TYPES = new Set(['meta_ads', 'google_ads', 'chatgpt_ads'])
 
-async function adsMetric(which, projectId, workspaceId, platform, months) {
+async function adsMetric(which, projectIds, workspaceId, platform, months) {
   const type = ADS_METRIC_TYPES.has(platform) ? platform : 'meta_ads'
-  const rows = await prisma.adsSnapshot.findMany({ where: { projectId, workspaceId, type, month: { in: months } }, select: { spend: true, clicks: true, impressions: true, ctr: true } })
-  if (!rows.length) return { value: null, detail: { platform: type, disconnected: true } }
-  if (which === 'spend') {
-    return { value: parseFloat(rows.reduce((s, r) => s + (r.spend ?? 0), 0).toFixed(2)), detail: { platform: type } }
-  }
-  const totImp = rows.reduce((s, r) => s + (r.impressions ?? 0), 0)
-  const totClk = rows.reduce((s, r) => s + (r.clicks ?? 0), 0)
-  let ctr
-  if (totImp > 0) ctr = parseFloat((totClk / totImp * 100).toFixed(2))
-  else {
-    const ctrs = rows.map((r) => r.ctr).filter((v) => v != null)
-    ctr = ctrs.length ? parseFloat((ctrs.reduce((s, v) => s + v, 0) / ctrs.length).toFixed(2)) : null
-  }
-  return { value: ctr, detail: { platform: type } }
+  const rows = await prisma.adsSnapshot.findMany({ where: { projectId: { in: projectIds }, workspaceId, type, month: { in: months } }, select: { projectId: true, spend: true, clicks: true, impressions: true, ctr: true } })
+  return perProject(projectIds, rows, (rs) => {
+    if (which === 'spend') {
+      return { value: parseFloat(rs.reduce((s, r) => s + (r.spend ?? 0), 0).toFixed(2)), detail: { platform: type } }
+    }
+    const totImp = rs.reduce((s, r) => s + (r.impressions ?? 0), 0)
+    const totClk = rs.reduce((s, r) => s + (r.clicks ?? 0), 0)
+    let ctr
+    if (totImp > 0) ctr = parseFloat((totClk / totImp * 100).toFixed(2))
+    else {
+      const ctrs = rs.map((r) => r.ctr).filter((v) => v != null)
+      ctr = ctrs.length ? parseFloat((ctrs.reduce((s, v) => s + v, 0) / ctrs.length).toFixed(2)) : null
+    }
+    return { value: ctr, detail: { platform: type } }
+  }, { value: null, detail: { platform: type, disconnected: true } })
 }
 
 // Enumera los meses "YYYY-MM" cubiertos por [startDate, endDate] (en la TZ del workspace).
@@ -437,4 +511,5 @@ module.exports = {
   isGameVisible, isInRecurringWindow, localParts, daysInMonth, ymdString, monthsBetween,
   // leaderboards (DB)
   computeLeaderboard, resolveWinner, resolveSubjectLabels, rankablePeople,
+  cachedLeaderboard, invalidateLeaderboard, LEADERBOARD_TTL_MS, _resetLeaderboardCache,
 }

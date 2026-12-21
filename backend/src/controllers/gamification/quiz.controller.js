@@ -1,5 +1,5 @@
 const prisma = require('../../lib/prisma')
-const { isGameVisible } = require('../../services/gamification.service')
+const { isGameVisible, invalidateLeaderboard } = require('../../services/gamification.service')
 const {
   tzOf, GAME_SELECT, findGame, shapeGame,
   quizRequiresCorrectAnswer, quizParticipationPoints,
@@ -133,6 +133,7 @@ async function submitQuiz(req, res, next) {
     await prisma.gameQuizSubmission.create({
       data: { gameId: game.id, userId: req.user.userId, answers: savedAnswers, score },
     })
+    invalidateLeaderboard(game.id) // la entrega entra al ranking
     res.json({ ok: true, score, maxScore: questions.reduce((s, q) => s + (q.points || 0), 0) + participationPoints, results })
   } catch (err) { next(err) }
 }

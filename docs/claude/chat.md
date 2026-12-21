@@ -82,6 +82,7 @@ En el frontend, `MessageList.jsx` detecta `m.systemType` y renderiza una fila **
 | `workspace` | `whatsapp:health` | `{ accountId, webhookHealth, webhookHealthSince, lastWebhookAt }` | estado técnico de la cuenta | banner de salud del webhook |
 | `workspace` | `chat:unread` | `{ channelId, authorId, messageId, createdAt }` | ids y la hora (del canal privado se sabe que hubo actividad, no qué) | `ChatContext` suma el no leído en memoria |
 | `member:<ws>:<user>` | `chat:read` | `{ channelId, lastReadAt }` | sala de una sola persona | `ChatContext` limpia el canal en las otras pestañas de quien leyó |
+| `workspace` | `gamification:changed` | `{ gameId }` | solo el id (`null` al reordenar) | `useActiveGames` vuelve a pedir `/gamification/active` |
 | `workspace` | `voice:presence` (+ `voice:presence:snapshot` al socket) | `{ channelId, count, participants: [{ userId, name }] }` | nombres de gente del mismo workspace. **Aceptado:** de un canal privado se ve quién está en llamada, no qué se dice | badges de "quién está" |
 | `channel:<id>` | `chat:message`, `:edited`, `:deleted`, `:pinned`, `:reaction`, `chat:typing` | el mensaje completo | a la sala se entra con `channelAccessError` y se sale con `revalidateChannelRooms` | el chat abierto |
 | `voice:<id>` / socket | `voice:roster`, `peer-joined/left/muted`, `voice:signal` | ids de socket, nombre, señal WebRTC | solo entre participantes de la misma sala (`canRelayVoiceSignal`) | `VoiceCallContext` |

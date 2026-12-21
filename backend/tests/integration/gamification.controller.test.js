@@ -15,10 +15,18 @@ jest.mock('../../src/lib/prisma', () => ({
   $transaction:         jest.fn((ops) => Promise.all(ops)),
 }))
 
+// emitTo espiado para ver qué avisa el backend por el socket; el resto, real.
+jest.mock('../../src/lib/socket', () => ({
+  ...jest.requireActual('../../src/lib/socket'),
+  emitTo: jest.fn(),
+}))
+
 const request = require('supertest')
 const jwt     = require('jsonwebtoken')
 const prisma  = require('../../src/lib/prisma')
 const app     = require('../../src/app')
+const { _resetLeaderboardCache } = require('../../src/services/gamification.service')
+const { emitTo } = require('../../src/lib/socket')
 
 const SECRET = process.env.JWT_SECRET
 const SLUG = 'bliss'
@@ -46,6 +54,8 @@ function voteGame(overrides = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // Cada test arma sus propios datos: que no herede un ranking cacheado del anterior.
+  _resetLeaderboardCache()
   prisma.game.aggregate.mockResolvedValue({ _min: { sortOrder: 0 } })
   prisma.notification.findMany.mockResolvedValue([])
 })
@@ -126,6 +136,93 @@ describe('PUT /api/gamification/games/reorder', () => {
 })
 
 // ─── Votación a ciegas ────────────────────────────────────────────────────────
+
+describe('GET /api/gamification/active — caché de rankings (auditoría 7.5)', () => {
+  const members = [
+    { userId: 2, active: true, user: { id: 2, name: 'Ana', avatar: null } },
+    { userId: 3, active: true, user: { id: 3, name: 'Beto', avatar: null } },
+  ]
+  const liveGame = () => voteGame({ config: { hideLiveResults: false }, updatedAt: new Date('2026-12-01T00:00:00Z') })
+
+  it('dos pedidos seguidos calculan el ranking una sola vez', async () => {
+    mockWorkspace('member')
+    prisma.game.findMany.mockResolvedValue([liveGame()])
+    prisma.gameVote.findMany.mockResolvedValue([])
+    prisma.workspaceMember.findMany.mockResolvedValue(members)
+
+    for (let i = 0; i < 2; i++) {
+      await request(app).get('/api/gamification/active').set('Authorization', authHeader(1, 'member')).set('X-Workspace', SLUG)
+    }
+    // rankablePeople corre una vez por cálculo del ranking.
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('votar descarta el ranking guardado: el siguiente pedido ya cuenta el voto', async () => {
+    mockWorkspace('member')
+    prisma.game.findMany.mockResolvedValue([liveGame()])
+    prisma.game.findFirst.mockResolvedValue(liveGame())
+    prisma.workspaceMember.findMany.mockResolvedValue(members)
+    prisma.workspaceMember.findUnique.mockImplementation(({ where }) => Promise.resolve(
+      where.workspaceId_userId.userId === 1
+        ? { workspaceId: WS, userId: 1, role: 'member', active: true }
+        : { workspaceId: WS, userId: 2, role: 'member', active: true }))
+    prisma.gameVote.findMany.mockResolvedValue([])
+    prisma.gameVote.upsert.mockResolvedValue({})
+
+    await request(app).get('/api/gamification/active').set('Authorization', authHeader(1, 'member')).set('X-Workspace', SLUG)
+
+    prisma.gameVote.findMany.mockResolvedValue([{ gameId: 5, voterId: 1, targetUserId: 2 }])
+    const vote = await request(app).post('/api/gamification/games/5/vote')
+      .set('Authorization', authHeader(1, 'member')).set('X-Workspace', SLUG).send({ targetUserId: 2 })
+    expect(vote.status).toBe(200)
+
+    const res = await request(app).get('/api/gamification/active').set('Authorization', authHeader(1, 'member')).set('X-Workspace', SLUG)
+    const ana = res.body.games[0].leaderboard.subjects.find((s) => s.label === 'Ana')
+    expect(ana.score).toBe(1)
+  })
+})
+
+describe('gamification:changed (auditoría 7.5)', () => {
+  const changes = () => emitTo.mock.calls.filter(([, event]) => event === 'gamification:changed')
+
+  it('cerrar un juego avisa al workspace solo con el id', async () => {
+    mockWorkspace('admin')
+    prisma.game.findFirst.mockResolvedValue(voteGame())
+    prisma.gameVote.findMany.mockResolvedValue([])
+    prisma.workspaceMember.findMany.mockResolvedValue([])
+    prisma.game.update.mockResolvedValue(voteGame({ status: 'finished', finishedAt: new Date() }))
+
+    const res = await request(app).post('/api/gamification/games/5/finish')
+      .set('Authorization', authHeader(1, 'admin')).set('X-Workspace', SLUG)
+
+    expect(res.status).toBe(200)
+    expect(changes()).toEqual([[`workspace:${WS}`, 'gamification:changed', { gameId: 5 }]])
+  })
+
+  it('editar un borrador que sigue siendo borrador no avisa a nadie', async () => {
+    mockWorkspace('admin')
+    prisma.game.findFirst.mockResolvedValue(voteGame({ status: 'draft' }))
+    prisma.game.update.mockResolvedValue(voteGame({ status: 'draft', title: 'Otro' }))
+
+    const res = await request(app).patch('/api/gamification/games/5')
+      .set('Authorization', authHeader(1, 'admin')).set('X-Workspace', SLUG).send({ title: 'Otro' })
+
+    expect(res.status).toBe(200)
+    expect(changes()).toEqual([])
+  })
+
+  it('lanzar un borrador sí avisa', async () => {
+    mockWorkspace('admin')
+    prisma.game.findFirst.mockResolvedValue(voteGame({ status: 'draft' }))
+    prisma.game.update.mockResolvedValue(voteGame({ status: 'active' }))
+    prisma.workspaceMember.findMany.mockResolvedValue([])
+
+    await request(app).patch('/api/gamification/games/5')
+      .set('Authorization', authHeader(1, 'admin')).set('X-Workspace', SLUG).send({ status: 'active' })
+
+    expect(changes()).toEqual([[`workspace:${WS}`, 'gamification:changed', { gameId: 5 }]])
+  })
+})
 
 describe('GET /api/gamification/active — votación en curso', () => {
   it('oculta los puntajes y no expone score por candidato', async () => {

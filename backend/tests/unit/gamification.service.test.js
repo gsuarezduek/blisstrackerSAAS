@@ -1,4 +1,5 @@
 jest.mock('../../src/lib/prisma', () => ({
+  $queryRaw:            jest.fn(),
   workspace:            { findUnique: jest.fn() },
   workspaceMember:      { findMany: jest.fn() },
   project:              { findMany: jest.fn() },
@@ -17,13 +18,14 @@ jest.mock('../../src/lib/prisma', () => ({
   facebookSnapshot:     { findMany: jest.fn() },
   analyticsSnapshot:    { findMany: jest.fn() },
   adsSnapshot:          { findMany: jest.fn() },
-  geoAudit:             { findFirst: jest.fn() },
+  geoAudit:             { findFirst: jest.fn(), findMany: jest.fn() },
 }))
 
 const prisma = require('../../src/lib/prisma')
 const {
   isGameVisible, isInRecurringWindow, ymdString, daysInMonth,
   computeLeaderboard, resolveWinner,
+  cachedLeaderboard, invalidateLeaderboard, LEADERBOARD_TTL_MS, _resetLeaderboardCache,
 } = require('../../src/services/gamification.service')
 
 const TZ = 'America/Argentina/Buenos_Aires'
@@ -165,37 +167,39 @@ describe('computeLeaderboard — competencia de marketing (followers_instagram)'
       { id: 10, name: 'Proyecto X' },
       { id: 11, name: 'Proyecto Y' },
     ])
-    // Logs dentro del período (junio): el último es el "end".
-    prisma.instagramFollowerLog.findMany.mockImplementation(({ where }) => {
-      if (where.projectId === 10) return Promise.resolve([
-        { followersCount: 1020, date: '2026-06-01' }, { followersCount: 1150, date: '2026-06-30' },
-      ])
-      return Promise.resolve([
-        { followersCount: 505, date: '2026-06-01' }, { followersCount: 540, date: '2026-06-29' },
-      ])
-    })
-    // Baseline: cierre del período previo (último log anterior al 1 de junio).
-    prisma.instagramFollowerLog.findFirst.mockImplementation(({ where }) =>
-      Promise.resolve(where.projectId === 10 ? { followersCount: 1000 } : { followersCount: 500 }))
+    // Logs dentro del período (junio) de todos los proyectos, en UNA consulta: el
+    // último de cada proyecto es el "end".
+    prisma.instagramFollowerLog.findMany.mockResolvedValue([
+      { projectId: 10, followersCount: 1020, date: '2026-06-01' },
+      { projectId: 11, followersCount: 505, date: '2026-06-01' },
+      { projectId: 11, followersCount: 540, date: '2026-06-29' },
+      { projectId: 10, followersCount: 1150, date: '2026-06-30' },
+    ])
+    // Baseline: cierre del período previo (último log anterior al 1 de junio), uno por proyecto.
+    prisma.$queryRaw.mockResolvedValue([{ projectId: 10, followersCount: 1000 }, { projectId: 11, followersCount: 500 }])
     const lb = await computeLeaderboard(game)
     expect(lb.subjects.map((s) => [s.label, s.score])).toEqual([['Proyecto X', 150], ['Proyecto Y', 40]])
     expect(lb.metric).toMatchObject({ key: 'followers_instagram', growth: true })
+    // Auditoría 7.5: una consulta para todos los proyectos, no una por proyecto.
+    expect(prisma.instagramFollowerLog.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.instagramFollowerLog.findMany.mock.calls[0][0].where.projectId).toEqual({ in: [10, 11] })
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1)
   })
 
   test('sin log previo al período, ancla en el primer log del rango (fallback)', async () => {
     prisma.project.findMany.mockResolvedValue([{ id: 10, name: 'Proyecto X' }])
     prisma.instagramFollowerLog.findMany.mockResolvedValue([
-      { followersCount: 1000, date: '2026-06-01' }, { followersCount: 1150, date: '2026-06-30' },
+      { projectId: 10, followersCount: 1000, date: '2026-06-01' }, { projectId: 10, followersCount: 1150, date: '2026-06-30' },
     ])
-    prisma.instagramFollowerLog.findFirst.mockResolvedValue(null)
+    prisma.$queryRaw.mockResolvedValue([])
     const lb = await computeLeaderboard(game)
     expect(lb.subjects[0].score).toBe(150)
   })
 
   test('proyecto sin datos suficientes queda en 0 con warning', async () => {
     prisma.project.findMany.mockResolvedValue([{ id: 12, name: 'Proyecto Z' }])
-    prisma.instagramFollowerLog.findMany.mockResolvedValue([{ followersCount: 800, date: '2026-06-10' }])
-    prisma.instagramFollowerLog.findFirst.mockResolvedValue(null)
+    prisma.instagramFollowerLog.findMany.mockResolvedValue([{ projectId: 12, followersCount: 800, date: '2026-06-10' }])
+    prisma.$queryRaw.mockResolvedValue([])
     const lb = await computeLeaderboard(game)
     expect(lb.subjects[0].score).toBe(0)
     expect(lb.warnings.length).toBeGreaterThan(0)
@@ -213,8 +217,7 @@ describe('computeLeaderboard — otras métricas de marketing', () => {
 
   test('web_visits suma sesiones del período', async () => {
     prisma.project.findMany.mockResolvedValue([{ id: 10, name: 'X' }, { id: 11, name: 'Y' }])
-    prisma.analyticsSnapshot.findMany.mockImplementation(({ where }) =>
-      Promise.resolve(where.projectId === 10 ? [{ sessions: 300 }] : [{ sessions: 120 }]))
+    prisma.analyticsSnapshot.findMany.mockResolvedValue([{ projectId: 10, sessions: 300 }, { projectId: 11, sessions: 120 }])
     const lb = await computeLeaderboard({ ...base, config: { metric: 'web_visits' } })
     expect(lb.subjects.map((s) => [s.label, s.score])).toEqual([['X', 300], ['Y', 120]])
   })
@@ -225,9 +228,22 @@ describe('computeLeaderboard — otras métricas de marketing', () => {
     expect(lb.subjects.map((s) => [s.label, s.score])).toEqual([['Y', 67], ['X', 42]])
   })
 
+  test('geo_score toma la auditoría más reciente de cada proyecto', async () => {
+    prisma.project.findMany.mockResolvedValue([{ id: 10, name: 'X' }, { id: 11, name: 'Y' }, { id: 12, name: 'Z' }])
+    // Ordenadas de la más nueva a la más vieja, como las pide el servicio.
+    prisma.geoAudit.findMany.mockResolvedValue([
+      { projectId: 11, score: 80, updatedAt: new Date('2026-06-20') },
+      { projectId: 10, score: 55, updatedAt: new Date('2026-06-15') },
+      { projectId: 11, score: 30, updatedAt: new Date('2026-05-01') },
+    ])
+    const lb = await computeLeaderboard({ ...base, config: { metric: 'geo_score' } })
+    expect(lb.subjects.map((s) => [s.label, s.score])).toEqual([['Y', 80], ['X', 55], ['Z', 0]])
+    expect(lb.warnings).toEqual(['Z: sin datos para esta métrica en el período'])
+  })
+
   test('ads_spend suma inversión de la plataforma elegida', async () => {
     prisma.project.findMany.mockResolvedValue([{ id: 10, name: 'X' }])
-    prisma.adsSnapshot.findMany.mockResolvedValue([{ spend: 100.5, clicks: 10, impressions: 1000, ctr: 1 }, { spend: 49.5, clicks: 5, impressions: 500, ctr: 1 }])
+    prisma.adsSnapshot.findMany.mockResolvedValue([{ projectId: 10, spend: 100.5, clicks: 10, impressions: 1000, ctr: 1 }, { projectId: 10, spend: 49.5, clicks: 5, impressions: 500, ctr: 1 }])
     const lb = await computeLeaderboard({ ...base, config: { metric: 'ads_spend', adsPlatform: 'meta_ads' } })
     expect(lb.subjects[0].score).toBe(150)
   })
@@ -298,5 +314,55 @@ describe('resolveWinner', () => {
     prisma.gameTeam.findMany.mockResolvedValue([])
     const w = await resolveWinner({ id: 9, workspaceId: 1, scoring: 'manual', subjectType: 'team' })
     expect(w).toBeNull()
+  })
+})
+
+describe('cachedLeaderboard (auditoría 7.5)', () => {
+  const game = (over = {}) => ({ id: 77, workspaceId: 1, scoring: 'manual', subjectType: 'project', status: 'active', updatedAt: new Date('2026-12-01T00:00:00Z'), ...over })
+
+  beforeEach(() => {
+    _resetLeaderboardCache()
+    prisma.gameScore.findMany.mockReset()
+    prisma.gameScore.findMany.mockResolvedValue([{ subjectId: '1', label: 'A', points: 5 }])
+    prisma.project.findMany.mockResolvedValue([])
+  })
+
+  test('dentro del TTL reutiliza el cálculo, y dos pedidos simultáneos comparten uno', async () => {
+    const t0 = 1_000_000
+    await Promise.all([cachedLeaderboard(game(), t0), cachedLeaderboard(game(), t0)])
+    await cachedLeaderboard(game(), t0 + LEADERBOARD_TTL_MS - 1)
+    expect(prisma.gameScore.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  test('vencido el TTL, recalcula', async () => {
+    const t0 = 1_000_000
+    await cachedLeaderboard(game(), t0)
+    await cachedLeaderboard(game(), t0 + LEADERBOARD_TTL_MS)
+    expect(prisma.gameScore.findMany).toHaveBeenCalledTimes(2)
+  })
+
+  test('si el juego cambió (editado o finalizado), recalcula', async () => {
+    const t0 = 1_000_000
+    await cachedLeaderboard(game(), t0)
+    await cachedLeaderboard(game({ updatedAt: new Date('2026-12-02T00:00:00Z') }), t0 + 1)
+    await cachedLeaderboard(game({ updatedAt: new Date('2026-12-02T00:00:00Z'), status: 'finished' }), t0 + 2)
+    expect(prisma.gameScore.findMany).toHaveBeenCalledTimes(3)
+  })
+
+  test('invalidateLeaderboard descarta lo guardado de ese juego', async () => {
+    const t0 = 1_000_000
+    await cachedLeaderboard(game(), t0)
+    invalidateLeaderboard(77)
+    const lb = await cachedLeaderboard(game(), t0 + 1)
+    expect(prisma.gameScore.findMany).toHaveBeenCalledTimes(2)
+    expect(lb.subjects[0].score).toBe(5)
+  })
+
+  test('un cálculo que falla no queda guardado', async () => {
+    const t0 = 1_000_000
+    prisma.gameScore.findMany.mockRejectedValueOnce(new Error('db'))
+    await expect(cachedLeaderboard(game(), t0)).rejects.toThrow('db')
+    await cachedLeaderboard(game(), t0 + 1)
+    expect(prisma.gameScore.findMany).toHaveBeenCalledTimes(2)
   })
 })

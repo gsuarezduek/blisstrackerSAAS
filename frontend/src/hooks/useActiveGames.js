@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import api from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { useFeatureFlag } from './useFeatureFlag'
+import { connectSocket } from '../lib/socket'
 
 // Estado de los juegos/desafíos activos de Gamification. Lo leen la barra lateral (para
 // el badge "N nuevos"), el panel flotante de mobile y la página /juegos.
@@ -14,15 +15,27 @@ import { useFeatureFlag } from './useFeatureFlag'
 //
 // `notifyActiveGamesChanged()` invalida después de votar o enviar un quiz, para no
 // esperar el próximo tick.
+//
+// Cuando un admin lanza, edita, cierra, borra o reordena un juego, el backend avisa
+// por socket (`gamification:changed`) y se vuelve a pedir en el acto. Por eso el
+// polling pasó de 1 a 5 minutos (auditoría 7.5): queda para lo que cambia solo con
+// el tiempo (la ventana de visibilidad de un juego recurrente) y como red si el
+// socket se cayó.
 
 const TTL_MS  = 45 * 1000
-const POLL_MS = 60 * 1000
+export const POLL_MS = 5 * 60 * 1000
 const EVENT   = 'bliss:active-games-changed'
+const SOCKET_EVENT = 'gamification:changed'
 
 let cache = null        // { userId, at, games }
 let inflight = null
 let timer = null
+let socket = null
 let subscribers = 0
+
+function onSocketChange() {
+  if (cache) fetchGames(cache.userId).catch(() => {})
+}
 
 function fetchGames(userId) {
   if (inflight) return inflight
@@ -80,12 +93,20 @@ export default function useActiveGames() {
 
     subscribers += 1
     if (!timer) timer = setInterval(() => { if (cache) fetchGames(cache.userId).catch(() => {}) }, POLL_MS)
+    if (!socket) {
+      socket = connectSocket()
+      socket?.on(SOCKET_EVENT, onSocketChange)
+    }
 
     return () => {
       alive = false
       window.removeEventListener(EVENT, onChange)
       subscribers -= 1
-      if (subscribers <= 0 && timer) { clearInterval(timer); timer = null }
+      if (subscribers <= 0) {
+        if (timer) { clearInterval(timer); timer = null }
+        socket?.off(SOCKET_EVENT, onSocketChange)
+        socket = null
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flagEnabled, userId])

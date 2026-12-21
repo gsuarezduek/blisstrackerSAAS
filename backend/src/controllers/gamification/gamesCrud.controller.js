@@ -6,6 +6,7 @@ const {
 } = require('../../lib/gameCatalog')
 const { isGameVisible, computeLeaderboard, resolveWinner } = require('../../services/gamification.service')
 const { sendGameFinishedEmail } = require('../../services/email.service')
+const { emitTo } = require('../../lib/socket')
 const {
   tzOf, GAME_SELECT_TEAMS, findGame, shapeGame,
   quizParticipationPoints, reconcileOrphanAnswers,
@@ -111,9 +112,18 @@ async function createGame(req, res, next) {
     // Si nace ya activo, es un lanzamiento: avisar al equipo (fire-and-forget).
     if (game.status === 'active') {
       notifyGameLaunched(req.workspace, game, req.user.userId).catch((e) => console.error('[Gamification] notif lanzamiento:', e.message))
+      announceGamesChanged(req.workspace.id, game.id)
     }
     res.status(201).json({ game: shapeGame(game, { teams: game.teams }) })
   } catch (err) { next(err) }
+}
+
+// Avisa a las pestañas abiertas del workspace que cambió algo que el equipo ve (un
+// juego lanzado, editado, cerrado, borrado o reordenado): el botón flotante vuelve a
+// pedir `/gamification/active` en vez de enterarse en el próximo polling, que por eso
+// pudo pasar de 1 a 5 minutos (auditoría 7.5). Solo el id: lo demás va por HTTP.
+function announceGamesChanged(workspaceId, gameId = null) {
+  emitTo(`workspace:${workspaceId}`, 'gamification:changed', { gameId })
 }
 
 // Notifica in-app a todo el equipo activo (menos quien lo lanzó) cuando un juego pasa a
@@ -292,6 +302,8 @@ async function updateGame(req, res, next) {
     if (isLaunch) {
       notifyGameLaunched(req.workspace, updated, req.user.userId).catch((e) => console.error('[Gamification] notif lanzamiento:', e.message))
     }
+    // Un borrador que sigue siendo borrador no lo ve nadie más que el admin.
+    if (game.status !== 'draft' || updated.status !== 'draft') announceGamesChanged(req.workspace.id, game.id)
     res.json({ game: shapeGame(updated, { teams: updated.teams }) })
   } catch (err) { next(err) }
 }
@@ -319,6 +331,7 @@ async function reorderGames(req, res, next) {
       finalOrder.map((id, i) =>
         prisma.game.update({ where: { id }, data: { sortOrder: i } })),
     )
+    announceGamesChanged(req.workspace.id)
     res.json({ ok: true })
   } catch (err) { next(err) }
 }
@@ -328,6 +341,7 @@ async function deleteGame(req, res, next) {
   try {
     const r = await prisma.game.deleteMany({ where: { id: Number(req.params.id), workspaceId: req.workspace.id } })
     if (r.count === 0) return res.status(404).json({ error: 'Juego no encontrado' })
+    announceGamesChanged(req.workspace.id, Number(req.params.id))
     res.json({ ok: true })
   } catch (err) { next(err) }
 }
@@ -345,6 +359,7 @@ async function finishGame(req, res, next) {
     })
     // Notificar al equipo por email (fire-and-forget: nunca bloquea ni rompe el finish).
     notifyGameFinished(req.workspace, updated, winner).catch((e) => console.error('[Gamification] email ganador:', e.message))
+    announceGamesChanged(req.workspace.id, game.id)
     res.json({ game: shapeGame(updated, { teams: updated.teams }), winner })
   } catch (err) { next(err) }
 }
