@@ -9,6 +9,7 @@ import PasswordInput from '../components/PasswordInput'
 import MfaCodeInput from '../components/MfaCodeInput'
 import { isWorkspaceSubdomain, isPreviewHost, appHost } from '../utils/domain'
 import { handoffUrl } from '../utils/authHandoff'
+import { rememberNextPath } from '../utils/postLoginPath'
 
 // ── Selector de workspace post-login ──────────────────────────────────────────
 
@@ -308,6 +309,10 @@ export default function Login2() {
   }
 
   if (!isWorkspaceSubdomain()) return <RootLogin />
+
+  // Adónde volver después de entrar: el cruce al login central es a otro dominio,
+  // así que la ruta queda en sessionStorage de este subdominio (utils/postLoginPath.js).
+  rememberNextPath(new URLSearchParams(window.location.search).get('next'))
 
   // En subdominio de workspace → redirigir al login central, que vive en el host de la
   // app (`app.blisstracker.app`). Antes era el dominio raíz; ese ahora es el sitio

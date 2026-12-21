@@ -1,5 +1,7 @@
 import axios from 'axios'
 import { isWorkspaceSubdomain, workspaceSlugFromHostname } from '../utils/domain'
+import { SESSION_CODES, waitForSession } from '../lib/sessionExpiry'
+import { loginPathFor } from '../utils/postLoginPath'
 
 // Rutas que no requieren sesión (espejo de las rutas públicas de App.jsx). Un 401
 // disparado en una de estas páginas (ej: AuthContext validando un JWT viejo/vencido
@@ -44,14 +46,23 @@ api.interceptors.request.use(config => {
 api.interceptors.response.use(
   res => res,
   err => {
-    if (err.response?.status === 401) {
-      localStorage.removeItem('token')
-      // Solo redirigir al login desde subdominios de workspace, y nunca desde una
-      // página explícitamente pública (ej. el link de informe del cliente): ese 401
-      // puede venir de un JWT viejo/vencido que quedó en el navegador de una sesión
-      // anterior — no significa que la página actual requiera login.
-      if (isWorkspaceSubdomain() && !isPublicPagePath()) {
-        window.location.href = '/login'
+    const config = err.config || {}
+    if (err.response?.status === 401 && !config.skipAuthRedirect) {
+      const code = err.response?.data?.code
+      const sentSession = !!config.headers?.Authorization
+      const inApp = isWorkspaceSubdomain() && !isPublicPagePath()
+      // Venció la sesión con la que se estaba trabajando: no se recarga la página.
+      // El pedido espera a que la persona reingrese (SessionExpiredModal) y se
+      // reintenta con el token nuevo — ver lib/sessionExpiry.js.
+      if (inApp && sentSession && SESSION_CODES.includes(code) && !config._sessionRetry) {
+        return waitForSession().then(() => api.request({ ...config, _sessionRetry: true }))
+      }
+      // Sin sesión (o un 401 de sesión fuera de la app): como siempre. Nunca desde una
+      // página pública (ej. el link de informe del cliente): ese 401 puede venir de un
+      // JWT viejo que quedó en el navegador, no de que la página pida login.
+      if (SESSION_CODES.includes(code) || code === 'NO_SESSION') {
+        localStorage.removeItem('token')
+        if (inApp) window.location.href = loginPathFor(window.location)
       }
     }
     // Pago vencido: el backend bloquea toda escritura. Empujamos a Facturación

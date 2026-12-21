@@ -36,7 +36,9 @@ class ErrorBoundary extends React.Component {
 }
 import { getWorkspaceSlug } from './api/client'
 import GlobalShortcuts from './components/GlobalShortcuts'
+import { loginPathFor } from './utils/postLoginPath'
 import ForgottenSessionReview from './components/ForgottenSessionReview'
+import SessionExpiredModal from './components/SessionExpiredModal'
 
 // Eager: micro-páginas del flujo OAuth/auth (chicas y sensibles a la confiabilidad
 // en popups; no queremos un fetch de chunk en medio del handshake).
@@ -121,27 +123,48 @@ function RedirectProject() {
   return <Navigate to={`/proyectos/${encodeURIComponent(id)}${search}${hash}`} replace />
 }
 
+// Validando la sesión. Si el servidor no responde, se dice (y AuthContext reintenta solo).
+function AuthPending() {
+  const { connectionLost } = useAuth()
+  if (!connectionLost) return <LoadingSpinner size="lg" fullPage />
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-6">
+      <div className="text-center space-y-3" role="status">
+        <LoadingSpinner size="lg" />
+        <p className="font-medium text-gray-800 dark:text-gray-100">Reintentando conexión…</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400">No pudimos comunicarnos con el servidor. Tu sesión sigue abierta.</p>
+      </div>
+    </div>
+  )
+}
+
+// Sin sesión: al login, recordando adónde iba (utils/postLoginPath.js).
+function LoginRedirect() {
+  const location = useLocation()
+  return <Navigate to={loginPathFor(location)} replace />
+}
+
 function PrivateRoute({ children }) {
   const { user, loading, workspaceSuspended } = useAuth()
-  if (loading) return <LoadingSpinner size="lg" fullPage />
+  if (loading) return <AuthPending />
   if (workspaceSuspended) return <WorkspaceSuspendedScreen />
-  return user ? children : <Navigate to="/login" replace />
+  return user ? children : <LoginRedirect />
 }
 
 function AdminRoute({ children }) {
   const { user, loading, workspaceSuspended } = useAuth()
-  if (loading) return <LoadingSpinner size="lg" fullPage />
+  if (loading) return <AuthPending />
   if (workspaceSuspended) return <WorkspaceSuspendedScreen />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LoginRedirect />
   if (!user.isAdmin) return <Navigate to="/" replace />
   return children
 }
 
 function SuperAdminRoute({ children }) {
   const { user, loading, workspaceSuspended } = useAuth()
-  if (loading) return <LoadingSpinner size="lg" fullPage />
+  if (loading) return <AuthPending />
   if (workspaceSuspended) return <WorkspaceSuspendedScreen />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LoginRedirect />
   if (!user.isSuperAdmin) return <Navigate to="/" replace />
   return children
 }
@@ -149,9 +172,9 @@ function SuperAdminRoute({ children }) {
 // Módulo Ventas: acceden admins/owners y el equipo comercial (user.isSales).
 function SalesRoute({ children }) {
   const { user, loading, workspaceSuspended } = useAuth()
-  if (loading) return <LoadingSpinner size="lg" fullPage />
+  if (loading) return <AuthPending />
   if (workspaceSuspended) return <WorkspaceSuspendedScreen />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LoginRedirect />
   if (!user.isAdmin && !user.isSales) return <Navigate to="/" replace />
   return children
 }
@@ -161,9 +184,9 @@ function SalesRoute({ children }) {
 // por rol — decisión explícita, ver backend/src/lib/moduleAccess.js.
 function RRHHRoute({ children }) {
   const { user, loading, workspaceSuspended } = useAuth()
-  if (loading) return <LoadingSpinner size="lg" fullPage />
+  if (loading) return <AuthPending />
   if (workspaceSuspended) return <WorkspaceSuspendedScreen />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LoginRedirect />
   if (!user.isAdmin && !user.moduleAccess?.rrhh) return <Navigate to="/" replace />
   return children
 }
@@ -173,9 +196,9 @@ function RRHHRoute({ children }) {
 // diferencia de EOS/Gamification.
 function FinanceRoute({ children }) {
   const { user, loading, workspaceSuspended } = useAuth()
-  if (loading) return <LoadingSpinner size="lg" fullPage />
+  if (loading) return <AuthPending />
   if (workspaceSuspended) return <WorkspaceSuspendedScreen />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LoginRedirect />
   if (!user.isAdmin && !user.moduleAccess?.finanzas) return <Navigate to="/" replace />
   return children
 }
@@ -261,6 +284,7 @@ export default function App() {
         </React.Suspense>
         <GlobalShortcuts />
         <ForgottenSessionReview />
+        <SessionExpiredModal />
       </BrowserRouter>
     </VoiceCallProvider>
     </ChatProvider>

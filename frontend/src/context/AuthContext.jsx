@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect } from 'react'
 import api from '../api/client'
 import { clearAllActiveProjects } from './ProjectContext'
 import { handoffUrl } from '../utils/authHandoff'
+import { startSessionRefresh } from '../lib/sessionRefresh'
 
 const AuthContext = createContext(null)
 
@@ -17,24 +18,55 @@ export function AuthProvider({ children }) {
   // cualquier miembro (no sólo escrituras). No es un token inválido — no lo borramos.
   const [workspaceSuspended, setWorkspaceSuspended] = useState(false)
 
+  // Sin respuesta del servidor (red caída, 5xx) al validar el token: no es una sesión
+  // inválida. Se conserva el token, las rutas muestran "Reintentando conexión" y se
+  // reintenta solo (cada vez más espaciado, y apenas vuelve la red). Solo un 401
+  // real cierra la sesión (auditoría 6.3).
+  const [connectionLost, setConnectionLost] = useState(false)
+
   useEffect(() => {
-    const token = localStorage.getItem('token')
-    if (token) {
-      api.get('/auth/me')
-        .then(r => setUser(r.data))
-        .catch(err => {
-          if (err.response?.data?.code === 'WORKSPACE_SUSPENDED') {
-            setWorkspaceSuspended(true)
-          } else if (err.response?.status === 401) {
-            localStorage.removeItem('token')
-          }
-          // Otros errores (red, 5xx transitorio): dejamos el token — no es una sesión inválida.
+    if (!localStorage.getItem('token')) { setLoading(false); return }
+    let cancelled = false
+    let timer = null
+    let attempt = 0
+
+    function check() {
+      clearTimeout(timer)
+      // skipAuthRedirect: un 401 acá es un token viejo de otra visita — no hay nada en
+      // pantalla que conservar, así que va al login de siempre (no al modal de reingreso).
+      api.get('/auth/me', { skipAuthRedirect: true })
+        .then(r => {
+          if (cancelled) return
+          setUser(r.data); setConnectionLost(false); setLoading(false)
         })
-        .finally(() => setLoading(false))
-    } else {
-      setLoading(false)
+        .catch(err => {
+          if (cancelled) return
+          const status = err.response?.status
+          if (err.response?.data?.code === 'WORKSPACE_SUSPENDED') {
+            setWorkspaceSuspended(true); setConnectionLost(false); setLoading(false)
+          } else if (status && status < 500) {
+            if (status === 401) localStorage.removeItem('token')
+            setConnectionLost(false); setLoading(false)
+          } else {
+            // Red o 5xx: seguir "cargando" y reintentar.
+            setConnectionLost(true)
+            attempt += 1
+            timer = setTimeout(check, Math.min(30000, 2000 * 2 ** (attempt - 1)))
+          }
+        })
     }
+    function onOnline() { attempt = 0; check() }
+
+    check()
+    window.addEventListener('online', onOnline)
+    return () => { cancelled = true; clearTimeout(timer); window.removeEventListener('online', onOnline) }
   }, [])
+
+  // Renovación silenciosa del token mientras haya sesión y actividad (lib/sessionRefresh.js).
+  useEffect(() => {
+    if (!user?.id) return
+    return startSessionRefresh()
+  }, [user?.id])
 
   // Recupera la preferencia de "ver como miembro" cuando se conoce el usuario.
   useEffect(() => {
@@ -145,7 +177,7 @@ export function AuthProvider({ children }) {
       user: effectiveUser, loading, login, loginWithGoogle, loginWithToken,
       switchWorkspace, logout, updateUser,
       realIsAdmin, viewAsMember, toggleViewAsMember,
-      workspaceSuspended,
+      workspaceSuspended, connectionLost,
     }}>
       {children}
     </AuthContext.Provider>

@@ -11,6 +11,7 @@ import axios from 'axios'
 import { useAuth } from '../context/AuthContext'
 import api from '../api/client'
 import BlissLogo from '../components/BlissLogo'
+import { takeNextPath } from '../utils/postLoginPath'
 
 // El código es de un solo uso. En desarrollo React monta el efecto dos veces
 // (StrictMode) y el segundo canje llegaría vencido y sacaría la sesión que
@@ -45,7 +46,7 @@ export default function AuthCallback() {
         const me = await api.get('/auth/me')
         await loginWithToken(data.token, me.data)
         api.post('/auth/record-login').catch(() => {})
-        navigate('/', { replace: true })
+        navigate(takeNextPath() || '/', { replace: true })
       })
       .catch(() => {
         localStorage.removeItem('token')

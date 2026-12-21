@@ -23,3 +23,30 @@
 **Secretos de la cuenta fuera de toda consulta (desde 12/2026).** `lib/prisma.js` crea el cliente con `omit: { user: { password: true, totpSecret: true } }` (preview `omitApi`, Prisma 5.22): ninguna consulta los trae, tampoco por `include: { user: true }`, `findMany`, `create` o dentro de una transacción (verificado contra Postgres). Así un `findFirst` sin `select` seguido de `res.json({ ...user })` ya no puede filtrar el hash ni el secret, que es lo que hacía el alta directa de miembros eliminada en esa misma tanda. Quien los necesita los pide con `omit: WITH_SECRETS` (`lib/userSecrets.js`): login, `verifyMfa`, reset, login con Google, aceptar una invitación, registro, `requirePassword` y `confirm` del 2FA, y las tres re-autenticaciones del perfil. Un `select` que los nombra también los trae (`mfa.status`, `buildProfileResponse`). **Fallan cerrado:** `checkPassword`, `hasMfa` y `readSecret` tiran un error si el campo no vino (la clave falta en el objeto; sin 2FA es la clave presente con `null`). Sin eso, un `totpSecret` olvidado se leería como "no tiene 2FA" y el login lo saltearía en silencio, y con Prisma mockeado ningún test lo notaría. Por eso los usuarios de ejemplo de los tests llevan `totpSecret: null` explícito. `checkPassword` además devuelve `false` (y no un 500 de bcrypt) para una cuenta sin contraseña.
 
 Ver también "Invariante de los JWT" en `backend/CLAUDE.md`.
+
+
+## Sesión: renovación, vencimiento y reconexión (auditoría fase 6, dic 2026)
+
+**Token de sesión único: `lib/sessionToken.js` `signSessionToken(user, member, workspace, { authAt })`.** Antes había cuatro copias del `jwt.sign` (login, aceptar invitación, registrar workspace, cambiar contraseña). Dura 12 h y lleva `authAt`: el momento del último ingreso **real** (contraseña, Google, código del 2FA). Un token viejo sin `authAt` usa su `iat`.
+
+**Renovación silenciosa (decisión del dueño: en silencio, tope de 30 días).** `POST /api/auth/refresh` (solo `auth`, sin `X-Workspace`) re-emite el token con el mismo `authAt`, releyendo de la base el rol y el equipo del miembro (si cambiaron, el token nuevo los trae). Rechaza:
+- 401 `SESSION_MAX_AGE` si pasaron 30 días desde `authAt` (`MAX_SESSION_DAYS`). El token nunca vence después del tope: `exp = min(ahora + 12 h, authAt + 30 d)`.
+- 401 `SESSION_EXPIRED` si el miembro está inactivo o ya no está en el workspace. Una sesión revocada (cambio de contraseña, `sessionValidAfter`) la frena el middleware `auth`.
+- 403 la sesión de soporte (impersonación, 2 h fijas) y los tokens internos del MCP.
+
+`switch-workspace` conserva el `authAt`, así que cambiar de workspace no estira el tope. Cambiar la contraseña sí es un ingreso nuevo.
+
+Frontend: `lib/sessionRefresh.js`, arrancado por `AuthContext` mientras hay usuario. Cada minuto, y al volver a la pestaña, renueva si falta menos de una hora para vencer **y** hubo actividad (mouse, teclado, scroll) en la última media hora. Una pestaña olvidada no mantiene la sesión viva. Antes de guardar el token nuevo verifica que el de `localStorage` siga siendo el mismo (logout u otra cuenta en otra pestaña).
+
+**Sesión vencida sin perder la pantalla (`lib/sessionExpiry.js` + `components/SessionExpiredModal.jsx`).** El middleware `auth` marca sus 401 con `code`: `NO_SESSION`, `SESSION_INVALID` (firma o vencimiento) o `SESSION_EXPIRED` (revocada). Si un pedido de la app vuelve con un código de sesión, el interceptor de `api/client.js` no borra nada ni recarga:
+- el pedido queda en espera y se avisa una vez (`bliss:session-expired`);
+- el modal pide contraseña, y el código si la cuenta tiene 2FA (`/auth/login` con `X-Workspace` y `/auth/mfa/verify`);
+- `resumeSession` guarda el token y reintenta lo que estaba en espera.
+
+Si reingresa otra persona, recarga al inicio. "Entro con Google / ir al login" va al login de siempre: Google no acepta el subdominio como origen. Un reingreso en otra pestaña destraba esta por el evento `storage`. Los 401 **sin** código de sesión (contraseña mal en un login o en una invitación) ya no borran el token ni redirigen: los maneja quien llamó. `config.skipAuthRedirect` deja el 401 a cargo de quien llama (renovación, chequeo inicial, el propio modal).
+
+**Abrir la app con el token de ayer** no muestra el modal, porque no hay nada que conservar. `AuthContext` valida con `/auth/me` (`skipAuthRedirect`): un 401 borra el token y los guards mandan al login. Si el servidor no responde (red o 5xx), conserva el token, los guards muestran "Reintentando conexión…" (`AuthPending` en `App.jsx`) y reintenta solo: 2 s, 4 s, 8 s… hasta 30 s, y enseguida al evento `online`.
+
+**Volver adonde estaba (`utils/postLoginPath.js`).** Los guards y "ir al login" mandan a `/login?next=<ruta>`. Login2 en el subdominio la guarda en `sessionStorage` antes de cruzar al login central, que está en otro dominio. Al volver por `/auth?code=`, `AuthCallback` navega ahí. Solo se aceptan rutas internas: una sola `/` inicial, sin esquema, sin `\` y nunca `/login`, `/auth` ni `/oauth`. Se validan al guardar y al leer.
+
+Tests: backend `tests/integration/sessionRefresh.test.js`; frontend `tests/api/sessionInterceptor.test.js`, `tests/lib/sessionRefresh.test.js`, `tests/utils/postLoginPath.test.js`, `tests/components/sessionExpiredModal.test.jsx`, `tests/context/authConnection.test.jsx`.
