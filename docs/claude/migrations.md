@@ -91,3 +91,6 @@ Valor nuevo `CONTENT_CLIENT_COMMENT` en `NotificationType` (el cliente dejó un 
 
 ### `content_comment_client_notified_at`
 `ContentComment.clientNotifiedAt` (`TIMESTAMP`, nullable) + índice `(visibility, clientNotifiedAt)`: cola del email agrupado al cliente por las respuestas del equipo. Backfill: lo que el equipo ya le había escrito al cliente (vía MCP) se marca como avisado con su `createdAt`, para que el primer tick del cron no mande mails viejos. Ver `contenido.md` → "Conversación con el cliente".
+
+### `20261220120000_add_exchange_rate_month`
+Tabla `ExchangeRateMonth` (`kind`, `month` "YYYY-MM", `average` Decimal(20,8), `days`, `firstDate`, `lastDate`, `fetchedAt`; único `(kind, month)`): el promedio mensual del dólar blue para el total integrado en pesos de Finanzas. Global, sin `workspaceId`. Nace vacía: la llena `lib/dollarRates.js` la primera vez que alguien la pide. Ver `finanzas.md`.

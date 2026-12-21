@@ -4,6 +4,8 @@ import { fmtMoney } from '../../utils/format'
 import MovementsFilterBar, { emptyMovementFilters, movementDateParams } from './MovementsFilterBar'
 import MovementsTable from './MovementsTable'
 import EditMovementModal from './EditMovementModal'
+import { needsIntegratedTotal, usdMonths, integratedTotal } from './integratedTotal'
+import { monthLabel } from './financeMonths'
 
 // Pestaña Ingresos/Egresos (sección 4.1) — mismo componente para ambas,
 // filtrado por `type`. `accounts/categories/items/taxes` llegan ya cargados
@@ -23,6 +25,22 @@ export default function MovementsTab({ type, accounts, categories, items, taxes,
   }, [type, filters])
 
   useEffect(() => { load() }, [load, refreshKey])
+
+  // Dólar blue promedio de cada mes con movimientos en dólares, solo si el
+  // período mezcla pesos y dólares (ver integratedTotal.js). `null` mientras
+  // carga, `false` si no se pudo obtener.
+  const [rates, setRates] = useState(null)
+  const showIntegrated = needsIntegratedTotal(movements)
+  const monthsKey = showIntegrated ? usdMonths(movements).join(',') : ''
+  useEffect(() => {
+    if (!monthsKey) return
+    let cancelled = false
+    setRates(null)
+    api.get('/finanzas/dollar-rates', { params: { months: monthsKey } })
+      .then(res => { if (!cancelled) setRates(res.data.rates) })
+      .catch(() => { if (!cancelled) setRates(false) })
+    return () => { cancelled = true }
+  }, [monthsKey])
 
   function handleSaved() {
     setEditing(null)
@@ -57,6 +75,7 @@ export default function MovementsTab({ type, accounts, categories, items, taxes,
             ) : (
               <p className="text-xl font-bold text-gray-900 dark:text-white">{movements ? fmtMoney(0, 'ARS') : '—'}</p>
             )}
+            {showIntegrated && <IntegratedTotalLine movements={movements} rates={rates} />}
             {Object.keys(withholdingsByCurrency).length > 0 && (
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                 Retenciones sufridas: {Object.entries(withholdingsByCurrency).map(([cur, amt]) => fmtMoney(amt, cur)).join(' · ')}
@@ -77,6 +96,40 @@ export default function MovementsTab({ type, accounts, categories, items, taxes,
         <EditMovementModal movement={editing} accounts={accounts} categories={categories} items={items} taxes={taxes}
           onClose={() => setEditing(null)} onSaved={handleSaved} />
       )}
+    </div>
+  )
+}
+
+const shortMonth = key => monthLabel(key).replace(/^(\S{3})\S*/, m => m.slice(0, 3).toLowerCase())
+
+// "Integrado en pesos: $ X" + con qué dólar se convirtió. Con un solo mes dice
+// la cotización; con varios, el detalle va en el title (no entra en una línea).
+function IntegratedTotalLine({ movements, rates }) {
+  if (rates === null) return <p className="text-sm text-gray-400 mt-1">Integrado en pesos: calculando…</p>
+  if (rates === false) return <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">No se pudo obtener la cotización del dólar blue para el total integrado.</p>
+
+  const { total, months, missing, excluded } = integratedTotal(movements, rates)
+  if (total === null) {
+    return <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Sin cotización del dólar blue para {missing.map(monthLabel).join(', ')}: no se puede integrar el total.</p>
+  }
+
+  const detail = months.map(r => `${monthLabel(r.month)}: $ ${Number(r.rate).toLocaleString('es-AR', { maximumFractionDigits: 2 })}${r.partial ? ' (lo que va del mes)' : ''}${r.estimatedFrom ? ` (todavía sin cotización, se usó la de ${monthLabel(r.estimatedFrom)})` : ''}`).join('\n')
+  let how
+  if (months.length === 1) {
+    const r = months[0]
+    how = r.estimatedFrom
+      ? `USD al blue promedio de ${shortMonth(r.estimatedFrom)} (${shortMonth(r.month)} todavía sin cotización): ${fmtMoney(r.rate, 'ARS')}`
+      : `USD al blue promedio de ${shortMonth(r.month)}${r.partial ? ' (lo que va del mes)' : ''}: ${fmtMoney(r.rate, 'ARS')}`
+  } else {
+    how = `USD al blue promedio de cada mes (${shortMonth(months[0].month)} a ${shortMonth(months[months.length - 1].month)})`
+  }
+
+  return (
+    <div className="mt-1" title={detail}>
+      <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">Integrado en pesos: {fmtMoney(total, 'ARS')}</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        {how}{excluded.length > 0 ? ` · sin ${excluded.join(', ')}` : ''}
+      </p>
     </div>
   )
 }

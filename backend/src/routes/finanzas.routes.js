@@ -16,6 +16,7 @@ const checks        = require('../controllers/finanzas/checks.controller')
 const fundValuations = require('../controllers/finanzas/fundValuations.controller')
 const balances       = require('../controllers/finanzas/balances.controller')
 const summary        = require('../controllers/finanzas/summary.controller')
+const dollarRates    = require('../controllers/finanzas/dollarRates.controller')
 const customers      = require('../controllers/finanzas/customers.controller')
 const invoices       = require('../controllers/finanzas/invoices.controller')
 const libroIva       = require('../controllers/finanzas/libroIva.controller')
@@ -136,6 +137,8 @@ router.get('/summary/chart',         summary.getChart)
 router.get('/summary/entities',      summary.getEntities)
 router.get('/summary/invoicing',     summary.getInvoicing)
 router.get('/first-month',           summary.getFirstMonth)
+// Dólar blue, promedio por mes (total "Integrado" en pesos de Ingresos/Egresos).
+router.get('/dollar-rates',          dollarRates.listDollarRates)
 
 // Clientes (4.4/4.5) — abierto a cualquiera con acceso al módulo.
 router.get('/customers',             customers.listCustomers)

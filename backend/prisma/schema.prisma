@@ -6473,6 +6473,24 @@ model FinanceAiSummary {
   generatedAt DateTime
 }
 
+// Promedio mensual de una cotización pública del dólar (hoy solo el blue, la
+// venta), para mostrar en pesos un total que mezcla ARS y USD (Finanzas →
+// Ingresos/Egresos). Es dato de referencia, el mismo para todos los
+// workspaces: por eso NO tiene workspaceId. Lo llena y lo refresca
+// lib/dollarRates.js desde api.argentinadatos.com, sin cron.
+model ExchangeRateMonth {
+  id        Int      @id @default(autoincrement())
+  kind      String // 'blue'
+  month     String // 'YYYY-MM'
+  average   Decimal  @db.Decimal(20, 8) // promedio de la venta de los días con cotización
+  days      Int // días con cotización que entran en el promedio
+  firstDate String // 'YYYY-MM-DD', primer día con cotización del mes
+  lastDate  String // último día con cotización (en el mes en curso, "hasta hoy")
+  fetchedAt DateTime @default(now())
+
+  @@unique([kind, month])
+}
+
 // Auditoría genérica campo-a-campo para todas las entidades editables de
 // Finanzas (ver lib/financeAudit.js). `changes` solo se llena en 'update'.
 model FinanceAuditLog {
