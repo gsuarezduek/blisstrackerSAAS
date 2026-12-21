@@ -1334,12 +1334,22 @@ model TaskRecurrence {
   @@index([userId, active])
 }
 
+// Un tramo de trabajo de una tarea (de iniciar/reanudar a pausar/completar). Es la
+// fuente de las horas trabajadas desde el 1/12/2026 (lib/timeMetrics.js `taskMins`),
+// con tope de 10 h por sesión salvo que la persona la haya revisado. Índice único
+// parcial "one_open_session_per_task" (en la migración, Prisma no lo expresa): una
+// sola sesión abierta (`endedAt` null) por tarea.
 model TaskSession {
-  id        Int       @id @default(autoincrement())
-  taskId    Int
-  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  startedAt DateTime
-  endedAt   DateTime?
+  id         Int       @id @default(autoincrement())
+  taskId     Int
+  task       Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  startedAt  DateTime
+  endedAt    DateTime?
+  // La cerró el sistema (cron de medianoche), no la persona: su fin no es confiable.
+  autoClosed Boolean   @default(false)
+  // La persona dijo cuánto trabajó en esta sesión (aviso "quedó corriendo"): desde
+  // ahí cuenta tal cual, sin el tope de 10 h.
+  reviewedAt DateTime?
 
   @@index([taskId])
   @@index([startedAt])
