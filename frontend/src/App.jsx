@@ -36,6 +36,7 @@ class ErrorBoundary extends React.Component {
 }
 import { getWorkspaceSlug } from './api/client'
 import GlobalShortcuts from './components/GlobalShortcuts'
+import ForgottenSessionReview from './components/ForgottenSessionReview'
 
 // Eager: micro-páginas del flujo OAuth/auth (chicas y sensibles a la confiabilidad
 // en popups; no queremos un fetch de chunk en medio del handshake).
@@ -259,6 +260,7 @@ export default function App() {
         </Routes>
         </React.Suspense>
         <GlobalShortcuts />
+        <ForgottenSessionReview />
       </BrowserRouter>
     </VoiceCallProvider>
     </ChatProvider>

@@ -468,14 +468,24 @@ async function pauseTask(req, res, next) {
     if (!existing || existing.userId !== userId) return res.status(404).json({ error: 'Tarea no encontrada' })
     if (existing.status !== 'IN_PROGRESS') return res.status(400).json({ error: 'Solo se puede pausar una tarea en curso.' })
 
+    // Pausa por inactividad (el navegador la dispara a las 2 h sin actividad): manda
+    // `idleSince`, el último momento con actividad, y la sesión termina ahí — si no,
+    // esas 2 h sin tocar nada contaban como trabajo. Solo se acepta dentro de la
+    // sesión abierta; cualquier otra cosa se ignora y pausa ahora.
     const now = new Date()
+    let endAt = now
+    const idleSince = req.body?.idleSince ? new Date(req.body.idleSince) : null
+    if (idleSince && !Number.isNaN(idleSince.getTime()) && idleSince < now) {
+      const open = await prisma.taskSession.findFirst({ where: { taskId, endedAt: null }, select: { startedAt: true } })
+      if (open && idleSince > new Date(open.startedAt)) endAt = idleSince
+    }
     const [task] = await prisma.$transaction([
       prisma.task.update({
         where: { id: taskId, userId: req.user.userId },
-        data: { status: 'PAUSED', pausedAt: now },
+        data: { status: 'PAUSED', pausedAt: endAt },
         include: taskInclude,
       }),
-      prisma.taskSession.updateMany({ where: { taskId, endedAt: null }, data: { endedAt: now } }),
+      prisma.taskSession.updateMany({ where: { taskId, endedAt: null }, data: { endedAt: endAt } }),
     ])
     await notifyContentPieceTaskChange(task, req.workspace.id)
     res.json(task)

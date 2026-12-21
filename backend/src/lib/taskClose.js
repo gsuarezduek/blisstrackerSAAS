@@ -46,4 +46,19 @@ async function closeOpenSessions(db, taskIds, now = new Date()) {
   await db.taskSession.updateMany({ where: { taskId: { in: taskIds }, endedAt: null }, data: { endedAt: now } })
 }
 
-module.exports = { completionData, closeTask, closeOpenSessions }
+/**
+ * Cron de medianoche: pausa toda tarea en curso y cierra toda sesión abierta. Si una
+ * sesión cruza la medianoche sin cerrarse, el tiempo trabajado (la suma de
+ * TaskSession) se infla con horas no trabajadas. `autoClosed`: la cerró el sistema,
+ * no la persona — al volver, la app le pregunta cuánto trabajó de verdad
+ * (controllers/tasks/sessionReview.controller.js).
+ */
+async function autoPauseAll(db, now = new Date()) {
+  const [{ count }] = await db.$transaction([
+    db.task.updateMany({ where: { status: 'IN_PROGRESS' }, data: { status: 'PAUSED', pausedAt: now } }),
+    db.taskSession.updateMany({ where: { endedAt: null }, data: { endedAt: now, autoClosed: true } }),
+  ])
+  return { count }
+}
+
+module.exports = { completionData, closeTask, closeOpenSessions, autoPauseAll }

@@ -167,6 +167,12 @@ export default function Dashboard() {
     return () => window.removeEventListener('bliss:task-created', onTaskCreated)
   }, [loadToday, user?.id])
 
+  // Corrigió una sesión que había quedado corriendo (ForgottenSessionReview): los minutos cambiaron.
+  useEffect(() => {
+    window.addEventListener('bliss:session-reviewed', loadToday)
+    return () => window.removeEventListener('bliss:session-reviewed', loadToday)
+  }, [loadToday])
+
   // Seguidas + Delegadas. Si un pedido falla, esa lista queda como estaba (en vez de
   // vaciarse en un refresco y perder las novedades). Devuelve las listas frescas (o null).
   const loadSeguimiento = useCallback(() => Promise.all([
@@ -659,10 +665,10 @@ export default function Dashboard() {
   }
 
   // Inactivity detection
-  async function handleAutoPause() {
+  async function handleAutoPause(idleSince) {
     if (!activeTask) return
     try {
-      const { data } = await api.patch(`/tasks/${activeTask.id}/pause`)
+      const { data } = await api.patch(`/tasks/${activeTask.id}/pause`, idleSince ? { idleSince: idleSince.toISOString() } : undefined)
       handleUpdateTask(data)
       localStorage.setItem('autoPaused', String(activeTask.id))
       setAutoPausedTask(data)

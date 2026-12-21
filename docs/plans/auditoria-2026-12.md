@@ -240,7 +240,9 @@ Leer antes `docs/claude/tareas.md` y `docs/claude/agentes-ia.md` (lo que se cobr
 - [ ] **5.5 Comparar antes de cambiar:** script de solo lectura que calcule, para el último mes cerrado, las horas por proyecto y persona con la fórmula vieja y con la nueva. Correrlo contra una copia de la base (no contra producción) y mostrarle al dueño las diferencias más grandes.
 - [x] **5.6 Migrar** Reportes, Productividad, informe mensual, Realtime, email semanal y Dashboard a la función única. El frontend recibe los minutos ya calculados desde el backend en vez de recalcularlos.
   - *Hecho*, salvo un punto: el frontend repite la regla en `utils/format.js` en vez de recibir el número del backend (no hay un serializador único de tareas), con los mismos casos de test de los dos lados. Ver `docs/claude/tareas.md`.
-- [ ] Actualizar `docs/claude/tareas.md` con la regla y la fecha del cambio.
+- [x] **5.7 Sesión que quedó corriendo** (pedido del dueño): el cron de medianoche marca lo que cierra (`autoClosed`); al volver a entrar, la app le pregunta a la persona cuánto trabajó en esas sesiones (y en las de más de 10 h) y la corrige o la confirma (`reviewedAt`, sin tope). Meses cerrados no se tocan. La pausa por inactividad corta la sesión en el último momento con actividad, no 2 h después.
+  - *Hecho.* Ver "Sesión que quedó corriendo" en `docs/claude/tareas.md`.
+- [x] Actualizar `docs/claude/tareas.md` con la regla y la fecha del cambio.
 
 **Listo cuando:** todas las pantallas muestran el mismo número para la misma tarea y el dueño aprobó las diferencias.
 

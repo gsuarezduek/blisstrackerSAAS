@@ -84,6 +84,7 @@ require('./lib/processHandlers').installProcessHandlers({ shutdown })
 
 const cron = require('node-cron')
 const { runCron } = require('./lib/cronLock')
+const { autoPauseAll } = require('./lib/taskClose')
 const { sendAllWeeklyReports }          = require('./services/weeklyReport.service')
 const { updateAllMemories }             = require('./services/insightMemory.service')
 const { saveAllPreviousMonthSnapshots, refreshAllCurrentMonthSnapshots } = require('./services/analyticsSnapshot.service')
@@ -240,21 +241,7 @@ cron.schedule('0 9 * * *', () => runCron('trialLifecycle', 30 * 60 * 1000, async
 cron.schedule('0 0 * * *', () => runCron('autoPause', 10 * 60 * 1000, async () => {
   console.log('[AutoPause] Pausando tareas en curso al cierre del día...')
   try {
-    const prisma = require('./lib/prisma')
-    const now = new Date()
-    // Cerrar las sesiones abiertas además de pausar la tarea: si una sesión cruza la
-    // medianoche sin cerrarse, el tiempo activo (que se calcula sumando TaskSession) se
-    // infla con las horas no trabajadas. Solo las tareas IN_PROGRESS tienen sesión abierta.
-    const [{ count }] = await prisma.$transaction([
-      prisma.task.updateMany({
-        where: { status: 'IN_PROGRESS' },
-        data: { status: 'PAUSED', pausedAt: now },
-      }),
-      prisma.taskSession.updateMany({
-        where: { endedAt: null },
-        data: { endedAt: now },
-      }),
-    ])
+    const { count } = await autoPauseAll(require('./lib/prisma'))
     console.log(count > 0 ? `[AutoPause] ${count} tarea(s) pausada(s).` : '[AutoPause] Sin tareas activas.')
   } catch (err) {
     console.error('[AutoPause] Error al pausar tareas:', err.message)

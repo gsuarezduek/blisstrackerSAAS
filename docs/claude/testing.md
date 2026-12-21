@@ -80,6 +80,8 @@ backend/
       inactiveWorkspaces.test.js          # borrado por inactividad: "inactivo desde" (último ingreso / creación / marca quitada a mano), exentos (billing, Stripe viva, a mano), barrido (apagado cancela marcas, freno por retención de logins, avisos 7 y 1 día una sola vez, levanta marcas) y la verificación final antes de borrar
       googleCalendarRetention.test.js     # Google Calendar: desconectar borra la copia de eventos y desvincula las reuniones empujadas en la misma transacción, sin conexión igual limpia, caídas hace más de 30 días se sueltan
       agentFolders.test.js                # carpetas de agentes: entrar suma con viaFolder sin pisar una fila manual, salir borra solo las viaFolder, entre carpetas del mismo proyecto no toca nada, revocados no entran, vincular/desvincular/cambiar/archivar/desarchivar/borrar, regla de vinculación y unicidad
+      taskClose.test.js                   # cerrar una tarea desde cualquier estado (lib/taskClose.js): la pausa en curso suma a pausedMinutes, la pendiente dura 0, cierra la sesión abierta, una ya completada no se toca
+      workedMinutesRule.test.js           # minutos trabajados (taskMins): override, sesiones con tope de 10 h salvo revisadas, sesión abierta solo si está en curso, lo completado antes del 1/12/2026 y lo sin sesiones con la fórmula vieja — mismos casos que frontend utils/workedMinutes.test.js
     integration/
       contentComments.test.js             # hilo de una pieza (equipo): lista mezclada + clientRecipients (vacío sin portal/Contenido, todos los contactos o solo los que participaron), responder al cliente exige portal y contactos activos, menciones, borrado
       contentPortal.controller.test.js    # portal → Contenido: gating, fuga de comentarios internos, aprobar/pedir cambios, comentario suelto del cliente y su aviso in-app (CONTENT_CLIENT_COMMENT) al equipo, la responsable y quien ya le respondió
@@ -114,6 +116,7 @@ backend/
       taskRewriteSuggestions.test.js      # coach GTD: listar (saca las renombradas a mano), "Usar este texto" renombra (404 ajena, 409 completada o cambiada), "Está bien así" descarta
       taskDueDate.test.js                 # fecha límite: alta (pasada → 400, antes de aparecer → 400, con recurrencia → 400), PATCH /:id/due-date (quien delegó la fija y avisa, el responsable la cambia y avisa, null la quita, ajeno → 403, admin avisa a las dos partes, vía MCP solo el dueño, completada → 409) y la edición general (una vencida conserva su fecha)
       taskCompleteDirect.test.js          # completar directo una pendiente/pausada: no toca la tarea en curso, conserva lo trabajado de la pausada, duración opcional solo en la pendiente, sale de Backlog/Programadas, bloqueada → 400, vía MCP la tarea sigue siendo de quien era y la delegada a "cualquiera" queda del agente que la cierra
+      taskSessionReview.test.js           # sesión que quedó corriendo: el cron de medianoche marca autoClosed, qué se pregunta (cerrada por el sistema ≥30 min o >10 h; propias, humanas, mes abierto), corregir con minutos (0..lo que corrió) o "estuvo bien así", y la pausa por inactividad con idleSince (corta en el último momento con actividad; antes de la sesión, futuro o inválido → ahora)
       taskSearch.test.js                  # búsqueda de tareas: filas recortadas, atajo "open", admin para ver las de otra persona, proyectos privados afuera
       cannibalResolution.test.js          # marcar/desmarcar un conflicto como resuelto (persona y agente), el split abierto/resuelto en la lectura del reporte con los conteos recalculados, y los permisos (canWrite)
       connectionsStatus.test.js           # GET /marketing/connections: los tres estados + reconnectUrl, secciones apagadas, vista de todo el workspace y gate de proyectos privados resuelto en el handler
@@ -152,6 +155,7 @@ frontend/
     utils/
       dueDate.test.js                     # fecha límite: textos de fmtDueDate (hoy/mañana/en 2 días/el viernes/venció ayer/hace N días), semáforo, effectiveDueDate (dueDate o publicación, la más próxima) y los atajos del selector según el día de la semana
       format.test.js                      # incluye fmtPublishDate (hoy/mañana/en 2 días/vencida) y publishToneClass (rojo/naranja/celeste)
+      workedMinutes.test.js               # espejo de taskMins del backend (completedMinutes/activeSeconds): mismos casos que backend tests/unit/workedMinutesRule.test.js
       textSearch.test.js                  # búsqueda sin tildes del lado del browser (normalizeText/matchesSearch/matchesAnyField)
       realtimeView.test.js                # Actividad: agentes trabajando/en reposo, chips por dueño, dueño compartido (el "de X" va una vez en el título), plurales y hora de la jornada
       projectsView.test.js                # listado de Proyectos: abiertas y su desglose, última actividad (hoy/ayer por día calendario, semanas, meses, "sin movimiento" pasados 14 días) y los órdenes (reciente, sin movimiento primero, bloqueadas, destacados)
@@ -193,6 +197,7 @@ frontend/
       googleCalendarReconnectBanner.test.jsx # aviso de Google Calendar caído: nada si está bien o no hay conexión, texto según expired/missing_scope, "Reconectar" llama a onReconnected, muestra el error si vuelve sin permiso, cancelar no es error
       mailingResendPlan.test.jsx        # Mailing → Configuración: tarjeta "Plan de Resend" (gratuito con barras del mes y del día + aviso del tope de 100, pago sin barra diaria, key de solo envío explicada)
       youtubeTermsNote.test.jsx         # conexión de YouTube: linkea los YouTube ToS, la Google Privacy Policy y /privacidad en pestaña aparte (YouTube Developer Policy III.A.1)
+      forgottenSessionReview.test.jsx   # aviso de sesión que quedó corriendo: nada si no hay, horas+minutos → minutos y pasa a la siguiente, no más de lo que corrió, "Estuvo bien así", "Ahora no" la saltea en la pestaña
     pages/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)

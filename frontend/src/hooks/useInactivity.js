@@ -49,7 +49,9 @@ export function useInactivity({ activeTask, onAutoPause }) {
       if (Date.now() - lastActivityRef.current >= INACTIVITY_MS) {
         autoPauseFiredRef.current = true
         sendChromeNotification(activeTask.description)
-        onAutoPauseRef.current?.()
+        // El último momento con actividad: la sesión se corta ahí, no ahora (si no,
+        // las 2 h sin tocar nada contaban como trabajo).
+        onAutoPauseRef.current?.(new Date(lastActivityRef.current))
       }
     }, 30_000)
     return () => clearInterval(t)

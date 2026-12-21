@@ -17,7 +17,7 @@ export default function InactivityModal({
             Tarea pausada por inactividad
           </h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-            La tarea fue pausada automáticamente tras 60 minutos sin actividad.
+            La tarea se pausó sola tras 2 horas sin actividad. Ese rato sin actividad no cuenta como trabajo.
           </p>
           <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mt-2 line-clamp-2">
             "{taskDescription}"
