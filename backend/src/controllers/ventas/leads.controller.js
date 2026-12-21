@@ -8,6 +8,7 @@ const { createProject } = require('../../services/projects.service')
 const { todayString } = require('../../utils/dates')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
 const { attributionForContact } = require('../../services/whatsappAttribution.service')
+const { closeTask } = require('../../lib/taskClose')
 
 // ── Helpers ──────────────────────────────────────────────────
 
@@ -459,8 +460,9 @@ async function resolveAction(req, res, next) {
       await prisma.leadAction.update({ where: { id: action.id }, data: { status: 'done', doneAt: now, doneById: userId } })
 
       if (action.taskId) {
-        await prisma.task.updateMany({ where: { id: action.taskId, status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED', completedAt: now, pausedAt: null } })
-        await prisma.taskSession.updateMany({ where: { taskId: action.taskId, endedAt: null }, data: { endedAt: now } })
+        // Con `closeTask`: si estaba pausada, lo que estuvo parada cuenta como pausa.
+        const task = await prisma.task.findUnique({ where: { id: action.taskId }, select: { id: true, status: true, pausedAt: true, startedAt: true } })
+        if (task) await prisma.$transaction(tx => closeTask(tx, task, { now }))
       }
 
       await logLeadEvent({

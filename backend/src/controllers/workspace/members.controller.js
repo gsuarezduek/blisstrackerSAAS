@@ -5,6 +5,7 @@ const { assertValidMemberRoleAssignment } = require('./_shared')
 const { listEosOwnership, reassignEosOwnership } = require('../../lib/eosOwnership')
 const { releaseCalendarConnection } = require('../../services/googleCalendarRetention.service')
 const { disconnectMemberSockets } = require('../../lib/socket')
+const { closeTask, closeOpenSessions } = require('../../lib/taskClose')
 
 const MEMBER_SELECT = {
   userId: true,
@@ -286,26 +287,31 @@ async function toggleMemberActive(req, res, next) {
 
         // Manejar tareas no completadas del usuario en el workspace
         if (taskAction === 'complete') {
-          await tx.task.updateMany({
-            where: {
-              userId,
-              status: { not: 'COMPLETED' },
-              project: { workspaceId },
-            },
-            data: { status: 'COMPLETED', completedAt: new Date() },
+          // Una por una con `closeTask`: cada tarea suma su propia pausa en curso y
+          // cierra su sesión (antes un updateMany las cerraba con todo el tiempo
+          // parado como trabajo y la sesión abierta).
+          const now = new Date()
+          const open = await tx.task.findMany({
+            where: { userId, status: { not: 'COMPLETED' }, project: { workspaceId } },
+            select: { id: true, status: true, pausedAt: true, startedAt: true },
           })
+          for (const task of open) await closeTask(tx, task, { now })
         } else if (taskAction === 'reassign') {
           const targetId = Number(reassignToUserId)
           // Pausar las IN_PROGRESS antes de reasignar para no dejar la tarea activa
-          // a nombre de otro usuario (que ya podría tener una IN_PROGRESS).
-          await tx.task.updateMany({
-            where: {
-              userId,
-              status: 'IN_PROGRESS',
-              project: { workspaceId },
-            },
-            data: { status: 'PAUSED', pausedAt: new Date() },
+          // a nombre de otro usuario (que ya podría tener una IN_PROGRESS), y cerrar
+          // su sesión: si no, quien la recibe hereda una sesión abierta que suma
+          // tiempo hasta que alguien la toque.
+          const now = new Date()
+          const running = await tx.task.findMany({
+            where: { userId, status: 'IN_PROGRESS', project: { workspaceId } },
+            select: { id: true },
           })
+          await tx.task.updateMany({
+            where: { id: { in: running.map(t => t.id) } },
+            data: { status: 'PAUSED', pausedAt: now },
+          })
+          await closeOpenSessions(tx, running.map(t => t.id), now)
           await tx.task.updateMany({
             where: {
               userId,

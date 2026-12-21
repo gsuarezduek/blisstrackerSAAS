@@ -9,7 +9,8 @@ jest.mock('../../src/lib/prisma', () => {
     user:               { findUnique: jest.fn() },
     workspace:          { findUnique: jest.fn() },
     workspaceMember:    { findUnique: jest.fn(), update: jest.fn() },
-    task:               { updateMany: jest.fn() },
+    task:               { updateMany: jest.fn(), update: jest.fn(), findMany: jest.fn() },
+    taskSession:        { updateMany: jest.fn() },
     project:            { findMany: jest.fn() },
     projectMember:      { deleteMany: jest.fn() },
     projectAgent:       { deleteMany: jest.fn() },
@@ -51,6 +52,7 @@ beforeEach(() => {
   prisma.workspaceMember.update.mockResolvedValue({})
   prisma.user.findUnique.mockResolvedValue({ id: 2, name: 'Bea', email: 'bea@t.com', avatar: null })
   prisma.project.findMany.mockResolvedValue([])
+  prisma.task.findMany.mockResolvedValue([])
   for (const k of EOS) {
     prisma[k].findMany.mockResolvedValue([])
     prisma[k].updateMany.mockResolvedValue({ count: 0 })
@@ -122,5 +124,37 @@ describe('PATCH toggle-active — EOS', () => {
       expect(res.status).toBe(200)
       for (const k of EOS) expect(prisma[k].updateMany).not.toHaveBeenCalled()
     } finally { members[2].active = true }
+  })
+})
+
+// Sus tareas abiertas. Antes "completar" las cerraba con un updateMany que contaba
+// todo el tiempo en pausa como trabajo y dejaba la sesión abierta, y "reasignar"
+// le pasaba a otra persona una sesión todavía corriendo.
+describe('PATCH toggle-active — tareas abiertas', () => {
+  const H = 3600 * 1000
+
+  it('completar: cada tarea con su pausa en curso sumada y su sesión cerrada', async () => {
+    const pausedAt = new Date(Date.now() - 5 * 24 * H)
+    prisma.task.findMany.mockResolvedValue([
+      { id: 10, status: 'PAUSED', pausedAt, startedAt: new Date(pausedAt.getTime() - 30 * 60000) },
+      { id: 11, status: 'PENDING', pausedAt: null, startedAt: null },
+    ])
+    const res = await toggle({ taskAction: 'complete' })
+    expect(res.status).toBe(200)
+    const [paused, pending] = prisma.task.update.mock.calls.map(c => c[0])
+    expect(paused.where).toEqual({ id: 10 })
+    expect(paused.data.status).toBe('COMPLETED')
+    expect(paused.data.pausedMinutes.increment).toBeGreaterThanOrEqual(5 * 24 * 60)
+    expect(pending.data.startedAt).toEqual(expect.any(Date))
+    expect(prisma.taskSession.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { taskId: 10, endedAt: null } }))
+    expect(prisma.task.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'COMPLETED' }) }))
+  })
+
+  it('reasignar: pausa la que estaba en curso y le cierra la sesión antes de pasarla', async () => {
+    prisma.task.findMany.mockResolvedValue([{ id: 20 }])
+    const res = await toggle({ taskAction: 'reassign', reassignToUserId: 3 })
+    expect(res.status).toBe(200)
+    expect(prisma.task.updateMany).toHaveBeenCalledWith({ where: { id: { in: [20] } }, data: { status: 'PAUSED', pausedAt: expect.any(Date) } })
+    expect(prisma.taskSession.updateMany).toHaveBeenCalledWith({ where: { taskId: { in: [20] }, endedAt: null }, data: { endedAt: expect.any(Date) } })
   })
 })

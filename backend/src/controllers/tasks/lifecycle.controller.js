@@ -10,6 +10,7 @@ const { nextOnTaskDone } = require('../../lib/contentCatalog')
 const { maybeAutoFinishMeeting } = require('../../lib/projectMeetingLifecycle')
 const { loadEvent } = require('../../lib/calendarEvents')
 const { startMeetingCore } = require('../calendar.controller')
+const { completionData } = require('../../lib/taskClose')
 const { statusSideEffects, logEvent, emitPieceUpdated } = require('../content/_shared')
 const { taskInclude, assertNoActiveTask, handleActiveTaskConflict, requestAgentId, requestAgentName, assertOwnAgent } = require('./_shared')
 const { parseChecklistInput, checklistCreateData } = require('../../lib/taskChecklist')
@@ -586,13 +587,10 @@ async function completeTask(req, res, next) {
     //   la duración, si se declaró, como minutesOverride.
     // Las dos salen del Backlog y de "Programadas": una tarea completada no puede quedar
     // escondida detrás de una fecha futura ni marcada como depósito.
-    let directData = {}
-    if (existing.status === 'PAUSED') {
-      const pausedMs = existing.pausedAt ? now.getTime() - new Date(existing.pausedAt).getTime() : 0
-      directData = { pausedMinutes: { increment: Math.round(pausedMs / 60000) } }
-    } else if (existing.status === 'PENDING') {
-      directData = { startedAt: now, ...(minutes != null ? { minutesOverride: minutes } : {}) }
-    }
+    // `completionData` (lib/taskClose.js) es el criterio único que comparten todos
+    // los caminos que completan una tarea.
+    let directData = completionData(existing, now)
+    if (existing.status === 'PENDING' && minutes != null) directData.minutesOverride = minutes
     if (direct) directData = { ...directData, isBacklog: false, scheduledFor: null }
     // Delegada a "cualquiera de mis agentes" (agentId null) y cerrada por un agente sin
     // haberla iniciado: queda asignada a quien la cerró, igual que en startTask.

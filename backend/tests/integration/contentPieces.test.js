@@ -82,7 +82,7 @@ beforeEach(() => {
   // $transaction real recibe un array de promesas (los update() ya invocados
   // síncronamente al construir el array); acá alcanza con resolverlo — lo que
   // se verifica en los tests son los argumentos con los que se llamó a cada update.
-  prisma.$transaction.mockResolvedValue([])
+  prisma.$transaction.mockImplementation(arg => (typeof arg === 'function' ? arg(prisma) : Promise.resolve([])))
 })
 
 describe('Contenido — gating del módulo', () => {

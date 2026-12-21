@@ -216,6 +216,8 @@ Leer antes `docs/claude/finanzas.md`.
 
 ## Fase 5 — Una sola forma de calcular horas (Mejora 4)
 
+**Decisiones del dueño (tomadas el 20/12/2026):** tope de **10 h por sesión**; los **meses cerrados no se tocan** (la regla nueva vale para lo completado desde el 1/12/2026). Además, a pedido del dueño: cuando una sesión quedó corriendo (la cerró el sistema o pasó el tope), al volver a entrar la app le pregunta a la persona cuánto trabajó y la corrige (paso 5.7).
+
 **Decisiones del dueño (preguntar antes):**
 1. ¿Cuál es el tope razonable para una sesión olvidada abierta? **Recomendado:** 10 h por sesión, en lugar de 8 h por toda la vida de la tarea.
 2. ¿Se recalculan los informes de meses ya cerrados o solo los nuevos? Los informes mensuales ya enviados a clientes van a mostrar otros números. **Recomendado:** recalcular solo desde el mes en curso y documentar el cambio.
@@ -229,7 +231,7 @@ Leer antes `docs/claude/tareas.md` y `docs/claude/agentes-ia.md` (lo que se cobr
 - Comprobado: 6 h por día durante 3 días dan 8 h; 30 min más 5 días en pausa, cerrada al reasignar, dan 8 h.
 
 **Pasos:**
-- [ ] **5.1 Helper único `closeTask()`** en `lib/` que cierre la sesión abierta, sume la pausa en curso y deje los campos coherentes. Usarlo en los tres caminos malos y en `lifecycle`. Tests de cada camino.
+- [x] **5.1 Helper único `closeTask()`** en `lib/` que cierre la sesión abierta, sume la pausa en curso y deje los campos coherentes. Usarlo en los tres caminos malos y en `lifecycle`. Tests de cada camino.
 - [ ] **5.2 Reparar datos:** script idempotente que cierre las sesiones colgadas de tareas ya completadas (fin = `completedAt`). Correrlo primero en modo simulación y mostrarle al dueño cuántas filas toca.
 - [ ] **5.3 Restricción en la base:** índice único parcial de una sesión abierta por tarea y persona en `TaskSession` (migración). Antes, verificar que no haya duplicados que la hagan fallar.
 - [ ] **5.4 Cálculo único** en `lib/` (por ejemplo, `workedMinutes(sessions, { from, to, capPerSession })`): suma sesiones recortadas al período y aplica el tope por sesión. Revisar si quedan tareas viejas sin sesiones y definir la regla para ellas.

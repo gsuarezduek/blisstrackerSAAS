@@ -2,6 +2,7 @@ const prisma = require('../../lib/prisma')
 const { privateTaskError } = require('../../lib/projectAccess')
 const { todayString } = require('../../utils/dates')
 const { emitPieceUpdated, formatPiece, loadPiece, resolveCtx } = require('./_shared')
+const { closeTask } = require('../../lib/taskClose')
 
 /**
  * POST /api/contenido/projects/:id/pieces/:pid/send-to-dashboard
@@ -68,15 +69,9 @@ async function sendToDashboard(req, res, next) {
     // El tramo anterior quedó sin cerrar (nunca se empezó, o se pausó/bloqueó):
     // se completa solo al hacer el handoff — no debe quedar colgado en el
     // dashboard de alguien que ya no es el responsable de esta pieza.
+    // Con `closeTask`: si estaba pausada, lo que estuvo parada cuenta como pausa.
     if (previousTask && previousTask.status !== 'COMPLETED') {
-      const now = new Date()
-      await prisma.$transaction([
-        prisma.task.update({
-          where: { id: previousTask.id },
-          data:  { status: 'COMPLETED', completedAt: now, pausedAt: null, blockedReason: null },
-        }),
-        prisma.taskSession.updateMany({ where: { taskId: previousTask.id, endedAt: null }, data: { endedAt: now } }),
-      ])
+      await prisma.$transaction(tx => closeTask(tx, previousTask))
     }
 
     // WorkDay de hoy del responsable (crear si falta — mismo patrón que projectMeetings/tasks.create).
