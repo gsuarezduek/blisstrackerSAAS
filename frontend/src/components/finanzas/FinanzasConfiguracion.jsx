@@ -287,6 +287,13 @@ function CategoriesPanel({ categories, onChanged }) {
 // es `tracksAccount` (cuenta corriente: facturas, cobros y saldo); "Activo"
 // es otra cosa — un item inactivo deja de ofrecerse en los selectores pero
 // conserva su historial. Por eso la tabla los muestra en columnas separadas.
+// Ingresos y Egresos van en pestañas (antes eran dos grupos en la misma
+// tabla y había que bajar para encontrar dónde empezaban los egresos).
+const ITEM_TYPE_TABS = [
+  { type: 'income',  label: 'Ingresos' },
+  { type: 'expense', label: 'Egresos' },
+]
+
 const ITEM_KIND_FILTERS = [
   { key: 'all',      label: 'Todos' },
   { key: 'customer', label: 'Clientes' },
@@ -308,6 +315,7 @@ export function itemUsageLabel(item) {
 function ItemsPanel({ items, categories, onChanged }) {
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState('all')
+  const [tab, setTab] = useState('income')
   const [showInactive, setShowInactive] = useState(false)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -330,6 +338,12 @@ function ItemsPanel({ items, categories, onChanged }) {
     && (showInactive || i.active)
     && (kind === 'all' || (kind === 'customer' ? i.tracksAccount : !i.tracksAccount))
   )
+  // El conteo de cada pestaña respeta búsqueda y filtros: así se ve si lo que
+  // se busca está en la otra.
+  const countByType = type => filtered.filter(i => i.category?.type === type).length
+  const visible = filtered.filter(i => i.category?.type === tab)
+  const otherTab = ITEM_TYPE_TABS.find(t => t.type !== tab)
+  const otherCount = countByType(otherTab.type)
 
   function resetForm() {
     setName(''); setCategoryId(''); setTracksAccount(true); setTracksTouched(false); setError('')
@@ -358,6 +372,9 @@ function ItemsPanel({ items, categories, onChanged }) {
     setSaving(true); setError('')
     try {
       await api.post('/finanzas/items', { name: name.trim(), categoryId: Number(categoryId), tracksAccount })
+      // Que el item nuevo quede a la vista aunque sea del otro tipo.
+      const cat = categories.find(c => c.id === Number(categoryId))
+      if (cat) setTab(cat.type)
       resetForm()
       onChanged()
     } catch (err) {
@@ -398,6 +415,21 @@ function ItemsPanel({ items, categories, onChanged }) {
         </div>
       )}
 
+      <div role="tablist" aria-label="Tipo de item" className="mx-4 mb-3 flex gap-4 border-b border-gray-200 dark:border-gray-700">
+        {ITEM_TYPE_TABS.map(t => {
+          const active = tab === t.type
+          const color = t.type === 'income'
+            ? 'border-green-500 text-green-700 dark:text-green-400'
+            : 'border-red-500 text-red-700 dark:text-red-400'
+          return (
+            <button key={t.type} type="button" role="tab" aria-selected={active} onClick={() => setTab(t.type)}
+              className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${active ? color : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}>
+              {t.label} <span className="text-xs font-normal opacity-70">({countByType(t.type)})</span>
+            </button>
+          )
+        })}
+      </div>
+
       <div className="px-4 mb-2 flex flex-col sm:flex-row sm:items-center gap-2">
         <div className="relative sm:w-72">
           <Icon as={Search} size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -431,38 +463,36 @@ function ItemsPanel({ items, categories, onChanged }) {
               <th className="pb-1.5 font-medium text-right sr-only">Editar</th>
             </tr>
           </thead>
-          {[{ type: 'income', label: 'Ingresos' }, { type: 'expense', label: 'Egresos' }].map(({ type, label: groupLabel }) => {
-            const group = filtered.filter(i => i.category?.type === type)
-            if (group.length === 0) return null
-            return (
-              <tbody key={type}>
-                <tr>
-                  <td colSpan={6} className={`pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide ${type === 'income' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{groupLabel} · {group.length}</td>
-                </tr>
-                {group.map(i => (
-                  <tr key={i.id} onClick={() => setModalItem(i)}
-                    className="border-t border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/40">
-                    <td className={`py-2 pr-3 ${i.active ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>{i.name}</td>
-                    <td className="py-2 pr-3 text-gray-500 dark:text-gray-400">{i.category?.name}</td>
-                    <td className="py-2 pr-3">
-                      {i.tracksAccount && <span className="text-[11px] bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300 rounded-full px-2 py-0.5">Cliente</span>}
-                    </td>
-                    <td className="py-2 pr-3 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{itemUsageLabel(i)}</td>
-                    <td className="py-2 pr-3">
-                      {i.active
-                        ? <span className="text-[11px] text-green-600 dark:text-green-400">Activo</span>
-                        : <span className="text-[11px] bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400 rounded-full px-2 py-0.5">Inactivo</span>}
-                    </td>
-                    <td className="py-2 text-right">
-                      <button onClick={e => { e.stopPropagation(); setModalItem(i) }} aria-label={`Editar ${i.name}`}
-                        className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"><Icon as={Pencil} size={14} /></button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            )
-          })}
-          {filtered.length === 0 && <tbody><tr><td colSpan={6} className="text-center text-xs text-gray-400 py-6">{items.length === 0 ? 'Sin items todavía.' : 'Ningún item coincide con el filtro.'}</td></tr></tbody>}
+          <tbody>
+            {visible.map(i => (
+              <tr key={i.id} onClick={() => setModalItem(i)}
+                className="border-t border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                <td className={`py-2 pr-3 ${i.active ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>{i.name}</td>
+                <td className="py-2 pr-3 text-gray-500 dark:text-gray-400">{i.category?.name}</td>
+                <td className="py-2 pr-3">
+                  {i.tracksAccount && <span className="text-[11px] bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300 rounded-full px-2 py-0.5">Cliente</span>}
+                </td>
+                <td className="py-2 pr-3 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{itemUsageLabel(i)}</td>
+                <td className="py-2 pr-3">
+                  {i.active
+                    ? <span className="text-[11px] text-green-600 dark:text-green-400">Activo</span>
+                    : <span className="text-[11px] bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400 rounded-full px-2 py-0.5">Inactivo</span>}
+                </td>
+                <td className="py-2 text-right">
+                  <button onClick={e => { e.stopPropagation(); setModalItem(i) }} aria-label={`Editar ${i.name}`}
+                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"><Icon as={Pencil} size={14} /></button>
+                </td>
+              </tr>
+            ))}
+            {visible.length === 0 && (
+              <tr><td colSpan={6} className="text-center text-xs text-gray-400 py-6">
+                {items.length === 0 ? 'Sin items todavía.'
+                  : otherCount > 0 ? <>Ninguno en esta pestaña. <button type="button" onClick={() => setTab(otherTab.type)} className="text-primary-600 hover:underline dark:text-primary-400">Ver {otherCount} en {otherTab.label}</button></>
+                  : search || kind !== 'all' ? 'Ningún item coincide con el filtro.'
+                  : `Sin items de ${tab === 'income' ? 'ingresos' : 'egresos'} todavía.`}
+              </td></tr>
+            )}
+          </tbody>
         </table>
       </div>
 

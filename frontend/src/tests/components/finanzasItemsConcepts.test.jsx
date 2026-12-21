@@ -34,6 +34,24 @@ describe('Configuración → Items', () => {
     expect(screen.getByText('Inactivo')).toBeInTheDocument()
   })
 
+  it('separa Ingresos y Egresos en pestañas, con el conteo de cada una', async () => {
+    render(<FinanzasConfiguracion onBack={vi.fn()} />)
+    await screen.findByText('ACME')
+    expect(screen.getByRole('tab', { name: /Ingresos \(1\)/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('Oficina')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: /Egresos \(1\)/ }))
+    expect(screen.getByText('Oficina')).toBeInTheDocument()
+    expect(screen.queryByText('ACME')).toBeNull()
+  })
+
+  it('si la búsqueda solo encuentra en la otra pestaña, ofrece ir a verla', async () => {
+    render(<FinanzasConfiguracion onBack={vi.fn()} />)
+    await screen.findByText('ACME')
+    fireEvent.change(screen.getByPlaceholderText('Buscar item…'), { target: { value: 'ofi' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ver 1 en Egresos' }))
+    expect(screen.getByText('Oficina')).toBeInTheDocument()
+  })
+
   it('filtra por clientes', async () => {
     render(<FinanzasConfiguracion onBack={vi.fn()} />)
     await screen.findByText('ACME')
