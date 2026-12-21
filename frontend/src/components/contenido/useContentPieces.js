@@ -191,15 +191,18 @@ export function useContentHistory(projectId, pieceId) {
  */
 export function useContentComments(projectId, pieceId) {
   const [comments, setComments] = useState([])
+  // A quién le llegaría por email una respuesta al cliente (lo calcula el
+  // backend, lib/contentClientRecipients.js). Vacío = no se le puede responder.
+  const [clientRecipients, setClientRecipients] = useState([])
   const [loading,  setLoading]  = useState(false)
   const [error,    setError]    = useState(null)
 
   const reload = useCallback(() => {
-    if (!projectId || !pieceId) { setComments([]); return }
+    if (!projectId || !pieceId) { setComments([]); setClientRecipients([]); return }
     setLoading(true)
     setError(null)
     api.get(`/contenido/projects/${projectId}/pieces/${pieceId}/comments`)
-      .then(r => setComments(r.data.comments ?? []))
+      .then(r => { setComments(r.data.comments ?? []); setClientRecipients(r.data.clientRecipients ?? []) })
       .catch(err => setError(err.response?.data?.error || 'No se pudieron cargar los comentarios'))
       .finally(() => setLoading(false))
   }, [projectId, pieceId])
@@ -222,6 +225,8 @@ export function useContentComments(projectId, pieceId) {
     api.get(`/contenido/projects/${projectId}/pieces/${pieceId}/comments`)
       .then(r => {
         const fresh = r.data.comments ?? []
+        // Un mensaje nuevo del cliente puede cambiar a quién le llega la respuesta.
+        setClientRecipients(r.data.clientRecipients ?? [])
         setComments(prev => {
           const ids = new Set(fresh.map(c => c.id))
           return [...fresh, ...prev.filter(c => !ids.has(c.id) && c.id > (fresh.at(-1)?.id ?? 0))]
@@ -234,7 +239,7 @@ export function useContentComments(projectId, pieceId) {
     setComments(prev => prev.filter(c => c.id !== id))
   }, [])
 
-  return { comments, loading, error, reload, addComment, removeComment, refreshComments, applyRemoteDelete }
+  return { comments, clientRecipients, loading, error, reload, addComment, removeComment, refreshComments, applyRemoteDelete }
 }
 
 export default useContentPieces

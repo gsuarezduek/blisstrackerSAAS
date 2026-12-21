@@ -6,7 +6,7 @@ jest.mock('../../src/lib/prisma', () => ({
   featureFlag:          { findUnique: jest.fn() },
   projectClientPortal:  { findUnique: jest.fn() },
   clientPortalContact:  { findUnique: jest.fn() },
-  contentPiece:         { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+  contentPiece:         { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
   contentComment:       { findMany: jest.fn(), create: jest.fn() },
   contentStatusEvent:   { create: jest.fn() },
   notification:         { createMany: jest.fn() },
@@ -343,6 +343,7 @@ describe('POST /content/:pid/comments', () => {
   })
 
   it('201 crea el comentario como visibility:client, sin @menciones ni email', async () => {
+    prisma.contentPiece.findUnique.mockResolvedValue(null) // el aviso al equipo no aplica a este caso
     prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
     prisma.clientPortalContact.findUnique.mockResolvedValue(makeContact())
     mockAccessGranted()
@@ -361,6 +362,42 @@ describe('POST /content/:pid/comments', () => {
     expect(prisma.contentComment.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ visibility: 'client', authorContactId: 1 }),
     }))
+  })
+
+  it('avisa in-app al equipo del proyecto, a la responsable y a quien ya le respondió al cliente', async () => {
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
+    prisma.clientPortalContact.findUnique.mockResolvedValue(makeContact())
+    mockAccessGranted()
+    prisma.contentPiece.findFirst.mockResolvedValue({ id: PIECE_ID })
+    prisma.contentComment.create.mockResolvedValue({
+      id: 99, body: '¿Podemos cambiar el color?', authorUser: null, authorContactId: 1, authorName: 'María Cliente', createdAt: new Date(),
+    })
+    prisma.contentPiece.findUnique.mockResolvedValue({ id: PIECE_ID, title: 'Post de lanzamiento', ownerId: 7 })
+    // Quien del equipo ya escribió en el hilo del cliente (userId 8), aunque no sea del proyecto.
+    prisma.contentComment.findMany.mockResolvedValue([{ authorUserId: 8 }])
+    prisma.workspaceMember.findMany.mockResolvedValue([
+      { userId: 2, role: 'member', user: { email: 'proj@bliss.test' } },  // del proyecto
+      { userId: 7, role: 'member', user: { email: 'owner@bliss.test' } }, // responsable de la pieza
+      { userId: 8, role: 'member', user: { email: 'reply@bliss.test' } }, // le respondió al cliente
+      { userId: 9, role: 'admin',  user: { email: 'admin@bliss.test' } }, // admin ajeno: no
+    ])
+    prisma.projectMember.findMany.mockResolvedValue([{ userId: 2 }])
+
+    const res = await request(app)
+      .post(BASE)
+      .set('Authorization', `Bearer ${contactToken()}`)
+      .send({ body: '¿Podemos cambiar el color?' })
+    expect(res.status).toBe(201)
+
+    await new Promise(r => setImmediate(r))
+    await new Promise(r => setImmediate(r))
+    const { data } = prisma.notification.createMany.mock.calls[0][0]
+    expect(data.map(n => n.userId).sort()).toEqual([2, 7, 8])
+    expect(data[0]).toEqual(expect.objectContaining({
+      actorId: null, type: 'CONTENT_CLIENT_COMMENT', contentPieceId: PIECE_ID, projectId: PROJECT_ID,
+      message: 'María Cliente (cliente) comentó en "Post de lanzamiento": "¿Podemos cambiar el color?"',
+    }))
+    expect(emitTo).toHaveBeenCalledWith('user:7', 'notification:new', { type: 'CONTENT_CLIENT_COMMENT', contentPieceId: PIECE_ID })
   })
 })
 

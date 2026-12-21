@@ -87,6 +87,8 @@ export default function Contenido() {
   const calendarMonth = month === 'none' ? currentMonthStr() : month
 
   const pieceId = searchParams.get('piece')
+  // Pestaña con la que se abre la pieza (la campana manda `comentarios`).
+  const pieceTab = searchParams.get('pieceTab')
 
   // La Tabla y el Calendario se acotan al mes activo; el Kanban, no (ver abajo).
   // Sin filtro de estado el backend devuelve todo lo vivo del mes, publicadas
@@ -336,7 +338,7 @@ export default function Contenido() {
   }, [projects]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleDelete(id) {
-    if (String(pieceId) === String(id)) patchParams({ piece: '' })
+    if (String(pieceId) === String(id)) patchParams({ piece: '', pieceTab: '' })
     return remove(id)
   }
 
@@ -576,11 +578,12 @@ export default function Contenido() {
           canEdit={canEdit}
           currentUserId={user?.id}
           isAdmin={user?.isAdmin}
+          initialTab={pieceTab}
           onUpdate={(id, patch) => updateAndMaybePromptDashboard(id, patch, handleModalUpdate)}
           onStar={handleModalStar}
           onDelete={handleDelete}
           onPieceChanged={handleModalPieceChanged}
-          onClose={() => patchParams({ piece: '' })}
+          onClose={() => patchParams({ piece: '', pieceTab: '' })}
         />
       )}
 

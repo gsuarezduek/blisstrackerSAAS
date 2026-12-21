@@ -1442,6 +1442,7 @@ enum NotificationType {
   CONTENT_APPROVED
   CONTENT_CHANGES_REQUESTED
   CONTENT_MENTION
+  CONTENT_CLIENT_COMMENT // mensaje suelto del cliente en el hilo de una pieza (contentPortal.controller.js)
   PORTAL_CLIENT_LOGIN
   WHATSAPP_MESSAGE
   BENEFIT_REQUEST
@@ -4833,22 +4834,27 @@ model ContentAsset {
 // público filtra por visibility: 'client' en el WHERE de SQL (no en JS), y el
 // formatter público es una función separada del interno.
 model ContentComment {
-  id              Int                  @id @default(autoincrement())
-  workspaceId     Int
-  workspace       Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  pieceId         Int
-  piece           ContentPiece         @relation(fields: [pieceId], references: [id], onDelete: Cascade)
-  visibility      String // "internal" (solo el equipo) | "client" (hilo con el cliente)
-  authorUserId    Int? // lo escribió el equipo
-  authorUser      User?                @relation("ContentCommentAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
-  authorContactId Int? // lo escribió el cliente
-  authorContact   ClientPortalContact? @relation(fields: [authorContactId], references: [id], onDelete: SetNull)
-  authorName      String? // snapshot del nombre: sobrevive al borrado del contacto
-  body            String
-  createdAt       DateTime             @default(now())
+  id               Int                  @id @default(autoincrement())
+  workspaceId      Int
+  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pieceId          Int
+  piece            ContentPiece         @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  visibility       String // "internal" (solo el equipo) | "client" (hilo con el cliente)
+  authorUserId     Int? // lo escribió el equipo
+  authorUser       User?                @relation("ContentCommentAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+  authorContactId  Int? // lo escribió el cliente
+  authorContact    ClientPortalContact? @relation(fields: [authorContactId], references: [id], onDelete: SetNull)
+  authorName       String? // snapshot del nombre: sobrevive al borrado del contacto
+  body             String
+  createdAt        DateTime             @default(now())
+  // Respuesta del equipo al cliente (visibility client + authorUserId): cuándo se
+  // le avisó por email. Null = pendiente; el cron las agrupa por pieza
+  // (services/contentClientReply.service.js). Sin uso en el resto de los comentarios.
+  clientNotifiedAt DateTime?
 
   @@index([pieceId, visibility, createdAt])
   @@index([workspaceId])
+  @@index([visibility, clientNotifiedAt])
 }
 
 // Log append-only. Fuente de verdad de "quién aprobó qué y cuándo". Una aprobación

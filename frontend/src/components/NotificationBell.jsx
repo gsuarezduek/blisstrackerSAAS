@@ -23,7 +23,7 @@ const FILTERS = [
   // Fecha límite (Task.dueDate): el resumen diario (TASK_DUE) y los cambios de vencimiento
   // de una tarea delegada (TASK_DUE_CHANGED).
   { key: 'DUE',          icon: AlarmClock, title: 'Vencimientos',        match: n => n.type === 'TASK_DUE' || n.type === 'TASK_DUE_CHANGED' },
-  { key: 'CLIENT',       icon: Handshake, title: 'Actividad del cliente',     match: n => n.type === 'CONTENT_APPROVED' || n.type === 'CONTENT_CHANGES_REQUESTED' || n.type === 'PORTAL_CLIENT_LOGIN' },
+  { key: 'CLIENT',       icon: Handshake, title: 'Actividad del cliente',     match: n => n.type === 'CONTENT_APPROVED' || n.type === 'CONTENT_CHANGES_REQUESTED' || n.type === 'CONTENT_CLIENT_COMMENT' || n.type === 'PORTAL_CLIENT_LOGIN' },
   { key: 'TASK_MENTION', icon: AtSign, title: 'Asignaciones y menciones',  match: n => n.type === 'TASK_MENTION' || n.type === 'LEAD_ASSIGNED' || n.type === 'CHAT_MENTION' || n.type === 'CONTENT_MENTION' || n.type === 'WHATSAPP_MESSAGE' || n.type === 'CALENDAR_INVITE' },
   { key: 'TASK_COMMENT', icon: MessageSquare, title: 'Comentarios',               match: n => n.type === 'TASK_COMMENT' },
   { key: 'FOLLOWED',     icon: Eye, title: 'Seguidas y delegadas',      match: n => isFollowedCompleted(n) || n.type === 'STARTED' || n.type === 'TASK_DELETED' },
@@ -241,6 +241,8 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 const isContentMention = n.type === 'CONTENT_MENTION'
                 const isContentApproved = n.type === 'CONTENT_APPROVED'
                 const isContentChanges  = n.type === 'CONTENT_CHANGES_REQUESTED'
+                // El cliente dejó un mensaje suelto en el hilo de una pieza (contentPortal.controller.js).
+                const isClientComment   = n.type === 'CONTENT_CLIENT_COMMENT'
                 const isPortalLogin     = n.type === 'PORTAL_CLIENT_LOGIN'
                 const isWhatsappMessage = n.type === 'WHATSAPP_MESSAGE'
                 const isVacationAction = n.type === 'VACATION_REQUEST'
@@ -265,7 +267,7 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 // Un agente lanzó o programó una campaña de Mailing (services/mailing/agentLaunchNotify.js).
                 const isMailingLaunched = n.type === 'MAILING_LAUNCHED'
                 const isAssignment     = isMention || isLeadAssigned || isChatMention || isContentMention || isWhatsappMessage
-                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isLeadCreated || isMailingLaunched || isDueChanged
+                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isClientComment || isLeadCreated || isMailingLaunched || isDueChanged
                 // Aviso de tarea delegada eliminada: misma urgencia visual que un bloqueo.
                 const isRedFamily      = isBlocked || isTaskDeleted || isWhatsappConnection || isCalendarConnection || isYouTubeData || isTaskDue
 
@@ -345,7 +347,8 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                         : (isGameLaunched || isChatMention)
                           ? null
                           : n.contentPieceId
-                            ? `/contenido?projectId=${n.projectId}&piece=${n.contentPieceId}`
+                            // Un comentario (del cliente o una mención) abre la pieza directo en el hilo.
+                            ? `/contenido?projectId=${n.projectId}&piece=${n.contentPieceId}${(isClientComment || isContentMention) ? '&pieceTab=comentarios' : ''}`
                             : n.projectId
                               ? `/proyectos/${n.projectId}${n.taskId ? `?task=${n.taskId}` : ''}`
                               : null
@@ -376,7 +379,7 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                   >
                     <div className="flex items-start gap-2.5">
                       <div className="relative flex-shrink-0 mt-0.5">
-                        {/* CONTENT_APPROVED/CONTENT_CHANGES_REQUESTED/PORTAL_CLIENT_LOGIN/WHATSAPP_MESSAGE
+                        {/* CONTENT_APPROVED/CONTENT_CHANGES_REQUESTED/CONTENT_CLIENT_COMMENT/PORTAL_CLIENT_LOGIN/WHATSAPP_MESSAGE
                             no tienen actor (User) — quien actuó es un contacto externo (cliente
                             o lead), no alguien del equipo. */}
                         {n.actor ? (
@@ -387,7 +390,7 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                           />
                         ) : (
                           <div className="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 flex items-center justify-center text-gray-500 dark:text-gray-400">
-                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isTaskDue ? AlarmClock : isLeadCreated ? Briefcase : (isBlocked || isMailingLaunched || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
+                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isClientComment ? MessageSquare : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isTaskDue ? AlarmClock : isLeadCreated ? Briefcase : (isBlocked || isMailingLaunched || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
                           </div>
                         )}
                         {isBlocked && (

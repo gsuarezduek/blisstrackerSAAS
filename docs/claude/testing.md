@@ -58,6 +58,7 @@ backend/
       whatsappWebhookHealth.test.js       # salud del webhook de WhatsApp: unconfirmed (envíos a 2+ chats sin evento posterior), silent (silencio vs. la base de los 14 días previos), bad_signature; el cron solo empeora, avisa una vez por episodio; el webhook vuelve a ok y apaga los avisos
       projectFileThumbnails.test.js       # qué tipos de archivo de la Nube llevan portada propia (`canHaveThumbnail`): imagen, video y PDF sí; lo que el browser no puede rasterizar, no — es el espejo de servidor de `makeThumbnail`
       projectModules.test.js              # criterio de módulos por proyecto: el campo ausente cuenta como prendido, cada módulo mira el suyo, y los `where` que se esparcen en ~25 queries no se mutan
+      contentClientReply.test.js          # email al cliente por las respuestas del equipo en el hilo de una pieza: espera mientras el equipo sigue escribiendo (3 min de silencio, tope 15), un mail por contacto con todos los mensajes juntos, link personal a la pieza con acceso directo, solo a los contactos que ya participaron, cada pieza por separado, reclamo atómico (no reenvía), papelera/portal apagado
       contentSeo.test.js                  # inventario del blog (Marketing): las reglas de alerta con su piso de volumen (una nota que pasó de 2 clics a 1 no "perdió el 50%"; la caída de posición sola es position_drop info; las notas #1591 y #1582 de MDZ como casos), la detección de consultas navegacionales (isNavigationalQuery, marca incluida) y el low_ctr navegacional, la curva de CTR esperado por posición, el idioma por prefijo de ruta y la lectura de un sitemap y de la API de WordPress
       trialLifecycle.test.js              # mails del trial: urgencia contada contra trialEndsAt (trial de 30 días, extendido a mano, trial corto), días en la tz del workspace, y precio/plan Gratis leídos de la configuración en vez de escritos en el template
       mailingRender.test.js               # Mailing: bloques → HTML de mail sin HTML inyectable, links numerados para tracking (sin mailto ni links con variables), pie de baja siempre, variables escapadas con default, bloque de redes (normalización de @usuario/dominio/email/WhatsApp, íconos PNG) y pie de marca (firma + redes, la campaña lo puede sacar, también en texto plano)
@@ -78,6 +79,8 @@ backend/
       googleCalendarRetention.test.js     # Google Calendar: desconectar borra la copia de eventos y desvincula las reuniones empujadas en la misma transacción, sin conexión igual limpia, caídas hace más de 30 días se sueltan
       agentFolders.test.js                # carpetas de agentes: entrar suma con viaFolder sin pisar una fila manual, salir borra solo las viaFolder, entre carpetas del mismo proyecto no toca nada, revocados no entran, vincular/desvincular/cambiar/archivar/desarchivar/borrar, regla de vinculación y unicidad
     integration/
+      contentComments.test.js             # hilo de una pieza (equipo): lista mezclada + clientRecipients (vacío sin portal/Contenido, todos los contactos o solo los que participaron), responder al cliente exige portal y contactos activos, menciones, borrado
+      contentPortal.controller.test.js    # portal → Contenido: gating, fuga de comentarios internos, aprobar/pedir cambios, comentario suelto del cliente y su aviso in-app (CONTENT_CLIENT_COMMENT) al equipo, la responsable y quien ya le respondió
       whatsappClickPublic.test.js         # link de seguimiento público: guarda el clic y redirige con "(ref: CÓDIGO)", Referer como landing sin snippet, referrer interno descartado, `msg` del botón, crawlers sin clic, 404 sin workspace/flag/opt-out/cuenta, slug inválido no consulta; snippet.js servido cross-origin y JS válido
       superadminListWorkspaces.test.js    # GET /superadmin/workspaces: último ingreso por workspace (null si nunca), tokens del mes en curso y estado de borrado/inactividad
       superadminInactivity.test.js        # excluir del borrado por inactividad (levanta la marca), cancelar una eliminación programada, y que record-login no registre las sesiones de Impersonar
@@ -138,6 +141,8 @@ backend/
 frontend/
   src/tests/
     setup.js
+    components/contenido/
+      contentCommentThread.test.jsx       # "Nota interna / Responder al cliente": sin destinatarios no aparece, arranca en interna, el modo cliente dice quién lo ve y postea 'client', marca "al cliente"
     utils/
       dueDate.test.js                     # fecha límite: textos de fmtDueDate (hoy/mañana/en 2 días/el viernes/venció ayer/hace N días), semáforo, effectiveDueDate (dueDate o publicación, la más próxima) y los atajos del selector según el día de la semana
       format.test.js                      # incluye fmtPublishDate (hoy/mañana/en 2 días/vencida) y publishToneClass (rojo/naranja/celeste)

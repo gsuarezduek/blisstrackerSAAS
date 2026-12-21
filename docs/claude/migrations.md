@@ -85,3 +85,9 @@ Atribución del origen de las conversaciones de WhatsApp. Tabla nueva `WhatsappC
 
 ### `finance_check_payment_group`
 `FinanceCheck.paymentGroup` (`TEXT`, nullable) + índice `(workspaceId, paymentGroup)`: los cheques de un mismo pago cargados juntos comparten este uuid. Sin backfill (los cheques viejos quedan sueltos). Ver `finanzas.md` → "Un pago en varios cheques".
+
+### `content_client_comment_notification_type`
+Valor nuevo `CONTENT_CLIENT_COMMENT` en `NotificationType` (el cliente dejó un mensaje suelto en el hilo de una pieza). Va sola porque un `ADD VALUE` no se puede usar en la misma transacción. Ver `contenido.md` → "Conversación con el cliente".
+
+### `content_comment_client_notified_at`
+`ContentComment.clientNotifiedAt` (`TIMESTAMP`, nullable) + índice `(visibility, clientNotifiedAt)`: cola del email agrupado al cliente por las respuestas del equipo. Backfill: lo que el equipo ya le había escrito al cliente (vía MCP) se marca como avisado con su `createdAt`, para que el primer tick del cron no mande mails viejos. Ver `contenido.md` → "Conversación con el cliente".

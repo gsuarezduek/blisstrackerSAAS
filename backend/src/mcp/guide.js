@@ -191,7 +191,7 @@ Calendario de piezas de redes con aprobación del cliente.
 - Estados (en orden): idea → produccion → revision → aprobacion (esperando al cliente) → cambios (el cliente pidió cambios) / aprobado → programado → publicado; archivado para descartar.
 - Tipos: post, carrusel, reel, story, video, articulo, newsletter, otro. Redes: instagram, facebook, tiktok, linkedin, youtube, x, threads, pinterest, blog, email.
 - \`contenido_pieces_list\` sin \`status\` excluye las publicadas.
-- \`contenido_piece_comment_add\`: \`visibility: "internal"\` (default, solo el equipo) o \`"client"\` — **lo ve el cliente en su portal**. Usá "client" solo si el usuario lo pide explícitamente.
+- \`contenido_piece_comment_add\`: \`visibility: "internal"\` (default, solo el equipo) o \`"client"\` — **lo ve el cliente en su portal y le llega por email**. Usá "client" solo si el usuario lo pide explícitamente.
 - **Pedirle una aprobación a la PERSONA se hace en la tarea, no moviendo el estado de la pieza.** Mover una pieza a "revision" o "aprobacion" no le avisa a nadie y no tiene vuelta hacia vos: si necesitás que apruebe un copy, un diseño o la publicación, bloqueá tu tarea (\`task_block\`) con la pregunta concreta en el motivo, o dejá un \`task_comment\` si nada te frena. La respuesta te vuelve como novedad: \`unblocked\`, \`comment\`, o \`completed\` si te la cerró (eso es "aprobado y terminado"). El estado de la pieza es el registro del pipeline; la tarea es el canal.
 - \`contenido_request_approval\` **manda un email al cliente**. Confirmá antes.
 - \`contenido_piece_send_to_dashboard\` crea la tarea en el dashboard del responsable actual de la pieza.

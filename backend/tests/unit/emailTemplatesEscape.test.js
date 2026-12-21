@@ -71,3 +71,15 @@ describe('Ventas y Juegos', () => {
     expect(lastHtml()).not.toContain('<a href="https://phish.example">')
   })
 })
+
+describe('Portal del cliente', () => {
+  test('respuesta del equipo en el hilo de una pieza: título, autor, mensaje y agencia', async () => {
+    const { sendContentClientReplyEmail } = require('../../src/services/email/clientPortalEmails')
+    await sendContentClientReplyEmail('cliente@b.com', {
+      projectName: EVIL, pieceTitle: EVIL, workspaceName: EVIL, portalUrl: 'https://ws/report/x?mt=1',
+      messages: [{ author: EVIL, body: EVIL }],
+    }, 1)
+    expect(lastHtml()).not.toContain('<a href="https://phish.example">')
+    expect(lastHtml()).toContain(escHtml(EVIL))
+  })
+})

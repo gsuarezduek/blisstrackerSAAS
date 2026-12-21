@@ -185,6 +185,52 @@ async function notifyTeamOfCopyEdit(portal, piece, contact) {
   }
 }
 
+/**
+ * Avisa al equipo (notificación in-app, sin email ni mensaje en el chat del
+ * proyecto: es una conversación, no una decisión) que el cliente dejó un
+ * mensaje suelto en el hilo de una pieza. Destinatarios: el equipo del
+ * proyecto + quien sea responsable de la pieza + quien del equipo ya le
+ * escribió al cliente en ese hilo — los últimos dos pueden no ser
+ * ProjectMember y son justo los que esperan la respuesta. Best-effort.
+ */
+async function notifyTeamOfClientComment(portal, pieceId, contact, body) {
+  try {
+    const [piece, teamRepliers] = await Promise.all([
+      prisma.contentPiece.findUnique({ where: { id: pieceId }, select: { id: true, title: true, ownerId: true } }),
+      prisma.contentComment.findMany({
+        where:    { pieceId, visibility: 'client', authorUserId: { not: null } },
+        select:   { authorUserId: true },
+        distinct: ['authorUserId'],
+      }),
+    ])
+    if (!piece) return
+
+    const { userIds } = await getProjectNotifyRecipients(portal.projectId, portal.workspaceId, {
+      includeAdmins: false,
+      extraUserIds:  [piece.ownerId, ...teamRepliers.map(r => r.authorUserId)],
+    })
+    if (userIds.length === 0) return
+
+    const who = (contact.name && contact.name.trim()) ? contact.name.trim() : contact.email
+    const preview = piece.title.length > 60 ? `${piece.title.slice(0, 57)}…` : piece.title
+    const snippet = body.length > 140 ? `${body.slice(0, 137)}…` : body
+    // Autocontenido: el actor es un contacto del cliente, no un User (actorId null).
+    const message = `${who} (cliente) comentó en "${preview}": "${snippet}"`
+
+    await prisma.notification.createMany({
+      data: userIds.map(userId => ({
+        userId, actorId: null, workspaceId: portal.workspaceId, projectId: portal.projectId,
+        contentPieceId: piece.id, type: 'CONTENT_CLIENT_COMMENT', message,
+      })),
+    })
+    for (const userId of userIds) {
+      emitTo(`user:${userId}`, 'notification:new', { type: 'CONTENT_CLIENT_COMMENT', contentPieceId: piece.id })
+    }
+  } catch {
+    // best-effort — el comentario ya se guardó y se respondió al cliente.
+  }
+}
+
 // ─── Público: piezas del portal (requiere clientPortalAuth) ──────────────────
 
 /**
@@ -357,9 +403,9 @@ async function requestChanges(req, res, next) {
 /**
  * POST /api/public/client-portal/:slug/content/:pid/comments
  * Body: { body } — mensaje suelto del cliente en el hilo (fuera de aprobar/pedir
- * cambios). Sin @menciones ni email por comentario — solo aprobar/pedir cambios
- * disparan aviso al equipo (ver plan §7). Cualquier pieza del proyecto, mismo
- * criterio que el listado.
+ * cambios). Sin @menciones ni email: al equipo le llega una notificación in-app
+ * (CONTENT_CLIENT_COMMENT, notifyTeamOfClientComment). Cualquier pieza del
+ * proyecto, mismo criterio que el listado.
  */
 async function addPortalComment(req, res, next) {
   try {
@@ -390,6 +436,7 @@ async function addPortalComment(req, res, next) {
 
     const formatted = formatCommentPublic(comment)
     emitTo(`workspace:${portal.workspaceId}`, 'content:comment:new', { projectId: portal.projectId, pieceId: piece.id, id: comment.id })
+    setImmediate(() => notifyTeamOfClientComment(portal, piece.id, contact, body))
 
     res.status(201).json(formatted)
   } catch (err) { next(err) }

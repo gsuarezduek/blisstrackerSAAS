@@ -3,6 +3,7 @@ const { resolveMentions } = require('../lib/mentions')
 const { isAdmin } = require('../lib/projectAccess')
 const { emitTo } = require('../lib/socket')
 const { resolveCtx, loadPiece } = require('./content/_shared')
+const { resolveClientReplyRecipients, contactDisplayName } = require('../lib/contentClientRecipients')
 
 const MAX_BODY = 4000
 const AUTHOR_INCLUDE = { authorUser: { select: { id: true, name: true, avatar: true } } }
@@ -23,7 +24,12 @@ function formatComment(c) {
   }
 }
 
-/** GET /api/contenido/projects/:id/pieces/:pid/comments — lectura abierta (equipo). */
+/**
+ * GET /api/contenido/projects/:id/pieces/:pid/comments — lectura abierta (equipo).
+ * Suma `clientRecipients`: a quién le llegaría por email una respuesta al cliente
+ * (lib/contentClientRecipients.js). Vacío = no se le puede responder al cliente
+ * (sin portal activo con Contenido, o sin contactos) y la pantalla no ofrece el modo.
+ */
 async function listComments(req, res, next) {
   try {
     const ctx = await resolveCtx(req, res)
@@ -32,12 +38,18 @@ async function listComments(req, res, next) {
     const piece = await loadPiece(req.params.pid, ctx.projectId, ctx.workspaceId)
     if (!piece) return res.status(404).json({ error: 'Pieza no encontrada' })
 
-    const comments = await prisma.contentComment.findMany({
-      where:   { pieceId: piece.id },
-      include: AUTHOR_INCLUDE,
-      orderBy: { createdAt: 'asc' },
+    const [comments, { contacts }] = await Promise.all([
+      prisma.contentComment.findMany({
+        where:   { pieceId: piece.id },
+        include: AUTHOR_INCLUDE,
+        orderBy: { createdAt: 'asc' },
+      }),
+      resolveClientReplyRecipients(ctx.projectId, piece.id),
+    ])
+    res.json({
+      comments: comments.map(formatComment),
+      clientRecipients: contacts.map(c => ({ id: c.id, name: contactDisplayName(c) })),
     })
-    res.json({ comments: comments.map(formatComment) })
   } catch (err) { next(err) }
 }
 
@@ -45,6 +57,7 @@ async function listComments(req, res, next) {
  * POST /api/contenido/projects/:id/pieces/:pid/comments
  * Body: { body, visibility? }. `visibility: 'client'` es el equipo respondiendo
  * en el hilo que el cliente va a ver desde el portal (F7); default 'internal'.
+ * Al cliente le llega un email (agrupado, ver contentClientReply.service.js).
  * Mismo criterio de permiso que el resto de las mutaciones del módulo (canWrite).
  */
 async function addComment(req, res, next) {
@@ -60,6 +73,15 @@ async function addComment(req, res, next) {
     if (body.length > MAX_BODY) return res.status(400).json({ error: `El comentario no puede superar los ${MAX_BODY} caracteres` })
 
     const visibility = req.body?.visibility === 'client' ? 'client' : 'internal'
+
+    // Una respuesta al cliente que nadie del lado del cliente puede leer no se
+    // guarda: el equipo creería que le escribió. El email lo manda después el
+    // cron (services/contentClientReply.service.js), agrupado por pieza.
+    if (visibility === 'client') {
+      const { portal, contacts } = await resolveClientReplyRecipients(ctx.projectId, piece.id)
+      if (!portal) return res.status(400).json({ error: 'El portal del cliente no está activo para Contenido: el cliente no vería este mensaje' })
+      if (contacts.length === 0) return res.status(400).json({ error: 'El portal no tiene contactos activos: nadie vería este mensaje' })
+    }
 
     const comment = await prisma.contentComment.create({
       data: {

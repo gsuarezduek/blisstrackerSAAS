@@ -111,6 +111,52 @@ async function sendContentApprovalRequestEmail(email, payload, workspaceId) {
 }
 
 /**
+ * Aviso al cliente: el equipo le respondió en el hilo de una pieza de Contenido.
+ * Lo manda el cron de services/contentClientReply.service.js, que junta en un
+ * solo email los mensajes que el equipo escribió seguidos sobre la misma pieza.
+ * UNO POR CONTACTO: `portalUrl` lleva el acceso directo de 72h de ese contacto.
+ * @param {string} email    email del contacto
+ * @param {object} payload  { projectName, pieceTitle, messages: [{ author, body }], portalUrl, workspaceName }
+ */
+async function sendContentClientReplyEmail(email, payload, workspaceId) {
+  if (!email) return
+  const { projectName, pieceTitle, messages, portalUrl, workspaceName } = payload
+  const from = await getEmailFrom(workspaceId)
+  const agency = workspaceName || 'Tu agencia'
+  const list = (messages || []).slice(-10)
+  const count = list.length
+  const subject = `${count === 1 ? 'Nueva respuesta' : `${count} respuestas nuevas`} sobre «${pieceTitle}» — ${projectName}`
+  const items = list.map(m => `
+    <div style="background:#f8fafc;border-left:3px solid #E67A1F;border-radius:6px;padding:12px 16px;margin:0 0 12px;">
+      <p style="color:#64748b;font-size:12px;font-weight:600;margin:0 0 4px;">${escHtml(m.author || agency)}</p>
+      <p style="color:#334155;font-size:14px;line-height:1.6;margin:0;white-space:pre-line;">${escHtml(m.body)}</p>
+    </div>
+  `).join('')
+  try {
+    const { error } = await resend.emails.send({
+      from,
+      to: email,
+      subject,
+      html: emailShell(`
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
+          <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">${count === 1 ? 'Te respondieron' : 'Tenés respuestas nuevas'}</h2>
+          <p style="color:#475569;margin:0 0 18px;">
+            ${escHtml(agency)} te escribió sobre <strong>${escHtml(pieceTitle)}</strong> (${escHtml(projectName)}):
+          </p>
+          ${items}
+          ${portalUrl ? `<a href="${portalUrl}" style="display:inline-block;background:#E67A1F;color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 20px;border-radius:8px;margin-top:8px;">Ver y responder</a>` : ''}
+          ${portalUrl ? `<p style="color:#94a3b8;font-size:12px;margin:16px 0 0;">Este link te deja entrar directo por 72 horas, sin pedirte código. Pasado ese tiempo, entrá como siempre desde el portal con tu email.</p>` : ''}
+        </div>
+      `),
+    })
+    if (error) throw new Error(error.message)
+    await logEmail({ workspaceId, to: email, subject, type: 'contentClientReply', status: 'sent' })
+  } catch (err) {
+    await logEmail({ workspaceId, to: email, subject, type: 'contentClientReply', status: 'failed', errorMsg: err.message })
+  }
+}
+
+/**
  * Aviso al cliente: se publicó un informe nuevo. Se dispara desde
  * monthlyReport.controller.js (notifyReportPublished), a demanda del admin
  * (popup tras publicar) — nunca automático.
@@ -183,6 +229,7 @@ module.exports = {
   sendClientLoginCodeEmail,
   sendReportFeedbackEmail,
   sendContentApprovalRequestEmail,
+  sendContentClientReplyEmail,
   sendReportPublishedEmail,
   sendPortalFirstLoginEmail,
 }

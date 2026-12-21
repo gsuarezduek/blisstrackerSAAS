@@ -10,9 +10,13 @@ const prisma = require('./prisma')
  * `includeAdmins:false` — ese aviso es del equipo del proyecto, no de
  * cualquier admin del workspace ajeno a él).
  *
+ * `extraUserIds`: gente que no es del equipo del proyecto pero está en la
+ * conversación (ej. quien le respondió al cliente en el hilo de una pieza, o
+ * la responsable de la pieza). Solo entran si siguen activos en el workspace.
+ *
  * @returns {Promise<{ userIds: number[], emails: string[] }>}
  */
-async function getProjectNotifyRecipients(projectId, workspaceId, { includeAdmins = true } = {}) {
+async function getProjectNotifyRecipients(projectId, workspaceId, { includeAdmins = true, extraUserIds = [] } = {}) {
   const [activeMembers, projMembers] = await Promise.all([
     prisma.workspaceMember.findMany({
       where:  { workspaceId, active: true },
@@ -22,12 +26,13 @@ async function getProjectNotifyRecipients(projectId, workspaceId, { includeAdmin
   ])
 
   const projMemberIds = new Set(projMembers.map(p => p.userId))
+  const extraIds      = new Set(extraUserIds.filter(Boolean))
   const userIds = new Set()
   const emails  = new Set()
   for (const m of activeMembers) {
     const isAdmin      = includeAdmins && (m.role === 'admin' || m.role === 'owner')
     const isProjMember = projMemberIds.has(m.userId)
-    if (isAdmin || isProjMember) {
+    if (isAdmin || isProjMember || extraIds.has(m.userId)) {
       userIds.add(m.userId)
       if (m.user?.email) emails.add(m.user.email)
     }

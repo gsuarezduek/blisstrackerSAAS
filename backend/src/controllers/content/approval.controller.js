@@ -1,13 +1,10 @@
-const jwt = require('jsonwebtoken')
 const prisma = require('../../lib/prisma')
 const { sendContentApprovalRequestEmail } = require('../../services/email.service')
+const { portalMagicUrl } = require('../../lib/clientPortalMagicLink')
 const { resolveCtx } = require('./_shared')
 
-// Ventana del link de acceso directo que va en el email de "Pedir aprobación":
-// el contacto entra al portal sin código durante 72h desde el envío; pasado
-// ese tiempo (o desde cualquier otra vía de entrada), sigue rigiendo el login
-// OTP de siempre — ver clientPortal.controller.js#magicLogin.
-const APPROVAL_MAGIC_LINK_TTL = '72h'
+// El link de "Revisar y aprobar" del email es personal y de acceso directo por
+// 72h (lib/clientPortalMagicLink.js) — ver clientPortal.controller.js#magicLogin.
 
 /**
  * POST /api/contenido/projects/:id/request-approval
@@ -54,17 +51,13 @@ async function requestApproval(req, res, next) {
       prisma.workspace.findUnique({ where: { id: workspaceId }, select: { slug: true, name: true, companyName: true } }),
     ])
 
-    const domain = process.env.APP_DOMAIN || 'blisstracker.app'
-    const base   = `https://${workspace.slug}.${domain}/report/${portal.slug}`
-
     setImmediate(() => {
-      Promise.allSettled(contacts.map(contact => {
-        const magicToken = jwt.sign(
-          { purpose: 'client-portal-magic', portalId: portal.id, contactId: contact.id },
-          process.env.JWT_SECRET,
-          { expiresIn: APPROVAL_MAGIC_LINK_TTL },
-        )
-        const portalUrl = `${base}?tab=contenido&mt=${encodeURIComponent(magicToken)}`
+      // async: un error armando la URL queda como rechazo de esa promesa, no como excepción suelta.
+      Promise.allSettled(contacts.map(async contact => {
+        const portalUrl = portalMagicUrl({
+          workspaceSlug: workspace.slug, portalSlug: portal.slug,
+          portalId: portal.id, contactId: contact.id, params: { tab: 'contenido' },
+        })
         return sendContentApprovalRequestEmail(contact.email, {
           projectName:   project?.name || 'Proyecto',
           portalUrl,

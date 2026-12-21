@@ -465,6 +465,16 @@ cron.schedule('* * * * *', () => runCron('mailingDispatch', 10 * 60 * 1000, asyn
   catch (err) { console.error('[Mailing] Error en cron de envío:', err.message) }
 }), { timezone: DEFAULT_TZ })
 
+// Cron: email al cliente cuando el equipo le responde en el hilo de una pieza de
+// Contenido — cada minuto. Junta en un solo mail lo que el equipo escribió seguido
+// (3 min sin mensajes nuevos, o 15 desde el primero). Sin respuestas pendientes es
+// un solo query indexado. Ver services/contentClientReply.service.js.
+cron.schedule('* * * * *', () => runCron('contentClientReplies', 5 * 60 * 1000, async () => {
+  const { dispatchClientReplies } = require('./services/contentClientReply.service')
+  try { await dispatchClientReplies() }
+  catch (err) { console.error('[Contenido] Error en cron de respuestas al cliente:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
 // Cron: acumulación automática de vacaciones (regla "+N días cada M meses" por
 // aniversario de ingreso) — diario 02:00 ART
 cron.schedule('0 2 * * *', () => runCron('vacationAccrual', 30 * 60 * 1000, async () => {

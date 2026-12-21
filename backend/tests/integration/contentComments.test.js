@@ -6,6 +6,9 @@ jest.mock('../../src/lib/prisma', () => ({
   featureFlag:        { findUnique: jest.fn() },
   contentPiece:       { findFirst: jest.fn() },
   contentComment:     { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), delete: jest.fn() },
+  contentStatusEvent: { findMany: jest.fn() },
+  projectClientPortal: { findUnique: jest.fn() },
+  clientPortalContact: { findMany: jest.fn() },
   notification:       { createMany: jest.fn() },
 }))
 
@@ -49,6 +52,21 @@ function mockBase({ workspaceRole = 'admin', flagOn = true } = {}) {
   prisma.project.findFirst.mockResolvedValue({ id: PROJECT_ID, timezone: 'America/Argentina/Buenos_Aires' })
   prisma.project.findUnique.mockResolvedValue({ isPrivate: false })
   prisma.contentPiece.findFirst.mockResolvedValue({ id: PIECE_ID, projectId: PROJECT_ID, workspaceId: WORKSPACE_ID, title: 'Reel de lanzamiento', assets: [] })
+  // Sin portal por default: no hay a quién responderle.
+  prisma.projectClientPortal.findUnique.mockResolvedValue(null)
+  prisma.clientPortalContact.findMany.mockResolvedValue([])
+  prisma.contentStatusEvent.findMany.mockResolvedValue([])
+}
+
+const CONTACTS = [
+  { id: 5, email: 'maria@cliente.com', name: 'María' },
+  { id: 6, email: 'juan@cliente.com',  name: null },
+]
+
+/** Portal activo con Contenido y dos contactos activos. */
+function mockPortal({ active = true, contentEnabled = true, contacts = CONTACTS } = {}) {
+  prisma.projectClientPortal.findUnique.mockResolvedValue({ id: 3, slug: 'acme', active, contentEnabled })
+  prisma.clientPortalContact.findMany.mockResolvedValue(contacts)
 }
 
 const dbComment = (over = {}) => ({
@@ -99,6 +117,51 @@ describe('GET /comments', () => {
     const res = await req('get', BASE)
     expect(res.status).toBe(404)
   })
+
+  describe('clientRecipients — a quién le llegaría una respuesta al cliente', () => {
+    it('vacío sin portal: la pantalla no ofrece responderle al cliente', async () => {
+      mockBase()
+      prisma.contentComment.findMany.mockResolvedValue([])
+      const res = await req('get', BASE)
+      expect(res.body.clientRecipients).toEqual([])
+    })
+
+    it('vacío con el portal inactivo o sin Contenido', async () => {
+      mockBase()
+      prisma.contentComment.findMany.mockResolvedValue([])
+      mockPortal({ contentEnabled: false })
+      expect((await req('get', BASE)).body.clientRecipients).toEqual([])
+      mockPortal({ active: false })
+      expect((await req('get', BASE)).body.clientRecipients).toEqual([])
+    })
+
+    it('sin participantes todavía → todos los contactos activos (el email si no hay nombre)', async () => {
+      mockBase()
+      mockPortal()
+      prisma.contentComment.findMany.mockResolvedValue([])
+      const res = await req('get', BASE)
+      expect(res.body.clientRecipients).toEqual([{ id: 5, name: 'María' }, { id: 6, name: 'juan@cliente.com' }])
+    })
+
+    it('si alguien ya participó (comentó o decidió), solo esos contactos', async () => {
+      mockBase()
+      mockPortal()
+      prisma.contentComment.findMany.mockResolvedValue([])
+      prisma.contentStatusEvent.findMany.mockResolvedValue([{ actorContactId: 6 }])
+      const res = await req('get', BASE)
+      expect(res.body.clientRecipients).toEqual([{ id: 6, name: 'juan@cliente.com' }])
+    })
+
+    it('un contacto que comentó en el hilo cuenta como participante', async () => {
+      mockBase()
+      mockPortal()
+      prisma.contentComment.findMany.mockImplementation(({ where }) => Promise.resolve(
+        where.authorContactId ? [{ authorContactId: 5 }] : [],
+      ))
+      const res = await req('get', BASE)
+      expect(res.body.clientRecipients).toEqual([{ id: 5, name: 'María' }])
+    })
+  })
 })
 
 describe('POST /comments', () => {
@@ -121,14 +184,43 @@ describe('POST /comments', () => {
 
   it('acepta visibility: client — el equipo respondiendo en el hilo del cliente', async () => {
     mockBase()
+    mockPortal()
+    prisma.contentComment.findMany.mockResolvedValue([])
     prisma.contentComment.create.mockResolvedValue(dbComment({ visibility: 'client' }))
 
     const res = await req('post', BASE).send({ body: 'ya lo corregimos', visibility: 'client' })
 
     expect(res.status).toBe(201)
+    // El email no sale acá: lo manda el cron, agrupado (clientNotifiedAt queda null).
+    expect(prisma.contentComment.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.not.objectContaining({ clientNotifiedAt: expect.anything() }),
+    }))
     expect(prisma.contentComment.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ visibility: 'client' }),
     }))
+  })
+
+  it('400 respondiéndole al cliente sin portal activo con Contenido (nadie lo vería)', async () => {
+    mockBase()
+    const res = await req('post', BASE).send({ body: 'hola', visibility: 'client' })
+    expect(res.status).toBe(400)
+    expect(prisma.contentComment.create).not.toHaveBeenCalled()
+  })
+
+  it('400 respondiéndole al cliente si el portal no tiene contactos activos', async () => {
+    mockBase()
+    mockPortal({ contacts: [] })
+    const res = await req('post', BASE).send({ body: 'hola', visibility: 'client' })
+    expect(res.status).toBe(400)
+    expect(prisma.contentComment.create).not.toHaveBeenCalled()
+  })
+
+  it('una nota interna no depende del portal', async () => {
+    mockBase()
+    prisma.contentComment.create.mockResolvedValue(dbComment())
+    const res = await req('post', BASE).send({ body: 'nota' })
+    expect(res.status).toBe(201)
+    expect(prisma.projectClientPortal.findUnique).not.toHaveBeenCalled()
   })
 
   it('un visibility inválido cae a internal (nunca deja pasar un valor arbitrario)', async () => {

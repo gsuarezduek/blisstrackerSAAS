@@ -1609,7 +1609,7 @@ const tools = [
   },
   {
     name: 'contenido_piece_comment_add',
-    description: 'Agrega un comentario a una pieza. visibility "internal" (default, solo equipo) o "client" (lo ve el cliente en el portal).',
+    description: 'Agrega un comentario a una pieza. visibility "internal" (default, solo equipo) o "client" (lo ve el cliente en el portal y le llega por email; 400 si el proyecto no tiene portal activo con Contenido o contactos).',
     inputSchema: {
       ...projectIdParam,
       pieceId: z.number().int(),

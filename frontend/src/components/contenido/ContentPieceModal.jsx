@@ -44,20 +44,24 @@ const TABS  = [
  * asset nuevo/borrado/reordenado sin duplicar la lógica de fetch acá.
  *
  * El tab "Comentarios" muestra el hilo MEZCLADO (internal + client, ver
- * `visibility="all"` en ContentCommentThread más abajo): el cliente ya puede
+ * `visibility="all"` en ContentCommentThread más abajo): el cliente puede
  * comentar desde el portal (aprobar/pedir cambios, o un mensaje suelto), así
  * que el equipo necesita verlo acá, no solo como blurb en "Historial". Lo que
- * el equipo escribe desde acá sigue siendo siempre `internal` (`postVisibility`)
- * — no hay, hoy, una forma de responderle al cliente desde este tab.
+ * el equipo escribe es una nota interna por default; si el proyecto tiene a
+ * quién responderle (`clientRecipients`), el cuadro ofrece "Responder al
+ * cliente": ese mensaje lo ve el cliente en el portal y le llega por email.
+ *
+ * `initialTab` deja abrir el modal directo en una pestaña (la campana abre
+ * "Comentarios" cuando el cliente escribió).
  */
-export default function ContentPieceModal({ piece, members = [], clientContacts = [], canEdit, currentUserId, isAdmin, onUpdate, onStar, onDelete, onPieceChanged, onClose }) {
-  const [tab, setTab] = useState('detalles')
+export default function ContentPieceModal({ piece, members = [], clientContacts = [], canEdit, currentUserId, isAdmin, initialTab, onUpdate, onStar, onDelete, onPieceChanged, onClose }) {
+  const [tab, setTab] = useState(() => (TABS.some(t => t.id === initialTab) ? initialTab : 'detalles'))
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [activeAssetId, setActiveAssetId] = useState(null)
 
   const { events, loading: historyLoading, error: historyError } = useContentHistory(piece.projectId, piece.id)
-  const { comments, addComment, removeComment, refreshComments, applyRemoteDelete } = useContentComments(piece.projectId, piece.id)
+  const { comments, clientRecipients, addComment, removeComment, refreshComments, applyRemoteDelete } = useContentComments(piece.projectId, piece.id)
 
   // El socket viaja por proyecto (no hay room por pieza) — acá se filtra por
   // pieceId antes de tocar el estado del hilo, para no mezclar comentarios de
@@ -579,6 +583,7 @@ export default function ContentPieceModal({ piece, members = [], clientContacts 
               comments={comments}
               visibility="all"
               postVisibility="internal"
+              clientRecipients={clientRecipients}
               currentUserId={currentUserId}
               isAdmin={isAdmin}
               members={members}
