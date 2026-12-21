@@ -16,6 +16,7 @@ import DelegatePersonModal from './dashboard/DelegatePersonModal'
 import TaskChecklist from './dashboard/TaskChecklist'
 import DueDateBadge from './dashboard/DueDateBadge'
 import TaskContentPieceLink from './contenido/TaskContentPieceLink'
+import { useRewriteFor, RewriteChip, RewriteSuggestionPanel } from './dashboard/RewriteSuggestions'
 
 // Fila de tarea del Dashboard (foco del día, Backlog y Programadas). Una sola acción
 // principal visible según el estado — el resto (mover al Backlog, eliminar) vive en
@@ -44,6 +45,10 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
   // está cargado. El badge "2/4" alcanza para saber cómo viene; el que quiere tildar
   // lo abre sin salir de la lista ni abrir el detalle.
   const [showChecklist, setShowChecklist] = useState(false)
+  // Sugerencia del coach GTD para reformularla (si la tiene): chip en los metadatos,
+  // panel con "Usar este texto" / "Está bien así" debajo.
+  const rewrite = useRewriteFor(task.id)
+  const [showRewrite, setShowRewrite] = useState(false)
 
   async function patch(endpoint) {
     const { data } = await api.patch(`/tasks/${task.id}/${endpoint}`)
@@ -236,7 +241,10 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
               <Icon as={ListChecks} size={13} />{progress.label}
             </button>
           )}
+          {rewrite && <RewriteChip open={showRewrite} onToggle={() => setShowRewrite(v => !v)} />}
         </div>
+
+        {rewrite && showRewrite && <RewriteSuggestionPanel suggestion={rewrite.suggestion} ctx={rewrite.ctx} />}
 
         {showChecklist && progress && (
           <TaskChecklist task={task} onUpdate={onUpdate} variant="compact" />

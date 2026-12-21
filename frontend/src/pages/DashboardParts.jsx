@@ -5,6 +5,7 @@ import UserLink from '../components/UserLink'
 import { completedMinutes, fmtMins, completedDuration, fmtCreatedAt, createdAtTitle, fmtDueDate, effectiveDueDate, dueToneClass } from '../utils/format'
 import { MessageSquare, X, Check, TriangleAlert, Target, CircleCheck, Lightbulb, ThumbsUp, ThumbsDown, ChevronDown, AlarmClock } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
+import { RewriteInsightList, useRewriteCount } from '../components/dashboard/RewriteSuggestions'
 
 function fmtShortDate(iso) {
   if (!iso) return null
@@ -409,6 +410,7 @@ export const CompletedTaskRow = memo(function CompletedTaskRow({ task: t, varian
 // vacíos (cargando / sin insight / descartado); el resto del estado (loading,
 // dismissed, refreshing, cooldown, expanded) vive en el shell (Dashboard.jsx).
 export function DailyInsightBlock({ loading, insight, dismissed, expanded, onToggleExpanded, onDismiss, cooldown, refreshing, onRefresh, onFeedback }) {
+  const rewriteCount = useRewriteCount()
   const toneStyles = {
     warning:  'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800',
     alert:    'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800',
@@ -445,6 +447,11 @@ export function DailyInsightBlock({ loading, insight, dismissed, expanded, onTog
       >
         <Icon as={toneIcon[tone] ?? Lightbulb} size={17} className={toneText[tone]} />
         <p className={`text-sm font-semibold leading-snug flex-1 min-w-0 ${toneText[tone]}`}>{insight.titulo}</p>
+        {!expanded && rewriteCount > 0 && (
+          <span className="flex-shrink-0 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/40 rounded-full px-2 py-0.5">
+            {rewriteCount === 1 ? '1 tarea para reformular' : `${rewriteCount} tareas para reformular`}
+          </span>
+        )}
         <button
           onClick={e => { e.stopPropagation(); onDismiss() }}
           className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors flex-shrink-0 text-base leading-none px-1"
@@ -462,11 +469,9 @@ export function DailyInsightBlock({ loading, insight, dismissed, expanded, onTog
               <span className="font-medium">Rol:</span> {insight.alertaRol}
             </p>
           )}
-          {insight.alertaGTD && (
-            <p className="text-xs mt-2 leading-snug text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg px-2.5 py-1.5">
-              <span className="font-medium">GTD:</span> {insight.alertaGTD}
-            </p>
-          )}
+          {/* Coach GTD: las tareas vagas se resuelven acá o en su tarjeta (chip "Reformular").
+              El párrafo alertaGTD de los insights viejos ya no se muestra. */}
+          <RewriteInsightList />
           {insight.sugerencia && (
             <p className={`text-xs mt-1.5 leading-snug ${toneText[tone]} opacity-75`}>
               <span className="font-medium">Acción:</span> {insight.sugerencia}

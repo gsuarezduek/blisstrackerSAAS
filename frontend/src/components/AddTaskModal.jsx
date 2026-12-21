@@ -6,7 +6,7 @@ import useRoles from '../hooks/useRoles'
 import { avatarUrl } from '../utils/avatarUrl'
 import { useTaskFileUpload, MAX_FILE_BYTES, fmtMb } from './taskFileUpload'
 import { fmtBytes, iconFor } from '../lib/fileIcons'
-import { TriangleAlert, Lightbulb, Paperclip, ListChecks } from 'lucide-react'
+import { TriangleAlert, Paperclip, ListChecks } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
 import { useChecklistTemplates } from './dashboard/ChecklistTemplates'
@@ -131,7 +131,7 @@ function getGtdWarning(desc) {
   return null
 }
 
-export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultProject, alertaGTD, defaultDescription, defaultDueDate }) {
+export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultProject, defaultDescription, defaultDueDate }) {
   const { user } = useAuth()
   const { labelFor } = useRoles()
   const [description, setDescription] = useState(defaultDescription || '')
@@ -436,15 +436,6 @@ export default function AddTaskModal({ onAdd, onClose, lockedProject, defaultPro
                 <div className="text-xs text-amber-800 dark:text-amber-300">
                   <p className="font-medium mb-1">Sugerencia GTD</p>
                   <p>{gtdWarning}</p>
-                </div>
-              </div>
-            )}
-            {alertaGTD && (
-              <div className="mt-2 flex gap-2 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-3">
-                <Icon as={Lightbulb} size={15} className="text-blue-500 mt-0.5" />
-                <div className="text-xs text-blue-800 dark:text-blue-300">
-                  <p className="font-medium mb-1">Tu coach de hoy detectó tareas vagas</p>
-                  <p className="whitespace-pre-wrap">{alertaGTD}</p>
                 </div>
               </div>
             )}

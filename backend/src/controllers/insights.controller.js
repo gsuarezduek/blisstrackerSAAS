@@ -10,6 +10,7 @@ const { HUMAN_TASK_WHERE } = require('../lib/agentTasks')
 // `taskMins` compartido (antes había una copia local sin el tope de 8h, que daba
 // números distintos a los de Reportes/Productividad para la misma tarea).
 const { taskMins } = require('../lib/timeMetrics')
+const { rewriteTag, pickRewrites } = require('../lib/taskRewrite')
 
 function fmtMins(m) {
   if (m < 60) return `${m}m`
@@ -171,7 +172,10 @@ function dueTag(t, today) {
   return ` ⏰ vence el ${due} (en ${days} días)`
 }
 
-function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpectation, memory, yesterdayInsight, today, tz) {
+// `taggable`: ids de las tareas que el coach puede marcar como vagas (ver lib/taskRewrite.js);
+// van con la marca [id:N] para que la IA las pueda nombrar en `tareasVagas`.
+function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpectation, memory, yesterdayInsight, today, tz, taggable = new Set()) {
+  const tag = t => (taggable.has(t.id) ? rewriteTag(t.id) : '')
   const now = new Date()
   const timeStr = now.toLocaleTimeString('es-AR', { timeZone: tz, hour: '2-digit', minute: '2-digit' })
   const dateStr = now.toLocaleDateString('es-AR', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -200,7 +204,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     for (const t of inProgress) {
       const mins = t.startedAt ? Math.round((Date.now() - new Date(t.startedAt)) / 60000) : 0
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` ⚠ lleva ${daysBetween(today, t.workDay.date)} día(s) abierta` : ''
-      ctx += `  - [${t.project.name}] "${t.description}" — en curso hace ${fmtMins(mins)}${age}${dueTag(t, today)}\n`
+      ctx += `  - [${t.project.name}] "${t.description}"${tag(t)} — en curso hace ${fmtMins(mins)}${age}${dueTag(t, today)}\n`
     }
     ctx += '\n'
   }
@@ -209,7 +213,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     ctx += `BLOQUEADAS (${blocked.length}):\n`
     for (const t of blocked) {
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` ⚠ lleva ${daysBetween(today, t.workDay.date)} día(s) bloqueada` : ''
-      ctx += `  - [${t.project.name}] "${t.description}"${t.blockedReason ? ` — motivo: "${t.blockedReason}"` : ''}${age}${dueTag(t, today)}\n`
+      ctx += `  - [${t.project.name}] "${t.description}"${tag(t)}${t.blockedReason ? ` — motivo: "${t.blockedReason}"` : ''}${age}${dueTag(t, today)}\n`
     }
     ctx += '\n'
   }
@@ -218,7 +222,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     ctx += `PAUSADAS (${paused.length}):\n`
     for (const t of paused) {
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` (${daysBetween(today, t.workDay.date)} día(s) sin retomar)` : ''
-      ctx += `  - [${t.project.name}] "${t.description}"${age}${dueTag(t, today)}\n`
+      ctx += `  - [${t.project.name}] "${t.description}"${tag(t)}${age}${dueTag(t, today)}\n`
     }
     ctx += '\n'
   }
@@ -228,7 +232,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
     const visible = pending.slice(0, 12)
     for (const t of visible) {
       const age = carryOverIds.has(t.id) && t.workDay?.date ? ` (${daysBetween(today, t.workDay.date)} día(s) sin iniciar)` : ''
-      ctx += `  - [${t.project.name}] "${t.description}"${age}${dueTag(t, today)}\n`
+      ctx += `  - [${t.project.name}] "${t.description}"${tag(t)}${age}${dueTag(t, today)}\n`
     }
     if (pending.length > 12) ctx += `  ... y ${pending.length - 12} más\n`
     ctx += '\n'
@@ -237,7 +241,7 @@ function buildContext(user, todayTasks, carryOver, completedThisWeek, roleExpect
   if (backlog.length > 0) {
     ctx += `BACKLOG (${backlog.length}) — planificación semanal, no son prioridad inmediata:\n`
     const visible = backlog.slice(0, 8)
-    for (const t of visible) ctx += `  - [${t.project.name}] "${t.description}"${dueTag(t, today)}\n`
+    for (const t of visible) ctx += `  - [${t.project.name}] "${t.description}"${tag(t)}${dueTag(t, today)}\n`
     if (backlog.length > 8) ctx += `  ... y ${backlog.length - 8} más\n`
     ctx += '\n'
   }
@@ -297,7 +301,7 @@ async function generateInsight(userId, workspace, member) {
           // día de creación como placeholder, pero no son trabajo pendiente de hoy — son
           // recordatorios para más adelante y no deben leerse como algo sin resolver.
           where: { OR: [{ scheduledFor: null }, { scheduledFor: { lte: today } }], ...HUMAN_TASK_WHERE },
-          include: { project: true, contentPiece: { select: { scheduledDate: true } } },
+          include: { project: true, contentPiece: { select: { scheduledDate: true } }, rewriteSuggestion: { select: { id: true } } },
           orderBy: { createdAt: 'asc' },
         },
       },
@@ -310,7 +314,7 @@ async function generateInsight(userId, workspace, member) {
         OR: [{ scheduledFor: null }, { scheduledFor: { lte: today } }],
         ...HUMAN_TASK_WHERE,
       },
-      include: { project: true, workDay: { select: { date: true } }, contentPiece: { select: { scheduledDate: true } } },
+      include: { project: true, workDay: { select: { date: true } }, contentPiece: { select: { scheduledDate: true } }, rewriteSuggestion: { select: { id: true } } },
     }),
     prisma.task.findMany({
       where: {
@@ -359,7 +363,16 @@ async function generateInsight(userId, workspace, member) {
 
   const userWithRole = { ...user, teamRole, extraTeamRoles }
   const todayTasks = workDay?.tasks ?? []
-  const context = buildContext(userWithRole, todayTasks, carryOver, completedThisWeek, roleExpectation, memory, yesterdayInsight, today, tz)
+  // Tareas que el coach puede marcar como vagas: abiertas, de la persona, y que nunca
+  // tuvieron una sugerencia (aplicada o descartada, no se vuelve a marcar). Con el
+  // coaching GTD apagado no se marca ninguna y la IA devuelve tareasVagas vacío.
+  const rewriteEligible = new Map()
+  if (taskQualityEnabled) {
+    for (const t of [...todayTasks, ...carryOver]) {
+      if (t.status !== 'COMPLETED' && t.userId === userId && !t.rewriteSuggestion) rewriteEligible.set(t.id, t.description)
+    }
+  }
+  const context = buildContext(userWithRole, todayTasks, carryOver, completedThisWeek, roleExpectation, memory, yesterdayInsight, today, tz, new Set(rewriteEligible.keys()))
     + buildAgentContext(agentTasks)
 
   const msg = await anthropic.messages.create({
@@ -368,7 +381,7 @@ async function generateInsight(userId, workspace, member) {
     system: `Sos un coach de productividad que aplica la metodología GTD (Getting Things Done) de David Allen.
 
 Principios clave que siempre aplicás:
-- Una tarea debe ser una acción concreta con resultado visible. "Trabajar en X" no es una tarea — "Enviar propuesta a X" sí lo es. Cuando veas tareas vagas, mencionálo.
+- Una tarea debe ser una acción concreta con resultado visible. "Trabajar en X" no es una tarea — "Enviar propuesta a X" sí lo es. Las tareas vagas van en tareasVagas, no en el mensaje.
 - Solo puede haber una tarea EN CURSO a la vez. El foco sostenido es la herramienta más poderosa de productividad.
 - Los bloqueos sin resolver pudren el sistema — hay que eliminarlos o darles seguimiento activo ese mismo día, no dejarlos acumular.
 - Saltar entre muchos proyectos en un mismo día fragmenta la atención y baja la calidad del trabajo.
@@ -395,7 +408,7 @@ Devolvés ÚNICAMENTE un objeto JSON válido (sin markdown, sin bloques de códi
 - mensaje: string de 2-4 oraciones directas y específicas basadas en los datos reales. Mencioná proyectos y tareas concretas cuando aporte valor.
 - sugerencia: string con UNA acción concreta que puede hacer ahora mismo (o null si no aplica)
 - alertaRol: string con una alerta específica basada en las tareas recurrentes del rol y el momento del mes (o null si no hay expectativas configuradas o no hay omisiones detectadas)
-- alertaGTD: si hay tareas pendientes o en curso con descripciones vagas (conceptos en lugar de acciones concretas), mencioná máximo 2 con una reformulación sugerida. Formato: "\\"Trabajar en web\\" → \\"Enviar 3 opciones de homepage para aprobación\\"". null si todas las descripciones son suficientemente concretas.
+- tareasVagas: array con como máximo 2 tareas cuya descripción es un concepto en vez de una acción concreta. SOLO podés elegir tareas que en el contexto tengan la marca [id:N]. Cada elemento: {"id": N, "sugerida": "la misma tarea reformulada como UNA acción concreta con resultado visible, máximo 120 caracteres, sin inventar datos que no estén en la tarea"}. Ejemplo: "Trabajar en web" → {"id": 12, "sugerida": "Enviar 3 opciones de homepage para aprobación"}. Una tarea que ya se entiende no va, aunque se pueda mejorar. [] si no hay ninguna clara.
 - tono: exactamente uno de "warning" | "alert" | "positive" | "neutral"
 
 Escribís en español rioplatense, tono directo y humano. No usás frases genéricas. No felicitás por cosas básicas.`,
@@ -407,12 +420,27 @@ Escribís en español rioplatense, tono directo y humano. No usás frases genér
   try { parsed = parseAIJson(msg.content[0].text) }
   catch { throw Object.assign(new Error('Respuesta de IA inválida. Intentá de nuevo.'), { status: 502 }) }
 
+  // Las tareas vagas se guardan atadas a cada tarea (lib/taskRewrite.js); el párrafo
+  // alertaGTD quedó solo como historial de los insights viejos. Si guardarlas falla, el
+  // insight del día sale igual.
+  const rewrites = pickRewrites(parsed.tareasVagas, rewriteEligible)
+  if (rewrites.length > 0) {
+    try {
+      await prisma.taskRewriteSuggestion.createMany({
+        data: rewrites.map(r => ({ ...r, userId, workspaceId })),
+        skipDuplicates: true,
+      })
+    } catch (err) {
+      console.error('[DailyInsight] No se pudieron guardar las tareas vagas:', err.message)
+    }
+  }
+
   return {
     titulo:     String(parsed.titulo || 'Insight del día').slice(0, 100),
     mensaje:    String(parsed.mensaje || ''),
     sugerencia: parsed.sugerencia ? String(parsed.sugerencia) : null,
     alertaRol:  parsed.alertaRol  ? String(parsed.alertaRol)  : null,
-    alertaGTD:  (taskQualityEnabled && parsed.alertaGTD) ? String(parsed.alertaGTD) : null,
+    alertaGTD:  null,
     tono:       ['warning', 'alert', 'positive', 'neutral'].includes(parsed.tono) ? parsed.tono : 'neutral',
   }
 }

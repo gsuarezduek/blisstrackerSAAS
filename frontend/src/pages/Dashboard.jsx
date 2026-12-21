@@ -17,6 +17,7 @@ import LaterTabs from '../components/dashboard/LaterTabs'
 import AgentTasksPanel from '../components/dashboard/AgentTasksPanel'
 import AgentsWorkingStrip from '../components/dashboard/AgentsWorkingStrip'
 import TodayEventsCard from '../components/dashboard/TodayEventsCard'
+import { useRewriteSuggestions, RewriteSuggestionsProvider } from '../components/dashboard/RewriteSuggestions'
 import useMyAgents from '../hooks/useMyAgents'
 import { useAuth } from '../context/AuthContext'
 import { completedMinutes, fmtMins, fmtDueDate, effectiveDueDate } from '../utils/format'
@@ -118,6 +119,12 @@ export default function Dashboard() {
   const [insightCooldown, setInsightCooldown] = useState(null)
   const [insightExpanded, setInsightExpanded] = useState(false)
   const [insightDismissed, setInsightDismissed] = useState(false)
+  // Coach GTD: sugerencias para reformular tareas vagas. Las crea el insight al
+  // generarse, así que se vuelven a pedir cuando el insight cambia.
+  const rewrites = useRewriteSuggestions({
+    reloadKey: insight ? `${insight.id}:${insight.updatedAt}` : null,
+    onTaskUpdated: t => handleUpdateTask(t),
+  })
   const [workdayError, setWorkdayError] = useState(null)
   const [finishError, setFinishError] = useState('')
 
@@ -768,6 +775,7 @@ export default function Dashboard() {
   const taskProps = { onUpdate: handleUpdateTask, onDelete: handleDeleteTask, activeTask, onOpenComments: setCommentTask, onDelegated: handleAgentHandoff, onReassigned: handleAgentHandoff }
 
   return (
+    <RewriteSuggestionsProvider value={rewrites}>
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <Navbar />
       <OnboardingWizard />
@@ -1176,7 +1184,7 @@ export default function Dashboard() {
         </div>
       </main>
 
-      {showModal && <AddTaskModal onAdd={handleAddTask} onClose={() => setShowModal(false)} alertaGTD={insight?.alertaGTD ?? null} />}
+      {showModal && <AddTaskModal onAdd={handleAddTask} onClose={() => setShowModal(false)} />}
 
       <ConfirmModal
         open={finishOpen}
@@ -1215,5 +1223,6 @@ export default function Dashboard() {
         onResume={handleResumeAutoPaused}
       />
     </div>
+    </RewriteSuggestionsProvider>
   )
 }

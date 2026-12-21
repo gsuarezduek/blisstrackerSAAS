@@ -81,6 +81,9 @@ PATCH  /api/tasks/:id?scope=series        # editar: scope=series actualiza la se
 DELETE /api/tasks/:id?scope=series        # borrar: scope=series elimina toda la serie recurrente
 POST   /api/tasks  body: { ..., scheduledFor?, recurrence? }  # tarea futura / recurrente
 POST   /api/tasks  body: { ..., executor?: 'agent'|'user', agentId? }  # executor:'agent' = la ejecuta un agente (solo para uno mismo)
+GET    /api/tasks/rewrite-suggestions    # coach GTD: sugerencias pendientes para reformular mis tareas vagas (las genera el insight diario)
+POST   /api/tasks/rewrite-suggestions/:id/apply    # "Usar este texto": renombra la tarea, devuelve { task }
+POST   /api/tasks/rewrite-suggestions/:id/dismiss  # "Está bien así": no se vuelve a marcar
 GET    /api/tasks/agent-queue            # tareas de agente abiertas de la persona (vía MCP: las de ese agente + las delegadas a cualquiera); materializa recurrentes sin reabrir la jornada. Filtros: ?mine=true (solo las del nombre declarado + las sin dueño), ?from/?to (ventana de fechas; `to` default hoy — subirlo destapa lo programado a futuro)
 PATCH  /api/tasks/:id/agent?scope=series # body { executor:'agent'|'user', agentId? } — delegar a mi agente / devolver; no sobre tareas en curso ni completadas
 GET    /api/tasks/agent-updates          # solo MCP. Bandeja de novedades del agente: ?markSeen=false solo lee. kind 'completed' (tareas que creó y completaron) | 'unblocked' | 'comment' (lo que la persona le dejó en sus tareas)

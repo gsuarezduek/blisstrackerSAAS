@@ -134,6 +134,7 @@ model Workspace {
   aiTokenLogs                AiTokenLog[]
   apifyUsageLogs             ApifyUsageLog[]
   dailyInsights              DailyInsight[]
+  taskRewriteSuggestions     TaskRewriteSuggestion[]
   insightMemories            UserInsightMemory[]
   notesBoardNotes            NotesBoardNote[]
   notifications              Notification[]
@@ -475,6 +476,7 @@ model User {
   deletedNoticesDelegated           DeletedTaskNotice[]         @relation("DeletedNoticeCreatedBy")
   deletedNoticesDeletedByMe         DeletedTaskNotice[]         @relation("DeletedNoticeDeletedBy")
   dailyInsights                     DailyInsight[]
+  taskRewriteSuggestions            TaskRewriteSuggestion[]
   insightMemories                   UserInsightMemory[]
   notesBoardNotes                   NotesBoardNote[]
   feedbacks                         Feedback[]
@@ -1212,6 +1214,7 @@ model Task {
   // contarían dos veces el resumen del día, Reportes/Productividad, el insight
   // diario y el tiempo de agente que se le cobra al cliente.
   checklist                TaskChecklistItem[]
+  rewriteSuggestion        TaskRewriteSuggestion? // Sugerencia del coach GTD para reformularla (una por tarea, para siempre)
   eosTodo                  EOSTodo? // To-Do de L10 vinculado (uno a uno); completar la tarea lo tilda
   eosMeetingParticipant    EOSMeetingParticipant? // Tarea auto-creada por una reunión L10 (uno a uno); su tiempo es la participación en la reunión
   meetingTodo              ProjectMeetingTodo? // To-Do de reunión de proyecto vinculado (uno a uno); completar la tarea lo tilda
@@ -1504,6 +1507,29 @@ model Notification {
 }
 
 // ─── AI: INSIGHTS, MEMORY, TOKENS ────────────────────────────────────────────
+
+// Sugerencia del coach GTD (insight diario) para reformular una tarea vaga. Reemplaza al
+// párrafo suelto DailyInsight.alertaGTD: atada a la tarea, se resuelve con un clic en la
+// tarjeta ("Usar este texto" la renombra / "Está bien así" la descarta). `taskId` es
+// único: una tarea se marca a lo sumo UNA vez — descartada o aplicada, el coach no la
+// vuelve a marcar. Que `status` quede guardado dice si el coach sirve (aplicadas vs.
+// descartadas). Ver docs/claude/plataforma.md "Coach GTD".
+model TaskRewriteSuggestion {
+  id          Int       @id @default(autoincrement())
+  taskId      Int       @unique
+  task        Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  workspaceId Int
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      Int // responsable de la tarea cuando se sugirió (a quien se le muestra)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  original    String // descripción de la tarea al sugerir: si la cambió a mano, la sugerencia ya no aplica
+  suggestion  String
+  status      String    @default("pending") // pending | applied | dismissed
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  @@index([userId, workspaceId, status])
+}
 
 model DailyInsight {
   id          Int       @id @default(autoincrement())
