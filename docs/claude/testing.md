@@ -223,6 +223,7 @@ frontend/
       addTaskStartNow.test.jsx          # "Iniciar ahora" con otra tarea en curso: la agrega como pendiente, dice por qué no arrancó y no se cierra solo; si arranca, cierra con la tarea en curso
       eosQuickAddErrors.test.jsx        # To-Dos y Rocas de EOS: si el guardado falla el texto queda y se ve el error; si se guarda, limpia
       bulkCreateTaskErrors.test.jsx     # crear varias tareas desde Marketing: las que fallan se cuentan y el modal no se cierra solo; si salen todas, se cierra como antes
+      marketingProjectScoped.test.jsx   # cambiar de proyecto en Marketing remonta la pestaña: la respuesta tardía del anterior no pinta el nuevo, el estado interno no pasa de uno al otro, sin cambio de proyecto no remonta
     pages/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)

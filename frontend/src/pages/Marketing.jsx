@@ -27,6 +27,7 @@ import MetaAdsTab    from '../components/marketing/MetaAdsTab'
 import GoogleAdsTab  from '../components/marketing/GoogleAdsTab'
 import ChatGptAdsTab from '../components/marketing/ChatGptAdsTab'
 import MailingTab    from '../components/marketing/mailing/MailingTab'
+import ProjectScoped from '../components/marketing/ProjectScoped'
 import ConnectionsPanel from '../components/marketing/ConnectionsPanel'
 import ProjectSearchSelect from '../components/marketing/ProjectSearchSelect'
 import SocialIcon from '../components/marketing/SocialIcon'
@@ -396,7 +397,7 @@ export default function Marketing() {
             )}
 
             {/* Contenido */}
-            {renderContent()}
+            <ProjectScoped projectId={projectId}>{renderContent()}</ProjectScoped>
           </>
         )}
       </main>
