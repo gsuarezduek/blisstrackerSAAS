@@ -19,6 +19,7 @@ import { useAuth } from '../context/AuthContext'
 import api from '../api/client'
 import { useActiveProject } from '../context/ProjectContext'
 import ActiveProjectHint from '../components/ActiveProjectHint'
+import ContentRetentionBanner from '../components/contentRetention/ContentRetentionBanner'
 import { OPEN_STATUSES } from '../components/contenido/contentCatalog'
 import { CalendarDays, Lock, X } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
@@ -445,6 +446,8 @@ export default function Contenido() {
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <Navbar />
       <main className="max-w-6xl mx-auto px-4 py-8">
+
+        <ContentRetentionBanner isAdmin={!!user?.isAdmin} />
 
         {/* Header */}
         <div className="mb-6 flex items-center justify-between gap-4 flex-wrap">

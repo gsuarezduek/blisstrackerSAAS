@@ -94,3 +94,7 @@ Valor nuevo `CONTENT_CLIENT_COMMENT` en `NotificationType` (el cliente dejó un 
 
 ### `20261220120000_add_exchange_rate_month`
 Tabla `ExchangeRateMonth` (`kind`, `month` "YYYY-MM", `average` Decimal(20,8), `days`, `firstDate`, `lastDate`, `fetchedAt`; único `(kind, month)`): el promedio mensual del dólar blue para el total integrado en pesos de Finanzas. Global, sin `workspaceId`. Nace vacía: la llena `lib/dollarRates.js` la primera vez que alguien la pide. Ver `finanzas.md`.
+
+### `20261221120000_content_retention_notification_type` + `20261221120100_content_retention`
+Valor `CONTENT_RETENTION` de `NotificationType` (va solo, por el ADD VALUE). Tablas `ContentRetentionRun` (una por workspace y año: `noticeSentAt`, `purgeAfter`, `reminderSentAt`, `purgedAt`) y `ContentRetentionProject` (descargas y borrado por proyecto), `ContentPiece.assetsPurgedAt`, y `ProjectFile.fromContent` + `sourcePieceId` (FK a `ContentPiece`, SET NULL) para distinguir la copia del espejo de Contenido de lo subido directo a la Nube. Backfill de las copias existentes por vínculo creado en el mismo minuto, mismo usuario, y un asset de la pieza con el mismo tamaño y tipo. Ver "Limpieza anual de Contenido" en `contenido.md`.
+

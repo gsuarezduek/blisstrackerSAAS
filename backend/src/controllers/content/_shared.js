@@ -234,6 +234,7 @@ function formatPiece(p) {
     copy:          p.copy,
     hashtags:      p.hashtags,
     internalNotes: p.internalNotes,
+    assetsPurgedAt: p.assetsPurgedAt ?? null, // limpieza anual (services/contentRetention.service.js)
     scheduledAt:   p.scheduledAt,
     scheduledDate: p.scheduledDate,
     publishedAt:   p.publishedAt,

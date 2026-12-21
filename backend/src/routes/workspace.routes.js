@@ -8,6 +8,7 @@ const invitations = require('../controllers/workspace/invitations.controller')
 const members = require('../controllers/workspace/members.controller')
 const settings = require('../controllers/workspace/settings.controller')
 const deletion = require('../controllers/workspace/deletion.controller')
+const contentRetention = require('../controllers/workspace/contentRetention.controller')
 const ff = require('../controllers/featureFlags.controller')
 const ma = require('../controllers/moduleAccess.controller')
 
@@ -51,6 +52,12 @@ router.delete('/current/invitations/:id', workspaceAdminOnly, invitations.cancel
 router.get('/current/deletion-request',    workspaceAdminOnly, deletion.getDeletionRequest)
 router.post('/current/deletion-request',   workspaceAdminOnly, deletion.scheduleDeletion)
 router.delete('/current/deletion-request', workspaceAdminOnly, deletion.cancelDeletion)
+
+// Limpieza anual de Contenido (services/contentRetention.service.js). El ZIP en sí
+// se baja por /api/public/content-retention/zip con el link de download-link.
+router.get('/current/content-retention',                                  workspaceAdminOnly, contentRetention.getStatus)
+router.post('/current/content-retention/projects/:projectId/download-link', workspaceAdminOnly, contentRetention.createDownloadLink)
+router.post('/current/content-retention/projects/:projectId/purge',       workspaceAdminOnly, contentRetention.purgeNow)
 
 // Branding: logo y banner
 router.post('/current/logo',   workspaceAdminOnly, upload.single('image'), settings.uploadLogo)

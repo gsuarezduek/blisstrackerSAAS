@@ -4,6 +4,7 @@ const { seedWorkspace, removeDemoProject } = require('../../services/workspaceSe
 const { DEFAULT_TZ } = require('../../utils/dates')
 const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
 const objectStorage = require('../../services/objectStorage.service')
+const { purgeWorkspaceObjects } = require('../../services/storagePurge.service')
 const stripe = require('../../lib/stripe')
 const { isLiveSubscription } = require('../../lib/stripeSubscriptions')
 
@@ -284,6 +285,14 @@ async function executeWorkspaceDeletion(workspaceId) {
 
   // Finalmente el workspace
   await prisma.workspace.delete({ where: { id: workspaceId } })
+
+  // Los archivos (Nube, Contenido, Chat, WhatsApp, Finanzas, Mailing) se fueron
+  // de la base por cascade, pero no de R2. Se borran por prefijo y recién acá,
+  // con el workspace ya borrado: nunca queda un workspace vivo apuntando a
+  // objetos que ya no existen. Best effort: no frena el borrado.
+  await purgeWorkspaceObjects(workspaceId)
+    .then(({ deleted }) => console.log(`[deletion] Workspace ${workspaceId}: ${deleted} objetos de R2 borrados.`))
+    .catch(err => console.error(`[deletion] No se pudieron borrar los archivos de R2 de ${workspaceId}:`, err.message))
 
   console.log(`[deletion] Workspace ${workspaceId} eliminado.`)
 }

@@ -24,6 +24,7 @@ const {
   DeleteObjectCommand,
   HeadObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
 } = require('@aws-sdk/client-s3')
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
 const { safeContentDisposition } = require('../lib/contentDisposition')
@@ -153,6 +154,40 @@ async function deleteObject(key) {
   }
 }
 
+/**
+ * Borra TODOS los objetos bajo un prefijo, listándolos de a 1000 (el tope de
+ * ListObjectsV2). Pensado para el borrado de un workspace, donde la carpeta
+ * entera es basura: alcanza también objetos que ninguna fila de la base
+ * recuerda (subidas `pending` que nunca se confirmaron, imágenes de Mailing,
+ * que solo guardan la URL). El prefijo tiene que terminar en "/": sin la barra,
+ * `files/1` también agarraría `files/12/...`, de otro workspace. No lanza —
+ * mismo criterio best-effort que deleteObjects.
+ * @param {string} prefix — ej. "files/12/"
+ * @returns {Promise<{ deleted: number }>}
+ */
+async function deleteByPrefix(prefix) {
+  if (!prefix || !prefix.endsWith('/') || prefix === '/') {
+    throw new Error(`deleteByPrefix: prefijo inválido "${prefix}" (tiene que terminar en "/")`)
+  }
+  if (!isConfigured()) return { deleted: 0 }
+  const client = getClient()
+  let deleted = 0
+  let ContinuationToken
+  try {
+    do {
+      const page = await client.send(new ListObjectsV2Command({
+        Bucket: R2_BUCKET, Prefix: prefix, ContinuationToken, MaxKeys: 1000,
+      }))
+      const keys = (page.Contents || []).map(o => o.Key)
+      if (keys.length) deleted += (await deleteObjects(keys)).deleted
+      ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
+    } while (ContinuationToken)
+  } catch (err) {
+    console.warn(`[objectStorage] Error listando ${prefix}:`, err.message)
+  }
+  return { deleted }
+}
+
 /** Key nueva bajo un prefijo. El cliente NUNCA elige la key — evita path traversal / colisiones. */
 function buildKey(prefix, mimeType) {
   const ext = EXT_BY_MIME[mimeType] || 'bin'
@@ -256,6 +291,6 @@ async function getObjectHead(key, bytes = 32) {
 }
 
 module.exports = {
-  isConfigured, putObject, deleteObjects, deleteObject, publicUrl, isPublicUrl,
+  isConfigured, putObject, deleteObjects, deleteObject, deleteByPrefix, publicUrl, isPublicUrl,
   buildKey, copyObject, presignPut, presignGet, headObject, getObjectHead, getObjectStream,
 }

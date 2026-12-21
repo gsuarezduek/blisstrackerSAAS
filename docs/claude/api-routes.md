@@ -53,6 +53,10 @@ POST   /api/workspaces/join                           # aceptar invitación
 GET    /api/workspaces/current/deletion-request
 POST   /api/workspaces/current/deletion-request      # owner: programar eliminación (48h)
 DELETE /api/workspaces/current/deletion-request      # admin: cancelar eliminación
+GET    /api/workspaces/current/content-retention     # admin: limpieza anual de Contenido en curso (o resumen de la última)
+POST   /api/workspaces/current/content-retention/projects/:projectId/download-link  # admin: { part } → link al ZIP (token 15 min)
+POST   /api/workspaces/current/content-retention/projects/:projectId/purge          # admin: "Borrar ahora"
+GET    /api/public/content-retention/zip?token=…     # sin sesión: el ZIP de una parte (token de propósito acotado)
 POST   /api/workspaces/current/logo                  # admin: subir logo (multipart image, max 5MB)
 DELETE /api/workspaces/current/logo                  # admin: eliminar logo
 POST   /api/workspaces/current/banner                # admin: subir banner (multipart image, max 5MB)

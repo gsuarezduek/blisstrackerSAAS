@@ -22,6 +22,7 @@ jest.mock('../../src/services/googleRevoke.service', () => ({
   releaseGoogleConnections: jest.fn().mockResolvedValue({ revoked: 0 }), GOOGLE_INTEGRATION_TYPES: [],
 }))
 jest.mock('../../src/services/objectStorage.service', () => ({ deleteObjects: jest.fn() }))
+jest.mock('../../src/services/storagePurge.service', () => ({ purgeWorkspaceObjects: jest.fn() }))
 jest.mock('../../src/services/email.service', () => ({
   sendWorkspaceDeletionWarning: jest.fn(), sendPlatformNotification: jest.fn(), platformCard: jest.fn(), escHtml: jest.fn(s => s),
 }))
@@ -29,6 +30,7 @@ jest.mock('../../src/services/workspaceSeed.service', () => ({ seedWorkspace: je
 
 const stripe = require('../../src/lib/stripe')
 const prisma = require('../../src/lib/prisma')
+const { purgeWorkspaceObjects } = require('../../src/services/storagePurge.service')
 const { executeWorkspaceDeletion } = require('../../src/controllers/workspace/deletion.controller')
 
 const sub = (id, status) => ({ id, status })
@@ -42,6 +44,7 @@ beforeEach(() => {
   prisma.workspace.delete.mockResolvedValue({})
   stripe.subscriptions.list.mockResolvedValue({ data: [sub('sub_live', 'active'), sub('sub_old', 'canceled')] })
   stripe.subscriptions.cancel.mockResolvedValue({})
+  purgeWorkspaceObjects.mockResolvedValue({ deleted: 3 })
 })
 afterEach(() => jest.restoreAllMocks())
 
@@ -100,4 +103,25 @@ test('solo suscripciones ya terminadas: no cancela nada y borra', async () => {
   await executeWorkspaceDeletion(10)
   expect(stripe.subscriptions.cancel).not.toHaveBeenCalled()
   expect(prisma.workspace.delete).toHaveBeenCalled()
+})
+
+// Los archivos en R2 (Nube, Contenido, Chat, WhatsApp, Finanzas, Mailing) se
+// quedaban huérfanos: la base los borraba por cascade y R2 no.
+test('borra los archivos de R2 del workspace, recién después de borrar la fila', async () => {
+  await executeWorkspaceDeletion(10)
+  expect(purgeWorkspaceObjects).toHaveBeenCalledWith(10)
+  expect(prisma.workspace.delete.mock.invocationCallOrder[0])
+    .toBeLessThan(purgeWorkspaceObjects.mock.invocationCallOrder[0])
+})
+
+test('si falla la limpieza de R2, el borrado igual se completa', async () => {
+  purgeWorkspaceObjects.mockRejectedValue(new Error('R2 caído'))
+  await expect(executeWorkspaceDeletion(10)).resolves.toBeUndefined()
+  expect(prisma.workspace.delete).toHaveBeenCalled()
+})
+
+test('si Stripe falla, tampoco se toca R2', async () => {
+  stripe.subscriptions.cancel.mockRejectedValue(new Error('Stripe caído'))
+  await expect(executeWorkspaceDeletion(10)).rejects.toThrow()
+  expect(purgeWorkspaceObjects).not.toHaveBeenCalled()
 })

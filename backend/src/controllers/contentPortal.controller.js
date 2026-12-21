@@ -63,6 +63,7 @@ function formatPiecePublic(p) {
     publishedAt:   p.publishedAt,
     publishedUrl:  p.publishedUrl,
     assets:        p.assets ? p.assets.map(formatAsset) : [],
+    assetsPurgedAt: p.assetsPurgedAt ?? null,
     createdBy:          p.createdBy ? { name: p.createdBy.name } : null,
     owner:              p.owner     ? { name: p.owner.name }     : null,
     submittedAt:        p.submittedAt,

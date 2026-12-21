@@ -416,6 +416,19 @@ cron.schedule('15 4 * * *', () => runCron('googleDataRetention', 30 * 60 * 1000,
   catch (err) { console.error('[CalendarRetention] Error en cron diario:', err.message) }
 }), { timezone: DEFAULT_TZ })
 
+// Cron: limpieza anual de Contenido — diario 08:00 ART. En enero avisa a los admins de
+// cada workspace que el 1° de febrero se borran los archivos subidos desde Contenido de
+// las piezas de años anteriores; recuerda 7 días antes y borra lo que quedó al vencer
+// el plazo (en cualquier mes, por si el server estuvo caído ese día). Diario y no el
+// día 1° para alcanzar a los workspaces que aparecen durante enero y para que el
+// recordatorio salga a tiempo. Ver services/contentRetention.service.js.
+cron.schedule('0 8 * * *', () => runCron('contentRetention', 2 * 60 * 60 * 1000, async () => {
+  try {
+    const s = await require('./services/contentRetention.service').runContentRetention()
+    if (s.noticed || s.reminded || s.purged) console.log('[ContentRetention]', s)
+  } catch (err) { console.error('[ContentRetention] Error en cron diario:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
 // Cron: refresco de YouTube a mitad de mes — día 15, 03:30 ART. Con la corrida del
 // día 1 (MONTHLY_CHAIN) ningún título, miniatura ni chequeo de autorización pasa 30 días.
 cron.schedule('30 3 15 * *', () => runCron('youtubeRefreshMid', 60 * 60 * 1000, async () => {

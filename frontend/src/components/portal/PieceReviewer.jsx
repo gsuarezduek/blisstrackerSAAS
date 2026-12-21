@@ -25,7 +25,7 @@ function timeAgo(iso) {
 
 // ─── Media ───────────────────────────────────────────────────────────────────
 
-function MediaStage({ assets }) {
+function MediaStage({ assets, purgedAt }) {
   const [activeId, setActiveId] = useState(null)
   const active = assets.find(a => a.id === activeId) || assets[0] || null
   const drive = useMemo(() => (active?.kind === 'link' ? (findDriveEmbeds(active.url)[0] || null) : null), [active])
@@ -34,7 +34,11 @@ function MediaStage({ assets }) {
     return (
       <div className="h-full min-h-[240px] flex flex-col items-center justify-center text-gray-400 gap-2 p-8 text-center">
         <Icon name="content" className="w-10 h-10" />
-        <p className="text-sm">Todavía no hay imágenes ni videos para esta pieza.</p>
+        <p className="text-sm">
+          {purgedAt
+            ? 'Los archivos de esta pieza ya no están disponibles: se borraron en la limpieza anual.'
+            : 'Todavía no hay imágenes ni videos para esta pieza.'}
+        </p>
       </div>
     )
   }
@@ -353,7 +357,7 @@ export default function PieceReviewer({
 
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
           <div className="lg:flex-[1.35] bg-gray-950 lg:overflow-y-auto shrink-0">
-            <MediaStage key={p.id} assets={p.assets || []} />
+            <MediaStage key={p.id} assets={p.assets || []} purgedAt={p.assetsPurgedAt} />
           </div>
 
           <div className="lg:flex-1 lg:max-w-[460px] flex flex-col min-h-0 lg:border-l border-gray-200">

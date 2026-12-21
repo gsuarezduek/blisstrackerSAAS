@@ -210,4 +210,41 @@ async function sendYouTubeDataNoticeEmail(emails, { workspaceName, projectName, 
   }
 }
 
-module.exports = { sendProductivityDigestEmail, sendMarketingDigestEmail, sendSeoAlertEmail, sendYouTubeDataNoticeEmail }
+// Limpieza anual de Contenido (services/contentRetention.service.js): aviso de
+// enero y recordatorio una semana antes del borrado. `message` es el mismo texto
+// de la campana; los proyectos van ordenados por tamaño (los 10 más grandes).
+async function sendContentRetentionNoticeEmail(emails, { workspaceName, step, message, dataYear, purgeDate, totalSize, projects, moreProjects, appUrl }, workspaceId) {
+  if (!emails?.length) return
+  const from = await getEmailFrom(workspaceId)
+  const subject = step === 'reminder'
+    ? `Recordatorio: el ${purgeDate} se borran los archivos de Contenido de ${dataYear}`
+    : `El ${purgeDate} se borran los archivos de Contenido de ${dataYear} y anteriores`
+  const rows = (projects || []).map(p => `
+            <tr>
+              <td style="padding:8px 0;border-bottom:1px solid #f1f5f9;color:#334155;font-size:13px;">${escHtml(p.name)}</td>
+              <td style="padding:8px 0;border-bottom:1px solid #f1f5f9;color:#64748b;font-size:13px;text-align:right;white-space:nowrap;">${escHtml(p.size)} · ${p.files} archivo${p.files === 1 ? '' : 's'}</td>
+            </tr>`).join('')
+  try {
+    const { error } = await resend.emails.send({
+      from, to: emails, subject,
+      html: emailShell(`
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 32px;margin-top:8px;">
+          <h2 style="color:#1e293b;margin:0 0 6px;font-size:20px;">Limpieza anual de Contenido</h2>
+          <p style="color:#475569;margin:0 0 16px;font-size:14px;">${escHtml(message)}</p>
+          <p style="color:#1e293b;margin:0 0 8px;font-size:14px;font-weight:600;">Total a borrar: ${escHtml(totalSize)}</p>
+          <table style="width:100%;border-collapse:collapse;margin:0 0 4px;">${rows}</table>
+          ${moreProjects ? `<p style="color:#94a3b8;font-size:12px;margin:4px 0 0;">Y ${moreProjects} proyecto${moreProjects === 1 ? '' : 's'} más.</p>` : ''}
+          <div style="text-align:center;margin-top:24px;">
+            <a href="${escHtml(appUrl)}" style="display:inline-block;background:#F7931A;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 22px;border-radius:8px;">Descargar o borrar ahora</a>
+          </div>
+          <p style="color:#94a3b8;font-size:12px;margin:20px 0 0;text-align:center;">Las piezas, sus textos y sus comentarios no se borran; solo sus archivos. Aviso a los admins de ${escHtml(workspaceName)}.</p>
+        </div>`),
+    })
+    if (error) throw new Error(error.message)
+    await logEmail({ workspaceId, to: emails.join(','), subject, type: 'contentRetentionNotice', status: 'sent' })
+  } catch (err) {
+    await logEmail({ workspaceId, to: emails.join(','), subject, type: 'contentRetentionNotice', status: 'failed', errorMsg: err.message })
+  }
+}
+
+module.exports = { sendProductivityDigestEmail, sendMarketingDigestEmail, sendSeoAlertEmail, sendYouTubeDataNoticeEmail, sendContentRetentionNoticeEmail }

@@ -11,6 +11,7 @@ import ContentOwnerSelect from './ContentOwnerSelect'
 import ContentHistoryList from './ContentHistoryList'
 import ContentAssetGallery from './ContentAssetGallery'
 import ContentAssetUploader from './ContentAssetUploader'
+import { fmtRetentionDate } from '../contentRetention/contentRetentionText'
 import ContentTaskHistory from './ContentTaskHistory'
 import { dashboardSendState, TASK_STATUS_TEXT } from './dashboardSendState'
 import ContentCommentThread from './ContentCommentThread'
@@ -366,6 +367,12 @@ export default function ContentPieceModal({ piece, members = [], clientContacts 
                     <span className="text-sm text-gray-400 dark:text-gray-500">Sin archivos</span>
                   </div>
                 ) : null}
+
+                {piece.assetsPurgedAt && piece.assets.length === 0 && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Los archivos de esta pieza se borraron en la limpieza anual de Contenido ({fmtRetentionDate(piece.assetsPurgedAt)}).
+                  </p>
+                )}
 
                 <ContentAssetGallery
                   assets={piece.assets}

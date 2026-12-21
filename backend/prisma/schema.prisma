@@ -299,6 +299,7 @@ model Workspace {
   mailingLists               MailingList[]
   mailingCampaigns           MailingCampaign[]
   financeAuditLogs           FinanceAuditLog[]
+  contentRetentionRuns       ContentRetentionRun[]
 
   @@index([slug])
 }
@@ -800,6 +801,7 @@ model Project {
   tiktokFollowerLogs       TikTokFollowerLog[]
   youtubeSnapshots         YouTubeSnapshot[]
   youtubeDataPurge         YouTubeDataPurge?
+  contentRetentionProjects ContentRetentionProject[]
   youtubeFollowerLogs      YouTubeFollowerLog[]
   linkedinSnapshots        LinkedinSnapshot[]
   linkedinFollowerLogs     LinkedinFollowerLog[]
@@ -913,6 +915,16 @@ model ProjectFile {
   // puede asociarse a una o más piezas, sin duplicar bytes ni objeto R2.
   contentLinks ContentPieceFile[]
 
+  // Copia que hizo el espejo de Contenido (services/contentFileMirror.service.js):
+  // un archivo subido a una pieza también queda en la Nube, en "<Mes>/<Pieza>/".
+  // `fromContent` lo distingue de un archivo subido directo a la Nube y después
+  // vinculado a la pieza — la limpieza anual de Contenido borra solo los primeros
+  // (services/contentRetention.service.js). `sourcePieceId` da la fecha de la
+  // pieza; queda null si la pieza se borró, y entonces cuenta la fecha de subida.
+  fromContent   Boolean       @default(false)
+  sourcePieceId Int?
+  sourcePiece   ContentPiece? @relation("ProjectFileSourcePiece", fields: [sourcePieceId], references: [id], onDelete: SetNull)
+
   // Vínculos con Tareas (ver modelo TaskFile) — un archivo puede adjuntarse a
   // una o más tareas, sin duplicar bytes ni objeto R2 (mismo criterio que contentLinks).
   taskLinks TaskFile[]
@@ -920,6 +932,7 @@ model ProjectFile {
   @@index([projectId, parentId])
   @@index([workspaceId])
   @@index([projectId, deletedAt]) // vista Papelera + limpieza semanal
+  @@index([workspaceId, fromContent]) // limpieza anual de Contenido
 }
 
 // Historial de horas contratadas por mes — permite que el % de uso de un mes
@@ -1471,6 +1484,7 @@ enum NotificationType {
   MAILING_LAUNCHED
   TASK_DUE // resumen diario de vencimientos (services/taskDueDigest.service.js)
   TASK_DUE_CHANGED // alguien cambió el vencimiento de una tarea delegada (lib/taskDueDate.js)
+  CONTENT_RETENTION // limpieza anual de los archivos de Contenido (services/contentRetention.service.js)
 }
 
 model Notification {
@@ -2642,6 +2656,50 @@ model YouTubeDataPurge {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([purgeAfter])
+  @@index([workspaceId])
+}
+
+// ─── CONTENIDO: LIMPIEZA ANUAL ────────────────────────────────────────────────
+// Cada enero se avisa a los admins que el 1° de febrero se borran los archivos
+// subidos desde Contenido de las piezas de años anteriores (el archivo de la pieza
+// y su copia en la Nube; lo subido directo a la Nube no se toca). Una fila por
+// workspace y año; se crea al mandar el primer aviso, y sin aviso nunca se borra
+// nada. Ver services/contentRetention.service.js.
+model ContentRetentionRun {
+  id             Int       @id @default(autoincrement())
+  workspaceId    Int
+  year           Int // se borra lo de las piezas ANTERIORES al 1° de enero de este año
+  noticeSentAt   DateTime
+  purgeAfter     DateTime // 1° de febrero, o 7 días después del aviso si salió tarde
+  reminderSentAt DateTime?
+  purgedAt       DateTime? // borrado automático ejecutado (lo que quedaba)
+  createdAt      DateTime  @default(now())
+
+  workspace Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projects  ContentRetentionProject[]
+
+  @@unique([workspaceId, year])
+  @@index([purgedAt, purgeAfter])
+}
+
+// Por proyecto dentro de una limpieza: qué partes del ZIP se bajaron y si ya se
+// borró (a mano con "Borrar ahora" o en el borrado automático).
+model ContentRetentionProject {
+  id           Int       @id @default(autoincrement())
+  runId        Int
+  workspaceId  Int
+  projectId    Int
+  downloads    Json      @default("[]") // [{ part, at, userId, userName }]
+  purgedAt     DateTime?
+  purgedById   Int? // null = borrado automático
+  purgedByName String?
+  purgedBytes  BigInt    @default(0)
+  purgedFiles  Int       @default(0)
+
+  run     ContentRetentionRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, projectId])
   @@index([workspaceId])
 }
 
@@ -4753,19 +4811,24 @@ model ContentPiece {
   deletedById Int?
   deletedBy   User?     @relation("ContentPieceDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
 
-  assets        ContentAsset[]
-  comments      ContentComment[]
-  statusEvents  ContentStatusEvent[]
-  notifications Notification[]
-  files         ContentPieceFile[]
-  seoStat       ContentPieceSeoStat?
+  assets         ContentAsset[]
+  comments       ContentComment[]
+  statusEvents   ContentStatusEvent[]
+  notifications  Notification[]
+  files          ContentPieceFile[]
+  mirroredFiles  ProjectFile[]        @relation("ProjectFileSourcePiece")
+  // La limpieza anual de Contenido borró los archivos de esta pieza (la pieza,
+  // su texto y su historial quedan). La UI lo usa para explicar por qué no hay
+  // archivos. Ver services/contentRetention.service.js.
+  assetsPurgedAt DateTime?
+  seoStat        ContentPieceSeoStat?
   // Tareas del dashboard vinculadas a lo largo de la vida de la pieza ("enviar al
   // dashboard") — UNA pieza puede pasar por VARIAS tareas/responsables (CM arma
   // el copy → diseñador arma el reel → CM revisa → CM publica): cada handoff crea
   // una Task nueva, no reasigna la anterior. `tasks[0]` (ordenada por createdAt
   // desc en content.controller.js#loadPiece) es la actual/más reciente. Completar
   // la task activa avanza la pieza según ADVANCE_ON_TASK_DONE.
-  tasks         Task[]
+  tasks          Task[]
 
   @@index([workspaceId])
   @@index([projectId, scheduledDate]) // vista Calendario (rango de mes)

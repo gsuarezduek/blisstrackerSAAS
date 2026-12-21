@@ -9,6 +9,7 @@ import { fmtBytes } from '../../lib/fileIcons'
 import { Toggle } from './shared'
 import { TriangleAlert } from 'lucide-react'
 import { Icon } from '../../components/ui/Icon'
+import ContentRetentionCard from '../../components/contentRetention/ContentRetentionCard'
 
 const TIMEZONES = [
   { value: 'America/Argentina/Buenos_Aires', label: 'Buenos Aires (UTC-3)' },
@@ -329,6 +330,9 @@ export default function GlobalTab({ loaded }) {
           </div>
         )
       })()}
+
+      {/* Limpieza anual de Contenido (solo se ve en enero, o un resumen después) */}
+      <ContentRetentionCard />
 
       {/* Almacenamiento */}
       {(() => {

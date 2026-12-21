@@ -58,4 +58,15 @@ describe('mirrorAssetToArchivos', () => {
       data: expect.objectContaining({ sizeBytes: 5000, posterKey: 'files/1/thumbs/id.jpg' }),
     }))
   })
+
+  it('marca la copia como venida de Contenido, con su pieza (la limpieza anual la reconoce así)', async () => {
+    await mirrorAssetToArchivos({
+      workspaceId: 1, projectId: 2, timezone: 'America/Argentina/Buenos_Aires',
+      pieceId: 3, pieceTitle: 'Pieza', asset, uploaderId: 4,
+    })
+
+    expect(prisma.projectFile.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ fromContent: true, sourcePieceId: 3 }),
+    }))
+  })
 })

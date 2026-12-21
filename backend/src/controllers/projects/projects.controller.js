@@ -9,6 +9,8 @@ const { resolveProjectId, includeDetails } = require('./_shared')
 const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../services/googleRevoke.service')
 const { purgeYouTubeData, hasYouTubeData } = require('../../services/youtubeRetention.service')
 const { deleteImagesIfUnreferenced } = require('../../services/storageStats.service')
+const { collectProjectObjectKeys } = require('../../services/storagePurge.service')
+const objectStorage = require('../../services/objectStorage.service')
 
 const OPEN_TASK_STATUSES = ['PENDING', 'IN_PROGRESS', 'PAUSED', 'BLOCKED']
 
@@ -389,6 +391,11 @@ async function remove(req, res, next) {
       await deleteImagesIfUnreferenced(imageIds).catch(err => console.error('[projects.remove] Imágenes de YouTube:', err.message))
     }
 
+    // Los archivos (Nube, Contenido, adjuntos del chat) se van de la base por
+    // cascade, pero no de R2. Las keys se juntan antes de borrar las filas y los
+    // objetos se borran recién cuando la transacción confirmó.
+    const objectKeys = await collectProjectObjectKeys(projectId)
+
     await prisma.$transaction(async (tx) => {
       const tasks = await tx.task.findMany({ where: { projectId }, select: { id: true } })
       const taskIds = tasks.map(t => t.id)
@@ -405,6 +412,13 @@ async function remove(req, res, next) {
 
       await tx.project.delete({ where: { id: projectId } })
     })
+
+    if (objectKeys.length) {
+      const { deleted } = await objectStorage.deleteObjects(objectKeys)
+      if (deleted < objectKeys.length) {
+        console.warn(`[projects.remove] Proyecto ${projectId}: ${objectKeys.length - deleted} de ${objectKeys.length} objetos de R2 no se pudieron borrar`)
+      }
+    }
 
     res.json({ ok: true })
   } catch (err) {

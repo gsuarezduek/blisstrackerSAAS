@@ -81,6 +81,10 @@ async function mirrorAssetToArchivos({ workspaceId, projectId, timezone, pieceId
         height: asset.height,
         uploadedById: uploaderId,
         confirmedAt: new Date(),
+        // Marca de origen: la limpieza anual de Contenido borra estas copias y
+        // nunca lo subido directo a la Nube (services/contentRetention.service.js).
+        fromContent: true,
+        sourcePieceId: pieceId,
       },
     })
 

@@ -10,7 +10,14 @@ import AgentsTab from './preferences/agents'
 export default function Preferences() {
   const { user } = useAuth()
   // Admins arrancan en Globales (como siempre); el resto no tiene esa tab, arranca en Personales.
-  const [prefTab, setPrefTab] = useState(() => user?.isAdmin ? 'global' : 'personal')
+  // `?tab=` abre otra (lo usan los links de Agentes IA y el mail de la limpieza de
+  // Contenido); una tab de admin pedida por alguien que no lo es se ignora.
+  const [prefTab, setPrefTab] = useState(() => {
+    const asked = new URLSearchParams(window.location.search).get('tab')
+    const allowed = user?.isAdmin ? ['global', 'modules', 'personal', 'agents'] : ['personal', 'agents']
+    if (allowed.includes(asked)) return asked
+    return user?.isAdmin ? 'global' : 'personal'
+  })
   const [weeklyEmail,  setWeeklyEmail]  = useState(true)
   const [dailyInsight, setDailyInsight] = useState(true)
   const [notesBoard,   setNotesBoard]   = useState(true)
