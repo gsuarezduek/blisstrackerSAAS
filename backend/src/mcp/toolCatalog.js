@@ -2478,7 +2478,7 @@ const tools = [
   },
   {
     name: 'project_situation_update',
-    description: 'Reemplaza el contenido de la hoja ACTUAL de la Situación de la cuenta (no suma: mandá el texto completo — leelo antes con project_situation_list). Solo la hoja actual es editable: sobre una anterior devuelve 409.',
+    description: 'Reemplaza el contenido de la hoja ACTUAL de la Situación de la cuenta (no suma: mandá el texto completo — leelo antes con project_situation_list). La hoja la pueden estar escribiendo personas en ese momento (es colaborativa): leela justo antes de mandar, para no borrar lo que agregaron. Solo la hoja actual es editable: sobre una anterior devuelve 409.',
     inputSchema: {
       ...projectIdParam,
       entryId: z.number().int().describe('ID de la hoja actual (la de isCurrent: true en project_situation_list)'),

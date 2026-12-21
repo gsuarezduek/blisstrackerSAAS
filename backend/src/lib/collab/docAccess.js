@@ -9,6 +9,7 @@ const { canWrite } = require('../projectAccess')
 const { hasModuleAccess } = require('../moduleAccess')
 const { isFlagEnabledForWorkspace } = require('../featureFlags')
 const { parseDocKey, scopedKey } = require('./docKeys')
+const { latestEntry } = require('../situationSheets')
 
 // Mismo chequeo que hace `requireFeatureFlag(key)` en featureFlags.js (super
 // admins siempre pasan el flag, todos los demás necesitan el grant de SuperAdmin
@@ -66,6 +67,27 @@ async function resolveDocAccess(docKey, token) {
     })
     if (!meeting) throw new Error('Reunión no encontrada')
     if (!(await canWrite(req, meeting.projectId))) throw new Error('Sin acceso a esta reunión')
+    return { userId, workspaceId, name }
+  }
+
+  // Situación de la cuenta: mismo criterio que projectSituation.controller.js —
+  // cualquier miembro del workspace la edita (salvo proyecto privado: equipo o
+  // admin), con la sección prendida, y solo la hoja ACTUAL: las anteriores son
+  // historial de solo lectura. Cuando se crea una hoja nueva, el controller corta
+  // las conexiones de la anterior y al reconectar rebotan acá.
+  if (parsed.kind === 'situation') {
+    const id = Number(parsed.rawId)
+    const entry = id && await prisma.projectSituationEntry.findFirst({
+      where: { id, project: { workspaceId } },
+      select: { projectId: true, project: { select: { isPrivate: true, situationEnabled: true } } },
+    })
+    if (!entry) throw new Error('Hoja no encontrada')
+    if (entry.project.situationEnabled === false) throw new Error('La sección de Situación está deshabilitada')
+    if (entry.project.isPrivate && !(await canWrite(req, entry.projectId))) {
+      throw new Error('Este proyecto es privado: no formás parte del equipo')
+    }
+    const latest = await latestEntry(entry.projectId)
+    if (latest?.id !== id) throw new Error('Esta hoja ya no es la actual: las anteriores son de solo lectura')
     return { userId, workspaceId, name }
   }
 

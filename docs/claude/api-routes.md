@@ -160,8 +160,8 @@ POST   /api/projects/:id/checklist-templates         # { name, items } (array o 
 PATCH  /api/projects/:id/checklist-templates/:templateId  # { name?, items? } — cualquier miembro
 DELETE /api/projects/:id/checklist-templates/:templateId  # solo quien la creó o admin/owner; no toca los checklists que ya la usaron
 GET    /api/projects/:id/situation                   # hojas de la Situación de la cuenta, la más nueva primero (isCurrent, canDelete) — cualquier miembro del workspace
-POST   /api/projects/:id/situation                   # hoja nueva { content } (no vacía); la anterior pasa al historial
-PATCH  /api/projects/:id/situation/:entryId          # edita la hoja actual { content }; sobre una anterior → 409 (solo lectura)
+POST   /api/projects/:id/situation                   # hoja nueva { content }; la anterior pasa al historial y se cortan sus conexiones colaborativas. Vacía solo desde la app (agente → 400); si la actual ya está vacía devuelve esa (200)
+PATCH  /api/projects/:id/situation/:entryId          # reemplaza el texto de la hoja actual { content } sobre el documento colaborativo vivo (Hocuspocus); sobre una anterior → 409 (solo lectura)
 DELETE /api/projects/:id/situation/:entryId          # admin/owner o quien creó la hoja
 GET    /api/projects/:id/briefs           # lista briefs del proyecto (cualquier miembro del workspace)
 PUT    /api/projects/:id/briefs/:type     # upsert respuestas de un brief (admin/owner o miembro del proyecto)

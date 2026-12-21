@@ -1038,6 +1038,9 @@ model ProjectSituationEntry {
   projectId          Int
   project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   content            String    @default("")
+  // Estado binario del documento colaborativo (Yjs, ver lib/collab/): con esto
+  // poblado, `content` es el HTML derivado que se reescribe en cada guardado.
+  contentYdoc        Bytes?
   createdById        Int?
   createdBy          User?     @relation("SituationEntryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   updatedById        Int?

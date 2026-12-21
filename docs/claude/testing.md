@@ -32,6 +32,7 @@ backend/
       lateNotification.test.js            # lateMinutes (regla de tardanza con tolerancia) + default template
       attendance.test.js                  # inArrivalWindow (ventana ±2h) + laborableDays (regla del >50%) + loginMinsFromMidnight
       eosAutoScorecard.service.test.js    # métricas automáticas del Scorecard EOS: tardanzas (top 3 días/min, tolerancia), ocupación (ponderada, licencias, sin horario) + mensuales (delta_horas, proyectos nuevos/perdidos, equipo, mes vencido)
+      collabSituationAccess.test.js       # Situación colaborativa: quién abre `situation:<id>` (miembro, privado → equipo/admin, sección prendida, solo la hoja actual)
       collabDocKeys.test.js               # docs colaborativos de EOS con el workspace en el nombre (`eosMeeting:<ws>:<week>`, `scorecardNote:<ws>:<mes>`): parseo, `scopedKey`, y `resolveDocAccess` rechaza el de otro workspace y el formato viejo sin workspace
       linkedinScrape.test.js              # parseLinkedinCompany (URL/slug/showcase) + computeLinkedinScrapeMetrics (filtro por mes, totales, engagement rate por seguidores, campos null del scraping)
       facebookScrape.test.js              # parseFacebookPage (URL/slug/profile.php) + computeFacebookScrapeMetrics (filtro por mes, totales, engagement rate por seguidores, campos null del scraping)
@@ -108,6 +109,7 @@ backend/
       projectLinks.test.js
       agentFolders.test.js                # /agent-folders y el folderId de /mcp-tokens: solo mis carpetas con viaFolderCount, vincular a un proyecto donde no estoy → 403, nombre repetido → 409, carpeta o agente ajeno → 404, el token nace en la carpeta y mover suma al equipo del proyecto vinculado
       mcpTokensManage.test.js             # duplicar un agente (copia config con secret de webhook nuevo, sin shareUrl, "(copia)" por default, nace en la carpeta elegida; ajeno → 404, revocado → 400) y la limpieza en bloque (bulk-revoke todo o nada, bulk-move con salida del equipo)
+      projectSituation.test.js            # Situación de la cuenta: listado sin `contentYdoc` y limpieza de hojas vacías abandonadas, hoja vacía desde la app (no de un agente) que corta las conexiones de la anterior o devuelve la actual vacía, PATCH sobre el documento colaborativo vivo (no la columna), 409 en hojas anteriores, borrado
       projectTeam.test.js                 # PUT /projects/:id/team: un miembro del equipo suma personas y agentes (aviso a quien entra, nunca a uno mismo), no miembro → 403, admin sigue pudiendo, agente ajeno/revocado y persona inactiva se descartan, proyecto privado de afuera → 403, un miembro no saca a otra persona (403) pero sí sale él y saca agentes
       projectModules.test.js              # Marketing/Contenido por proyecto: el gate de las dos secciones (404, no 403, ni para un admin), que el gate de privacidad corre primero, el endpoint que los prende/apaga (una clave ausente no pisa la otra) y las piezas que dejan de aparecer en el buscador global
       projectTasksShape.test.js           # la pestaña Tareas del proyecto re-mapea la fila con un `shape()`: fija que lleve `userId`/`createdById` (el detalle los usa para mostrar Completar y editar) y el `_count.files` filtrado del badge 📎
@@ -184,6 +186,7 @@ frontend/
     context/
       authConnection.test.jsx           # al abrir: red caída o 5xx conserva el token y reintenta (backoff y evento online), un 401 real cierra la sesión
     components/
+      projectSituationCollab.test.jsx   # Situación colaborativa: "Editar" monta el editor de `situation:<id>`, anteriores sin editar, "+ Nueva hoja" la crea en el acto y "Listo" sin escribir la borra (solo si la creó este pedido), lo último del editor se muestra aunque el listado venga atrasado
       whatsappAttribution.test.jsx      # detalle de la atribución (clic del link / anuncio de Meta), catálogo con los orígenes nuevos, chip "Origen" de la conversación y su corrección manual
       teamTabDeactivate.test.jsx        # diálogo de desactivar: directo si no hay tareas ni nada en EOS, se abre con solo EOS y exige destino (o "sin responsable"), y elegir destino de tareas precarga el de EOS
       MetaAdAccountsManager.test.jsx    # sumar una segunda cuenta de Meta Ads (la conectada queda primera), bloqueo con monedas distintas y error del backend al guardar

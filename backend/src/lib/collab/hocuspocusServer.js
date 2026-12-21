@@ -13,7 +13,7 @@ const { Hocuspocus } = require('@hocuspocus/server')
 const { WebSocketServer } = require('ws')
 const Y = require('yjs')
 const { resolveDocAccess } = require('./docAccess')
-const { loadDoc, saveDoc, htmlToYdocBytes, appendHtmlToYdoc } = require('./docPersistence')
+const { loadDoc, saveDoc, htmlToYdocBytes, appendHtmlToYdoc, replaceHtmlInYdoc } = require('./docPersistence')
 
 const COLLAB_PATH = '/collab'
 
@@ -23,7 +23,7 @@ const hocuspocus = new Hocuspocus({
   quiet: true,
 
   // Se dispara antes de crear/cargar el documento. `documentName` es el docKey
-  // ("meeting:<id>" / "lead:<id>" / "eosMeeting:<week>"). Lanzar acá rechaza la
+  // ("meeting:<id>" / "lead:<id>" / "situation:<id>" / "eosMeeting:<ws>:<week>"). Lanzar acá rechaza la
   // conexión — nadie sin permiso llega a ver el texto en vivo.
   //
   // El contexto tiene que viajar por el valor de RETORNO de este hook —
@@ -76,7 +76,8 @@ const hocuspocus = new Hocuspocus({
 
   // Debounced (2s/máx 10s) — persiste el estado binario + el HTML derivado.
   async onStoreDocument(data) {
-    await saveDoc(data.documentName, data.document.workspaceId, data.document)
+    // `context` es el de la conexión del último cambio (ver saveDoc).
+    await saveDoc(data.documentName, data.document.workspaceId, data.document, data.context)
   },
 })
 
@@ -136,4 +137,29 @@ async function appendHtmlToDoc(documentName, workspaceId, html) {
   return added
 }
 
-module.exports = { initCollabServer, shutdownCollabServer, appendHtmlToDoc }
+// Reemplaza todo el contenido de un documento colaborativo (ver replaceHtmlInYdoc),
+// por el mismo camino que appendHtmlToDoc. `context` lleva `workspaceId` y quién
+// hace el cambio (`userId`, `agentId`, `agentName`), que llega a onStoreDocument.
+// Sin chequeo de permisos: lo hace el endpoint HTTP que llama a esto.
+async function replaceDocHtml(documentName, context, html) {
+  const conn = await hocuspocus.openDirectConnection(documentName, context)
+  try {
+    await conn.transact((document) => { replaceHtmlInYdoc(document, html) })
+  } finally {
+    await conn.disconnect()
+  }
+}
+
+// Corta las conexiones de un documento: quien lo tenga abierto reconecta y vuelve
+// a pasar por onAuthenticate (ej. una hoja de la Situación que dejó de ser la
+// actual, o que se borró). Lo pendiente de guardar se guarda al cerrar.
+function closeDoc(documentName) {
+  hocuspocus.closeConnections(documentName)
+}
+
+// ¿Alguien tiene el documento abierto en este proceso?
+function isDocOpen(documentName) {
+  return hocuspocus.documents.has(documentName)
+}
+
+module.exports = { initCollabServer, shutdownCollabServer, appendHtmlToDoc, replaceDocHtml, closeDoc, isDocOpen }

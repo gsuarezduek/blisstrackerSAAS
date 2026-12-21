@@ -3,12 +3,23 @@ jest.mock('../../src/lib/prisma', () => ({
   workspaceMember:       { findUnique: jest.fn() },
   projectMember:         { findUnique: jest.fn() },
   project:               { findUnique: jest.fn(), findFirst: jest.fn() },
-  projectSituationEntry: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
+  projectSituationEntry: {
+    findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(),
+    delete: jest.fn(), deleteMany: jest.fn(),
+  },
+}))
+// La hoja actual es un documento colaborativo: el stack de Hocuspocus/tiptap (ESM)
+// no se carga en los tests, se verifica que el controller lo use.
+jest.mock('../../src/lib/collab/hocuspocusServer', () => ({
+  replaceDocHtml: jest.fn(() => Promise.resolve()),
+  closeDoc: jest.fn(),
+  isDocOpen: jest.fn(() => false),
 }))
 
 const request = require('supertest')
 const jwt     = require('jsonwebtoken')
 const prisma  = require('../../src/lib/prisma')
+const collab  = require('../../src/lib/collab/hocuspocusServer')
 const app     = require('../../src/app')
 const { toHtml } = require('../../src/controllers/projects/projectSituation.controller')
 
@@ -52,6 +63,31 @@ describe('GET /api/projects/:id/situation', () => {
     expect(res.body.entries.map(e => [e.id, e.isCurrent, e.canDelete])).toEqual([[3, true, true], [2, false, false]])
   })
 
+  it('nunca devuelve el estado binario del documento colaborativo', async () => {
+    mockProject()
+    prisma.projectSituationEntry.findMany.mockResolvedValue([])
+    await call('get', '')
+    expect(prisma.projectSituationEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({ omit: { contentYdoc: true } }))
+  })
+
+  it('borra las hojas vacías abandonadas que nadie tiene abiertas', async () => {
+    mockProject()
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+    const recent = new Date().toISOString()
+    prisma.projectSituationEntry.findMany.mockResolvedValue([
+      { id: 5, content: '<p></p>', createdById: 1, updatedAt: old },   // abandonada → se borra
+      { id: 4, content: '', createdById: 1, updatedAt: old },          // vacía pero abierta → queda
+      { id: 3, content: '<p></p>', createdById: 1, updatedAt: recent }, // recién creada → queda
+      { id: 2, content: '<p>vieja</p>', createdById: 2, updatedAt: old },
+    ])
+    collab.isDocOpen.mockImplementation(name => name === 'situation:4')
+
+    const res = await call('get', '')
+    expect(res.status).toBe(200)
+    expect(prisma.projectSituationEntry.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [5] }, projectId: 7 } })
+    expect(res.body.entries.map(e => [e.id, e.isCurrent])).toEqual([[4, true], [3, false], [2, false]])
+  })
+
   it('403 si la sección está apagada en el workspace', async () => {
     mockProject({ situationEnabled: false })
     const res = await call('get', '')
@@ -72,27 +108,54 @@ describe('POST /api/projects/:id/situation', () => {
     }))
   })
 
-  it('400 si la hoja nueva está vacía', async () => {
+  it('400 si un agente manda una hoja vacía', async () => {
     mockProject()
-    const res = await call('post', '').send({ content: '<p></p>' })
+    const res = await call('post', '', { extra: { mcpTokenId: 9 } }).send({ content: '<p></p>' })
     expect(res.status).toBe(400)
+    expect(prisma.projectSituationEntry.create).not.toHaveBeenCalled()
+  })
+
+  it('desde la app crea la hoja vacía (el editor colaborativo la necesita creada) y desconecta la anterior', async () => {
+    mockProject()
+    prisma.projectSituationEntry.findFirst.mockResolvedValue({ id: 3, content: '<p>vigente</p>' })
+    prisma.projectSituationEntry.create.mockImplementation(({ data }) => Promise.resolve({ id: 4, ...data }))
+
+    const res = await call('post', '').send({ content: '' })
+    expect(res.status).toBe(201)
+    expect(res.body).toMatchObject({ id: 4, content: '', isCurrent: true })
+    expect(collab.closeDoc).toHaveBeenCalledWith('situation:3')
+  })
+
+  it('si la actual ya está vacía la devuelve en vez de apilar otra', async () => {
+    mockProject()
+    prisma.projectSituationEntry.findFirst.mockResolvedValue({ id: 3, content: '<p></p>' })
+    prisma.projectSituationEntry.findUnique.mockResolvedValue({ id: 3, content: '<p></p>', createdById: 2 })
+
+    const res = await call('post', '').send({ content: '' })
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ id: 3, isCurrent: true })
     expect(prisma.projectSituationEntry.create).not.toHaveBeenCalled()
   })
 })
 
 describe('PATCH /api/projects/:id/situation/:entryId', () => {
-  it('edita la hoja actual', async () => {
+  it('reemplaza el texto del documento colaborativo vivo, con quién lo editó', async () => {
     mockProject()
     prisma.projectSituationEntry.findFirst
       .mockResolvedValueOnce({ id: 3 })  // la hoja pedida
       .mockResolvedValueOnce({ id: 3 })  // la más nueva
-    prisma.projectSituationEntry.update.mockResolvedValue({ id: 3, content: '<p>x</p>', createdById: 2 })
+    prisma.projectSituationEntry.findUnique.mockResolvedValue({ id: 3, content: '<p>x</p>', createdById: 2 })
 
-    const res = await call('patch', '/3').send({ content: '<p>x</p>' })
+    const res = await call('patch', '/3', { extra: { mcpTokenId: 9 } }).send({ content: 'x' })
     expect(res.status).toBe(200)
-    expect(prisma.projectSituationEntry.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 3 }, data: expect.objectContaining({ content: '<p>x</p>', updatedById: 1, updatedByAgentId: null }),
-    }))
+    expect(res.body).toMatchObject({ id: 3, content: '<p>x</p>', isCurrent: true })
+    expect(collab.replaceDocHtml).toHaveBeenCalledWith(
+      'situation:3',
+      { workspaceId: 1, userId: 1, agentId: 9, agentName: null },
+      '<p>x</p>',
+    )
+    // La columna no se escribe directo: el próximo guardado del editor la pisaría.
+    expect(prisma.projectSituationEntry.update).not.toHaveBeenCalled()
   })
 
   it('409 sobre una hoja anterior (solo lectura)', async () => {
@@ -103,7 +166,7 @@ describe('PATCH /api/projects/:id/situation/:entryId', () => {
 
     const res = await call('patch', '/2').send({ content: '<p>x</p>' })
     expect(res.status).toBe(409)
-    expect(prisma.projectSituationEntry.update).not.toHaveBeenCalled()
+    expect(collab.replaceDocHtml).not.toHaveBeenCalled()
   })
 })
 
@@ -116,6 +179,7 @@ describe('DELETE /api/projects/:id/situation/:entryId', () => {
     const res = await call('delete', '/2')
     expect(res.status).toBe(200)
     expect(prisma.projectSituationEntry.delete).toHaveBeenCalledWith({ where: { id: 2 } })
+    expect(collab.closeDoc).toHaveBeenCalledWith('situation:2')
   })
 
   it('403 para un miembro que no la creó', async () => {

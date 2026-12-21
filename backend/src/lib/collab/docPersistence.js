@@ -1,6 +1,6 @@
 // Persistencia de los documentos colaborativos: cómo leer/escribir el par
 // (notesYdoc binario, notes HTML derivado) de cada tipo de recurso. Un handler
-// por prefijo de docKey ("meeting:<id>", "lead:<id>", "eosMeeting:<ws>:<week>") — sumar
+// por prefijo de docKey ("meeting:<id>", "lead:<id>", "situation:<id>", "eosMeeting:<ws>:<week>") — sumar
 // un 4° campo colaborativo a futuro es agregar una entrada acá, sin tocar
 // hocuspocusServer.js ni docAccess.js.
 const prisma = require('../prisma')
@@ -30,6 +30,42 @@ const HANDLERS = {
       const id = Number(rawId)
       if (!id) return
       await prisma.projectMeeting.update({ where: { id }, data })
+    },
+  },
+  // Hoja de la Situación de la cuenta. Sus columnas se llaman distinto
+  // (`content`/`contentYdoc`) y, a diferencia de los demás, registra quién la
+  // editó por última vez: `context` es el de la conexión que hizo el último
+  // cambio (la del editor, o la directa de un agente por PATCH, que trae
+  // agentId/agentName). Sin usuario en el contexto (la conversión inicial del
+  // HTML viejo, el guardado de emergencia al apagar el servidor) no hay a quién
+  // atribuirle el cambio: se conservan autor y fecha de la última edición.
+  // `updateMany` y no `update`: si la hoja se borró con el documento abierto, el
+  // último guardado no encuentra fila y no tiene que romper.
+  situation: {
+    async load(rawId, workspaceId) {
+      const id = Number(rawId)
+      if (!id) return null
+      const row = await prisma.projectSituationEntry.findFirst({
+        where: { id, project: { workspaceId } },
+        select: { content: true, contentYdoc: true },
+      })
+      return row && { notes: row.content, notesYdoc: row.contentYdoc }
+    },
+    async save(rawId, { notes, notesYdoc }, workspaceId, context = {}) {
+      const id = Number(rawId)
+      if (!id) return
+      const where = { id, project: { workspaceId } }
+      const data = { content: notes, contentYdoc: notesYdoc }
+      if (context.userId) {
+        data.updatedById = context.userId
+        data.updatedByAgentId = context.agentId ?? null
+        data.updatedByAgentName = context.agentName ?? null
+      } else {
+        const row = await prisma.projectSituationEntry.findFirst({ where, select: { updatedAt: true } })
+        if (!row) return
+        data.updatedAt = row.updatedAt
+      }
+      await prisma.projectSituationEntry.updateMany({ where, data })
     },
   },
   lead: {
@@ -102,13 +138,15 @@ async function loadDoc(docKey, workspaceId) {
   return handler.load(parsed.rawId, workspaceId)
 }
 
-async function saveDoc(docKey, workspaceId, ydoc) {
+// `context` (opcional) es el de la conexión que hizo el cambio: solo lo usa la
+// Situación de la cuenta, para registrar quién editó.
+async function saveDoc(docKey, workspaceId, ydoc, context) {
   const parsed = parseDocKey(docKey)
   const handler = parsed && HANDLERS[parsed.kind]
   if (!handler) return
   const bytes = Buffer.from(Y.encodeStateAsUpdate(ydoc))
   const html = ydocToHtml(ydoc)
-  await handler.save(parsed.rawId, { notes: html, notesYdoc: bytes }, workspaceId)
+  await handler.save(parsed.rawId, { notes: html, notesYdoc: bytes }, workspaceId, context)
 }
 
 function ydocToHtml(ydoc) {
@@ -151,4 +189,20 @@ function appendHtmlToYdoc(ydoc, html) {
   return nodes.length
 }
 
-module.exports = { parseDocKey, loadDoc, saveDoc, ydocToHtml, htmlToYdocBytes, appendHtmlToYdoc, FIELD }
+// Reemplaza TODO el contenido de un Y.Doc vivo por `html`: lo que hace un agente
+// cuando corrige la hoja actual de la Situación (PATCH manda el texto completo).
+// Mismo armado que appendHtmlToYdoc, pero borrando antes lo que había: quien lo
+// tenga abierto ve el cambio en vivo y su próximo guardado no lo pisa.
+function replaceHtmlInYdoc(ydoc, html) {
+  const src = new Y.Doc()
+  Y.applyUpdate(src, htmlToYdocBytes(html))
+  const nodes = src.getXmlFragment(FIELD).toArray().map(n => n.clone())
+  const target = ydoc.getXmlFragment(FIELD)
+  ydoc.transact(() => {
+    if (target.length) target.delete(0, target.length)
+    if (nodes.length) target.insert(0, nodes)
+  })
+  return nodes.length
+}
+
+module.exports = { parseDocKey, loadDoc, saveDoc, ydocToHtml, htmlToYdocBytes, appendHtmlToYdoc, replaceHtmlInYdoc, FIELD }

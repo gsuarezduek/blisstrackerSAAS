@@ -1,6 +1,6 @@
 /**
  * RichTextEditor — editor WYSIWYG reutilizable basado en Tiptap.
- * Usado en ProjectSituation y ReportViewer.
+ * Usado en ReportViewer y AutosaveNotes (la Situación de la cuenta pasó a CollaborativeRichTextEditor).
  *
  * Props:
  *   defaultContent  — HTML inicial (string)

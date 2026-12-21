@@ -3,25 +3,28 @@
  * personas escribiendo a la vez, con cursores de las demás) sobre un campo de
  * notas colaborativo del backend (ver backend/src/lib/collab/). Hermano de
  * RichTextEditor.jsx, no lo reemplaza: ese sigue siendo el editor de un solo
- * autor (Situación de la cuenta, propuestas, Visión EOS, etc.) — este es solo para
- * los 3 campos con motor de colaboración: ProjectMeeting.notes, Lead.notes,
- * EOSMeeting.notes.
+ * autor (propuestas, Visión EOS, etc.) — este es solo para los campos con motor
+ * de colaboración: ProjectMeeting.notes, Lead.notes, EOSMeeting.notes, la nota
+ * mensual del Scorecard y la hoja actual de la Situación de la cuenta
+ * (ProjectSituationEntry.content).
  *
  * Props:
  *   docKey          — identifica el documento colaborativo ("meeting:<id>",
- *                      "lead:<id>", "eosMeeting:<week>")
+ *                      "lead:<id>", "situation:<id>", "eosMeeting:<ws>:<week>")
  *   editable        — false = no abre conexión, muestra `fallbackContent`
  *                      estático (igual criterio que RichTextEditor). default true
  *   fallbackContent — HTML a mostrar en modo solo-lectura, o mientras conecta
  *   emptyText       — texto cuando no hay contenido y no se puede editar
  *   minHeight       — altura mínima del área de texto (px, default 140)
+ *   onChange        — opcional, (html, isEmpty) cada vez que cambia el documento
+ *                      (lo escriba quien sea) y al cargarlo
  *
  * `docKey`/`editable` se asumen estables durante la vida del componente — si
  * cambian (otra reunión, o cambió el permiso), el padre debe forzar un remount
  * con `key` (ver ProjectMeetings.jsx/LeadNotes.jsx), igual que cualquier recurso
  * externo con conexión propia.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
@@ -58,7 +61,7 @@ function peersFromAwareness(provider) {
 }
 
 export default function CollaborativeRichTextEditor({
-  docKey, editable = true, fallbackContent = '', emptyText = 'Sin información todavía.', minHeight = 140,
+  docKey, editable = true, fallbackContent = '', emptyText = 'Sin información todavía.', minHeight = 140, onChange,
 }) {
   const { user } = useAuth()
   const [status, setStatus] = useState('connecting')
@@ -92,6 +95,10 @@ export default function CollaborativeRichTextEditor({
 
   const myColor = useMemo(() => colorForUser(user?.id), [user?.id])
 
+  // Ref para no recrear el editor si el padre pasa una función nueva en cada render.
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+
   const editor = useEditor(provider ? {
     extensions: [
       // El undo lo maneja Yjs (y-undo, vía Collaboration). En Tiptap v3 la opción se
@@ -110,6 +117,8 @@ export default function CollaborativeRichTextEditor({
         user: { id: user?.id, name: user?.name || 'Alguien', color: myColor },
       }),
     ],
+    onCreate: ({ editor: e }) => onChangeRef.current?.(e.getHTML(), e.isEmpty),
+    onUpdate: ({ editor: e }) => onChangeRef.current?.(e.getHTML(), e.isEmpty),
   } : null, [provider])
 
   const isEmpty = !fallbackContent || fallbackContent === '<p></p>'

@@ -101,3 +101,5 @@ Valor `CONTENT_RETENTION` de `NotificationType` (va solo, por el ADD VALUE). Tab
 ### `20261221160000_content_shared_objects`
 `ProjectFile.contentAssetId` (FK a `ContentAsset`, SET NULL) e índices por `objectKey` y `posterKey` en `ProjectFile` y `ContentAsset`, que usa la consulta de referencias de `lib/sharedObjects.js`. Sin backfill: las copias viejas las pasa al modelo nuevo `scripts/dedupe-content-mirrors.js`, a mano. Ver "Copia en la Nube — un solo objeto en R2" en `contenido.md`.
 
+### `20261221140000_situation_entry_ydoc`
+Columna `ProjectSituationEntry.contentYdoc` (BYTEA, nullable): estado Yjs de la hoja de la Situación de la cuenta, que pasó a ser colaborativa. Sin backfill: cada hoja se convierte desde su HTML la primera vez que alguien la abre (`onLoadDocument`), sin marcarla como editada.

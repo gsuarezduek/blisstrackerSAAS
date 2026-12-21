@@ -75,7 +75,7 @@ const SECTIONS = {
 - Cada proyecto tiene una Situación de la cuenta hecha de **hojas** que se acumulan: la más nueva es la actual (la que el equipo ve en el Resumen del proyecto) y las anteriores quedan como historial de solo lectura.
 - \`project_situation_list\` las lee (la primera, \`isCurrent: true\`, es la actual). Leela antes de escribir.
 - \`project_situation_add\` agrega una hoja nueva cuando cambió el estado de la cuenta (ej. después de una reunión o un hito); la anterior pasa al historial. Si tiene título, ponelo como \`<h2>\` al principio.
-- \`project_situation_update\` corrige o completa la hoja ACTUAL: reemplaza el texto entero (mandá todo, no solo lo nuevo). Las hojas anteriores no se editan (409).
+- \`project_situation_update\` corrige o completa la hoja ACTUAL: reemplaza el texto entero (mandá todo, no solo lo nuevo). Las hojas anteriores no se editan (409). La hoja actual es colaborativa (la escriben varias personas a la vez): leela inmediatamente antes de reemplazarla.
 - La ve y edita todo el equipo: escribí claro y sin datos sensibles (credenciales, etc.). Las hojas no se borran por MCP.
 
 ## Briefs del proyecto
