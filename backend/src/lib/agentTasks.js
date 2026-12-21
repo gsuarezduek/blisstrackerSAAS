@@ -3,7 +3,7 @@
 // cliente, el Scorecard de EOS y los insights usan exactamente el mismo criterio.
 // Ver concepto "Agentes IA (tareas de agente)" en CLAUDE.md.
 
-const { taskMins } = require('./timeMetrics')
+const { taskMins, SESSIONS_SELECT } = require('./timeMetrics')
 
 // Tareas que ejecuta la persona (no uno de sus agentes). Se usa como fragmento de
 // `where` en toda consulta que mide horas/tareas de personas.
@@ -44,7 +44,7 @@ function isPresenceTask(t) {
 
 // Lo mínimo que tiene que traer el `select` para poder partir y calcular minutos.
 const EXECUTOR_TASK_SELECT = Object.freeze({
-  startedAt: true, completedAt: true, pausedMinutes: true, minutesOverride: true, isAgentTask: true,
+  startedAt: true, completedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true, isAgentTask: true,
 })
 
 function emptyExecutorSplit() {

@@ -1,5 +1,5 @@
 const prisma = require('../lib/prisma')
-const { taskMins } = require('../lib/timeMetrics')
+const { taskMins, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { isAdmin, filterVisibleTasks } = require('../lib/projectAccess')
 const { generateToken } = require('../lib/mcpTokens')
 const { hashPrefixOf, fingerprintOfPrefix } = require('../services/mcpAuthFailure.service')
@@ -157,7 +157,7 @@ async function getAgentProfile(req, res, next) {
       // que la ficha de una persona.
       prisma.task.findMany({
         where: { ...scope, status: 'COMPLETED', workDay: { workspaceId }, completedAt: utcRange(monthStart, todayStr, TZ) },
-        select: { completedAt: true, minutesOverride: true, startedAt: true, pausedMinutes: true },
+        select: { completedAt: true, minutesOverride: true, startedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT },
       }),
       prisma.task.findMany({
         where: { ...scope, status: { not: 'COMPLETED' }, workDay: { workspaceId } },

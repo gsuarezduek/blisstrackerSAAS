@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const { activeMemberUserWhere } = require('../lib/assertActiveMember')
 const { todayString } = require('../utils/dates')
 const { taskWorkedMinutes } = require('../lib/taskTime')
+const { SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { isAdmin } = require('../lib/projectAccess')
 
 async function snapshot(req, res, next) {
@@ -18,7 +19,7 @@ async function snapshot(req, res, next) {
         tasks: {
           // Excluir tareas futuras programadas (scheduledFor posterior a hoy)
           where: { OR: [{ scheduledFor: null }, { scheduledFor: { lte: date } }] },
-          include: { project: true, sessions: { select: { startedAt: true, endedAt: true } } },
+          include: { project: true, sessions: SESSIONS_SELECT },
           orderBy: { updatedAt: 'desc' },
         },
       },
@@ -44,7 +45,7 @@ async function snapshot(req, res, next) {
             workDay: { date: { lt: date }, workspaceId },
             OR: [{ scheduledFor: null }, { scheduledFor: { lte: date } }],
           },
-          include: { project: true, sessions: { select: { startedAt: true, endedAt: true } } },
+          include: { project: true, sessions: SESSIONS_SELECT },
         }),
       ])
       for (const m of members) memberMap[m.userId] = m.teamRole
@@ -194,7 +195,7 @@ async function snapshot(req, res, next) {
         user:    { select: { id: true, name: true, avatar: true } },
         agent:   { select: { id: true, label: true, color: true, teamRole: true } },
         project: { select: { id: true, name: true, isPrivate: true } },
-        sessions: { select: { startedAt: true, endedAt: true } },
+        sessions: SESSIONS_SELECT,
       },
       orderBy: { startedAt: 'asc' },
     })

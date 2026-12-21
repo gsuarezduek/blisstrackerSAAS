@@ -2,7 +2,7 @@ const prisma    = require('../lib/prisma')
 const { generateMemoryForUser } = require('../services/insightMemory.service')
 const { getWorkspaceStats, getAttendanceStats, getHoursHistory, computeBenchmark, memberStatus, median } = require('../services/productivityStats.service')
 const { sendTestDigest } = require('../services/productivityDigest.service')
-const { getProductivityPeriod, businessDaysBetween, tzOffsetStr, taskMins, daysBetweenInclusive } = require('../lib/timeMetrics')
+const { getProductivityPeriod, businessDaysBetween, tzOffsetStr, taskMins, daysBetweenInclusive, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { createTtlCache } = require('../lib/ttlCache')
 const { todayString, dateStringInTz } = require('../utils/dates')
 const { HUMAN_TASK_WHERE } = require('../lib/agentTasks')
@@ -249,7 +249,7 @@ async function userBreakdown(req, res, next) {
       },
       select: {
         id: true, description: true, startedAt: true, completedAt: true,
-        pausedMinutes: true, minutesOverride: true,
+        pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true,
         project: { select: { id: true, name: true } },
       },
       orderBy: { completedAt: 'desc' },
@@ -357,7 +357,7 @@ async function taskHistory(req, res, next) {
         pausedMinutes: true, minutesOverride: true,
         user:    { select: { id: true, name: true } },
         project: { select: { id: true, name: true } },
-        sessions: { select: { startedAt: true, endedAt: true }, orderBy: { startedAt: 'asc' } },
+        sessions: { ...SESSIONS_SELECT, orderBy: { startedAt: 'asc' } },
         isAgentTask: true,
         agent: { select: { id: true, label: true } },
       },

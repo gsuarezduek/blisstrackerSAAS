@@ -1,4 +1,5 @@
 const prisma = require('../../lib/prisma')
+const { SESSIONS_SELECT } = require('../../lib/timeMetrics')
 const { todayString } = require('../../utils/dates')
 const { canWrite, filterVisibleTasks } = require('../../lib/projectAccess')
 
@@ -79,7 +80,7 @@ async function followed(req, res, next) {
             project: true,
             user: { select: { id: true, name: true, avatar: true } },
             _count: { select: { comments: true } },
-            sessions: { select: { startedAt: true, endedAt: true } },
+            sessions: SESSIONS_SELECT,
           },
         },
       },

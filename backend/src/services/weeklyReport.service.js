@@ -6,6 +6,7 @@ const { anthropic } = require('../lib/claude')
 const AI_TIMEOUT_MS = 30000
 const { logTokens } = require('../lib/logTokens')
 const { HUMAN_TASK_WHERE, PRESENCE_WORKDAY_WHERE } = require('../lib/agentTasks')
+const { taskMins, SESSIONS_SELECT } = require('../lib/timeMetrics')
 
 // Devuelve el string de offset UTC para una timezone dada, p.ej. "-03:00" o "+05:30".
 // Se calcula dinámicamente para respetar el horario de verano.
@@ -44,11 +45,10 @@ function getWeekBounds(offsetWeeks = 0, tz) {
   }
 }
 
-function calcMins(t) {
-  if (t.minutesOverride !== null && t.minutesOverride !== undefined) return t.minutesOverride
-  if (!t.startedAt || !t.completedAt) return 0
-  return Math.max(0, Math.round((new Date(t.completedAt) - new Date(t.startedAt)) / 60000) - (t.pausedMinutes || 0))
-}
+// Minutos de una tarea: la fórmula única de lib/timeMetrics.js (`taskMins`). Antes
+// el email usaba la suya (sesiones recortadas a la semana, y sin sesiones inicio → fin
+// menos pausas sin tope), así que no coincidía con Reportes ni con el Dashboard.
+const calcMins = t => taskMins(t)
 
 function fmtMins(mins) {
   if (mins < 60) return `${mins}m`
@@ -60,25 +60,6 @@ function fmtDate(dateStr) {
   return new Date(y, m - 1, d).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })
 }
 
-// Calcula minutos de una tarea atribuibles a un rango de fechas usando sesiones.
-// Para tareas sin sesiones (creadas antes de la migración) usa el total completo como fallback.
-function calcMinsForRange(t, from, to, tz) {
-  const offset = tzOffsetStr(tz)
-  if (t.minutesOverride != null) return t.minutesOverride
-  if (t.sessions && t.sessions.length > 0) {
-    const rangeStart = new Date(from + 'T00:00:00' + offset)
-    const rangeEnd   = new Date(to   + 'T23:59:59' + offset)
-    let total = 0
-    for (const s of t.sessions) {
-      if (!s.endedAt) continue
-      const sStart = new Date(s.startedAt) < rangeStart ? rangeStart : new Date(s.startedAt)
-      const sEnd   = new Date(s.endedAt)   > rangeEnd   ? rangeEnd   : new Date(s.endedAt)
-      if (sEnd > sStart) total += (sEnd - sStart) / 60000
-    }
-    return Math.round(total)
-  }
-  return calcMins(t)
-}
 
 async function getWeeklyData(userId, workspace) {
   const tz          = workspace.timezone
@@ -106,7 +87,7 @@ async function getWeeklyData(userId, workspace) {
       // — ese tiempo cuenta como horas del proyecto frente al cliente.
       include: {
         project:  { select: { id: true, name: true } },
-        sessions: { select: { startedAt: true, endedAt: true }, where: { endedAt: { not: null } } },
+        sessions: SESSIONS_SELECT,
       },
       orderBy: { completedAt: 'asc' },
     }),
@@ -137,7 +118,7 @@ async function getWeeklyData(userId, workspace) {
       },
       select: {
         id: true, minutesOverride: true, pausedMinutes: true, startedAt: true, completedAt: true,
-        sessions: { select: { startedAt: true, endedAt: true }, where: { endedAt: { not: null } } },
+        sessions: SESSIONS_SELECT,
       },
     }),
     // Días trabajados esta semana
@@ -160,16 +141,16 @@ async function getWeeklyData(userId, workspace) {
   const byProject = {}
   let totalMinutes = 0
   for (const t of humanCompleted) {
-    const mins = calcMinsForRange(t, currentWeek.from, currentWeek.to, tz)
+    const mins = calcMins(t)
     totalMinutes += mins
     const pid = t.project.id
     if (!byProject[pid]) byProject[pid] = { project: t.project, minutes: 0, tasks: [] }
     byProject[pid].minutes += mins
     byProject[pid].tasks.push({ description: t.description, minutes: mins })
   }
-  const agentMinutes = agentCompleted.reduce((s, t) => s + calcMinsForRange(t, currentWeek.from, currentWeek.to, tz), 0)
+  const agentMinutes = agentCompleted.reduce((s, t) => s + calcMins(t), 0)
 
-  const prevTotalMinutes = prevTasks.reduce((s, t) => s + calcMinsForRange(t, prevWeek.from, prevWeek.to, tz), 0)
+  const prevTotalMinutes = prevTasks.reduce((s, t) => s + calcMins(t), 0)
 
   return {
     week: currentWeek,

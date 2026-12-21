@@ -1,6 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { isYMD } = require('../../utils/dates')
-const { taskMins } = require('../../lib/timeMetrics')
+const { taskMins, SESSIONS_SELECT } = require('../../lib/timeMetrics')
 const { isAdmin } = require('../../lib/projectAccess')
 const { formatAgentName } = require('../../lib/agentTasks')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
@@ -129,7 +129,7 @@ async function searchTasks(req, res, next) {
       where,
       select: {
         id: true, description: true, status: true, userId: true, createdAt: true,
-        completedAt: true, startedAt: true, pausedMinutes: true, minutesOverride: true,
+        completedAt: true, startedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true,
         scheduledFor: true, dueDate: true, isBacklog: true, starred: true, blockedReason: true,
         isAgentTask: true, agentName: true,
         project: { select: { id: true, name: true } },

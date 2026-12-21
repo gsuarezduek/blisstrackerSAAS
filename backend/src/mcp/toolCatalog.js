@@ -166,18 +166,10 @@ function compactTask(t) {
   }
 }
 
-// Minutos efectivos de una tarea, con el mismo criterio que lib/timeMetrics.js
-// `taskMins` (la duración editada manda; si no, inicio → fin menos pausas, tope 8h).
-// Se reimplementa acá en vez de importarse porque el catálogo del MCP no depende de
-// nada del backend: es un mapa de tools a endpoints.
-function taskMinutes(t) {
-  if (t.minutesOverride != null) return t.minutesOverride
-  if (t.startedAt && t.completedAt) {
-    const raw = Math.round((new Date(t.completedAt) - new Date(t.startedAt)) / 60000)
-    return Math.min(480, Math.max(0, raw - (t.pausedMinutes || 0)))
-  }
-  return 0
-}
+// Minutos efectivos de una tarea: la fórmula única de lib/timeMetrics.js (era una copia
+// con la regla vieja de tope de 8 h por tarea). Las tareas llegan con sus sesiones
+// (`taskInclude`), que el recorte saca después de usarlas acá.
+const { taskMins: taskMinutes } = require('../lib/timeMetrics')
 
 // Aplica el recorte a lo que devolvió un endpoint, según el `shape` que declara la
 // tool: una tarea, un array de tareas, o un objeto con arrays de tareas adentro

@@ -1,7 +1,7 @@
 const prisma = require('../../lib/prisma')
 const { computeObjectives } = require('../marketingObjectives.service')
 const { prevMonthStr, prevMonthsArr, monthsInRange } = require('../../lib/monthUtils')
-const { taskMins } = require('../../lib/timeMetrics')
+const { taskMins, SESSIONS_SELECT } = require('../../lib/timeMetrics')
 const { resolveReportPeriod, buildPeriodMeta } = require('./_shared')
 const { buildInstagramSection, buildCompetitorComparison } = require('./sectionBuilders/instagram')
 const { buildTikTokSection } = require('./sectionBuilders/tiktok')
@@ -253,7 +253,7 @@ async function aggregateReportData(projectId, workspaceId, month, cachedAnalysis
       },
       select: {
         id: true, description: true, completedAt: true,
-        startedAt: true, pausedMinutes: true, minutesOverride: true,
+        startedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true,
         isAgentTask: true,
         user:      { select: { name: true } },
       },

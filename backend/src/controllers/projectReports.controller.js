@@ -1,5 +1,5 @@
 const prisma = require('../lib/prisma')
-const { buildCompletedAtWhere, monthStringInTz } = require('../lib/timeMetrics')
+const { buildCompletedAtWhere, monthStringInTz, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { monthBounds, prevMonthsArr, monthLabel } = require('../lib/monthUtils')
 const { resolveMonthlyHoursByMonth } = require('../lib/monthlyHoursHistory')
 const { emptyExecutorSplit, addExecutorMinutes, agentGroupKey, agentGroupIdentity } = require('../lib/agentTasks')
@@ -52,7 +52,7 @@ async function hoursHistory(req, res, next) {
         },
         select: {
           id: true, description: true, startedAt: true, completedAt: true,
-          pausedMinutes: true, minutesOverride: true, isAgentTask: true,
+          pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true, isAgentTask: true,
           agentName: true, agent: { select: { id: true, label: true } },
           user: { select: { id: true, name: true, avatar: true } },
         },

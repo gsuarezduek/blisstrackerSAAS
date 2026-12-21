@@ -1,11 +1,12 @@
 const prisma = require('../../lib/prisma')
 const { TASK_CONTENT_PIECE_SELECT } = require('../../lib/taskContentPiece')
+const { SESSIONS_SELECT } = require('../../lib/timeMetrics')
 
 const taskInclude = {
   project: true,
   createdBy: { select: { id: true, name: true } },
   _count: { select: { comments: true, files: { where: { file: { status: 'ready', deletedAt: null } } } } },
-  sessions: { select: { startedAt: true, endedAt: true } },
+  sessions: SESSIONS_SELECT, // con reviewedAt: lo usa la fórmula única de minutos
   // Subtareas: se traen los ítems, no un _count — el badge necesita DOS números
   // ("2 de 4") y Prisma no deja contar dos veces el mismo relation con filtros
   // distintos. Además, con los ítems en mano el checklist se expande en la tarjeta

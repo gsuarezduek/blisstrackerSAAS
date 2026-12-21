@@ -51,27 +51,45 @@ export function workedSplit(personMinutes, agentMinutes) {
   return { person, agent, total: person + agent, hasAgent: agent > 0 }
 }
 
-const MAX_ACTIVE_MINS = 12 * 60  // cota de seguridad: 12h máximo para tareas en curso
+// ─── Minutos trabajados: la misma regla que el backend ───────────────────
+// Espejo de `taskMins` de backend/src/lib/timeMetrics.js (Fase 5 de la auditoría):
+// las dos tienen que dar lo mismo, y los tests usan los mismos casos
+// (src/tests/utils/workedMinutes.test.js ↔ backend/tests/unit/workedMinutesRule.test.js).
+// - La duración editada a mano manda en una completada.
+// - Completada desde el 1/12/2026 (o no completada): suma de sesiones, con tope de
+//   10 h por sesión salvo que la persona la haya revisado (`reviewedAt`); la
+//   abierta cuenta hasta ahora solo si la tarea está en curso.
+// - Completada antes (meses cerrados, no se recalculan) o sin sesiones: la fórmula
+//   vieja, inicio → fin − pausas con tope de 8 h por tarea.
+export const SESSION_RULE_FROM = new Date('2026-12-01T03:00:00.000Z')
+export const SESSION_CAP_MINUTES = 600
+const LEGACY_TASK_CAP_MINUTES = 480
 
-// Tiempo activo de una tarea en SEGUNDOS — fuente de verdad única para todas las vistas.
-// Suma los intervalos reales de trabajo registrados en TaskSession: las sesiones cerradas
-// aportan (endedAt - startedAt); la sesión abierta tickea hasta `now` solo si la tarea está
-// EN CURSO. Esto es inmune al drift de startedAt y a pausas/cron no registrados.
-// Si la tarea no trae `sessions` (datos legacy), cae al cálculo viejo por startedAt/pausedMinutes.
+function sessionSeconds(s, now, running) {
+  const start = new Date(s.startedAt).getTime()
+  const end = s.endedAt ? new Date(s.endedAt).getTime() : (running ? now : null)
+  if (end == null) return 0 // abierta en una tarea que no está en curso: no cuenta
+  const secs = Math.max(0, (end - start) / 1000)
+  return s.reviewedAt ? secs : Math.min(SESSION_CAP_MINUTES * 60, secs)
+}
+
+function usesSessionRule(task) {
+  if (!Array.isArray(task.sessions) || task.sessions.length === 0) return false
+  return !task.completedAt || new Date(task.completedAt) >= SESSION_RULE_FROM
+}
+
+// Tiempo activo de una tarea en SEGUNDOS (el contador en vivo). Con sesiones, la regla
+// de arriba; sin sesiones (datos viejos), ahora − startedAt − pausedMinutes.
 export function activeSeconds(task, now = Date.now()) {
-  if (Array.isArray(task.sessions) && task.sessions.length > 0) {
-    let secs = 0
-    for (const s of task.sessions) {
-      const start = new Date(s.startedAt).getTime()
-      let end
-      if (s.endedAt) end = new Date(s.endedAt).getTime()
-      else if (task.status === 'IN_PROGRESS') end = now
-      else continue  // sesión abierta huérfana en tarea no activa: ignorar (evita runaway)
-      secs += Math.max(0, (end - start) / 1000)
-    }
-    return task.status === 'IN_PROGRESS' ? Math.min(secs, MAX_ACTIVE_MINS * 60) : secs
-  }
+  // Completada: su duración de completada (con la duración editada, si la hay).
+  if (task.status === 'COMPLETED') return (completedMinutes(task) ?? 0) * 60
+  if (Array.isArray(task.sessions) && task.sessions.length > 0) return sessionsSeconds(task, now)
   return legacyActiveSeconds(task, now)
+}
+
+function sessionsSeconds(task, now = Date.now()) {
+  const running = task.status === 'IN_PROGRESS'
+  return task.sessions.reduce((sum, s) => sum + sessionSeconds(s, now, running), 0)
 }
 
 // Cálculo legacy (tareas sin sesiones registradas): ahora − startedAt − pausedMinutes.
@@ -81,7 +99,7 @@ function legacyActiveSeconds(task, now) {
     ? new Date(task.pausedAt).getTime() - new Date(task.startedAt).getTime()
     : now                               - new Date(task.startedAt).getTime()
   const secs = Math.max(0, base / 1000 - (task.pausedMinutes || 0) * 60)
-  return task.status === 'IN_PROGRESS' ? Math.min(secs, MAX_ACTIVE_MINS * 60) : secs
+  return task.status === 'IN_PROGRESS' ? Math.min(secs, SESSION_CAP_MINUTES * 60) : secs
 }
 
 // Minutos activos de una tarea (excluye tiempo pausado). Derivado de activeSeconds.
@@ -100,11 +118,14 @@ export function fmtDuration(secs) {
   return `${s}s`
 }
 
-// Minutos efectivos de una tarea completada (usa minutesOverride si fue editado manualmente)
+// Minutos de una tarea completada (null si no tiene con qué calcularse). Misma
+// regla que `taskMins` del backend.
 export function completedMinutes(task) {
   if (task.minutesOverride != null) return task.minutesOverride
+  if (usesSessionRule(task)) return Math.round(sessionsSeconds({ ...task, status: 'COMPLETED' }) / 60)
   if (!task.startedAt || !task.completedAt) return null
-  return Math.max(0, Math.round((new Date(task.completedAt) - new Date(task.startedAt)) / 60000) - (task.pausedMinutes || 0))
+  const raw = Math.round((new Date(task.completedAt) - new Date(task.startedAt)) / 60000)
+  return Math.min(LEGACY_TASK_CAP_MINUTES, Math.max(0, raw - (task.pausedMinutes || 0)))
 }
 
 // Duration of a completed task as formatted string, or null

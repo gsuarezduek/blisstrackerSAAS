@@ -1,6 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { todayString } = require('../../utils/dates')
-const { buildCompletedAtWhere } = require('../../lib/timeMetrics')
+const { buildCompletedAtWhere, SESSIONS_SELECT } = require('../../lib/timeMetrics')
 const { resolveProjectId } = require('./_shared')
 
 async function projectTasks(req, res, next) {
@@ -50,7 +50,7 @@ async function projectTasks(req, res, next) {
           user:      { select: { id: true, name: true, avatar: true } },
           createdBy: { select: { id: true, name: true } },
           _count:    { select: { comments: true, files: { where: { file: { status: 'ready', deletedAt: null } } } } },
-          sessions:  { select: { startedAt: true, endedAt: true } },
+          sessions:  SESSIONS_SELECT,
           agent:     { select: { id: true, label: true, color: true, teamRole: true } }, // tarea de agente: la ejecuta un agente de IA de esa persona
           createdByAgent: { select: { id: true, label: true } }, // la creó un agente (el detalle lo muestra)
         },

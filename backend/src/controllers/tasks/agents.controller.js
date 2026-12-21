@@ -3,7 +3,7 @@ const { todayString, isYMD } = require('../../utils/dates')
 const { materializeForUser } = require('../../services/recurrence.service')
 const { taskInclude, requestAgentId, requestAgentName, assertOwnAgent } = require('./_shared')
 const { agentTasksQuery } = require('../workdays.controller')
-const { taskMins, zonedTimeToUtc } = require('../../lib/timeMetrics')
+const { taskMins, zonedTimeToUtc, SESSIONS_SELECT } = require('../../lib/timeMetrics')
 const { getOrCreateWorkDay } = require('../../lib/workDay')
 const { createdNewsWhere, inboxNewsWhere } = require('../../lib/agentNews')
 
@@ -155,6 +155,7 @@ async function agentUpdates(req, res, next) {
       project: { select: { id: true, name: true } },
       user: { select: { id: true, name: true } },
       agent: { select: { id: true, label: true } },
+      sessions: SESSIONS_SELECT, // para `workedMinutes` (fórmula única)
       // Lo último que se dijo en la tarea: muchas veces el resultado (o la respuesta de
       // la persona) está ahí.
       comments: commentsInclude,

@@ -93,12 +93,12 @@ describe('activeMinutes', () => {
     expect(activeMinutes(task)).toBe(25)
   })
 
-  it('topea tareas IN_PROGRESS con sesión abierta muy larga a 12h', () => {
+  it('topea una sesión abierta muy larga a 10 h (tope por sesión, igual que el backend)', () => {
     const task = {
       status: 'IN_PROGRESS',
       sessions: [{ startedAt: '2024-01-14T00:00:00Z', endedAt: null }], // >24h abierta
     }
-    expect(activeMinutes(task)).toBe(12 * 60)
+    expect(activeMinutes(task)).toBe(10 * 60)
   })
 })
 

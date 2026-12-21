@@ -14,7 +14,7 @@
 // Devuelve, por métrica pedida, un mapa { period: { value, top3? } } (period = 'YYYY-Www' | 'YYYY-MM').
 
 const prisma = require('../lib/prisma')
-const { tzOffsetStr, addDays, taskMins } = require('../lib/timeMetrics')
+const { tzOffsetStr, addDays, taskMins, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { todayString } = require('../utils/dates')
 const { monthBounds, prevMonthStr } = require('../lib/monthUtils')
 const { EOS_AUTO_METRICS } = require('../lib/eosAutoMetricCatalog')
@@ -106,7 +106,7 @@ async function occupancyByBucket(workspaceId, tz, offset, rangeStart, rangeEnd, 
       // sumara el tiempo de sus agentes podría pasar el 100% sin que nadie trabaje más),
       // pero el tiempo de los agentes se informa al lado como referencia. Las dos mitades
       // salen de la misma query, así no pueden divergir.
-      select: { userId: true, completedAt: true, pausedMinutes: true, minutesOverride: true, startedAt: true, isAgentTask: true },
+      select: { userId: true, completedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true, startedAt: true, isAgentTask: true },
     }),
     prisma.userLogin.findMany({
       where: { workspaceId, loginAt: { gte: new Date(rangeStart + 'T00:00:00' + offset), lte: new Date(rangeEnd + 'T23:59:59' + offset) } },
@@ -306,7 +306,7 @@ async function computeTareasCompletadasAgentesWeekly(workspaceId, tz, offset, ra
     },
     select: {
       completedAt: true, agent: { select: { id: true, label: true } }, agentName: true,
-      startedAt: true, pausedMinutes: true, minutesOverride: true,
+      startedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true,
     },
   })
 

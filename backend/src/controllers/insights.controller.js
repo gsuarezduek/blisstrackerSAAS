@@ -9,7 +9,7 @@ const { getSetting } = require('../lib/platformSettings')
 const { HUMAN_TASK_WHERE } = require('../lib/agentTasks')
 // `taskMins` compartido (antes había una copia local sin el tope de 8h, que daba
 // números distintos a los de Reportes/Productividad para la misma tarea).
-const { taskMins } = require('../lib/timeMetrics')
+const { taskMins, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { rewriteTag, pickRewrites } = require('../lib/taskRewrite')
 
 function fmtMins(m) {
@@ -337,7 +337,7 @@ async function generateInsight(userId, workspace, member) {
       },
       select: {
         status: true, description: true, blockedReason: true,
-        startedAt: true, completedAt: true, pausedMinutes: true, minutesOverride: true,
+        startedAt: true, completedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true,
       },
     }),
   ])

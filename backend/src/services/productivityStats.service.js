@@ -7,7 +7,7 @@
 
 const prisma = require('../lib/prisma')
 const { todayString } = require('../utils/dates')
-const { tzOffsetStr, getNWeeksAgoMonday, daysAgo, taskMins, addDays, businessDaysBetween } = require('../lib/timeMetrics')
+const { tzOffsetStr, getNWeeksAgoMonday, daysAgo, taskMins, addDays, businessDaysBetween, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { inArrivalWindow, laborableDays } = require('../lib/attendance')
 const { HUMAN_TASK_WHERE, PRESENCE_WORKDAY_WHERE, isPresenceTask, computeAgentStats } = require('../lib/agentTasks')
 
@@ -180,7 +180,7 @@ async function fetchRows(workspaceId, tz, { userId = null, period = null } = {})
         projectId: true,
         startedAt: true,
         completedAt: true,
-        pausedMinutes: true,
+        pausedMinutes: true, sessions: SESSIONS_SELECT,
         minutesOverride: true,
         project: { select: { name: true } },
         workDay: { select: { date: true } },
@@ -209,7 +209,7 @@ async function fetchRows(workspaceId, tz, { userId = null, period = null } = {})
         projectId: true,
         startedAt: true,
         completedAt: true,
-        pausedMinutes: true,
+        pausedMinutes: true, sessions: SESSIONS_SELECT,
         minutesOverride: true,
         project: { select: { name: true } },
         agent: { select: { id: true, label: true } },
@@ -453,7 +453,7 @@ async function getHoursHistory(workspaceId, tz, { weeks = 12, granularity = 'wee
     // Una sola query sin filtro de ejecutor: el historial de horas de la persona (`history`)
     // y el de sus agentes (`agentHistory`) salen de los mismos buckets, así el gráfico
     // puede mostrar las dos series sin que puedan divergir.
-    select: { userId: true, startedAt: true, completedAt: true, pausedMinutes: true, minutesOverride: true, isAgentTask: true },
+    select: { userId: true, startedAt: true, completedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true, isAgentTask: true },
   })
 
   const labels = daily

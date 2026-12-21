@@ -179,14 +179,74 @@ function monthStringInTz(date, tz = DEFAULT_TZ) {
   return new Date(date).toLocaleDateString('en-CA', { timeZone: tz }).slice(0, 7)
 }
 
-// Minutos activos reales de una tarea completada: descuenta pausas, tope 8h.
-function taskMins(t) {
-  if (t.minutesOverride != null) return t.minutesOverride
+// ─── Minutos trabajados de una tarea: la única fórmula ───────────────────
+// (Fase 5 de la auditoría, dic 2026.) Antes había cuatro: Reportes/Productividad/
+// informe mensual (inicio → fin − pausas, tope 8 h por TODA la tarea), tiempo real
+// (sesiones sin tope), Dashboard (inicio → fin − pausas sin tope) y el email
+// semanal. Con el tope por tarea, 6 h por día durante 3 días daban 8 h.
+//
+// Regla (decisión del dueño):
+// - `minutesOverride` (duración editada a mano) manda siempre en una completada.
+// - Lo completado desde SESSION_RULE_FROM (1/12/2026 00:00 ART) suma sus sesiones
+//   (TaskSession), con tope de SESSION_CAP_MINUTES (10 h) por sesión — una sesión
+//   olvidada abierta no infla la tarea —, salvo que la persona la haya revisado
+//   (`reviewedAt`, aviso "quedó corriendo"): esa cuenta tal cual. La sesión abierta
+//   cuenta hasta ahora solo si la tarea está EN CURSO.
+// - Lo completado ANTES sigue con la fórmula vieja (los meses cerrados no se
+//   recalculan, decisión del dueño), igual que una tarea sin sesiones.
+// Los minutos van al día/mes en que se completó la tarea (no se reparten por
+// período): así un mes cerrado nunca recibe minutos nuevos.
+//
+// Para que aplique, la consulta tiene que traer `sessions: SESSIONS_SELECT`
+// (además de startedAt, completedAt, pausedMinutes, minutesOverride y status si
+// la tarea puede estar en curso). Sin sesiones cae a la fórmula vieja.
+const SESSION_RULE_FROM = new Date('2026-12-01T03:00:00.000Z')
+const SESSION_CAP_MINUTES = 600
+const LEGACY_TASK_CAP_MINUTES = 480
+const SESSIONS_SELECT = { select: { startedAt: true, endedAt: true, reviewedAt: true } }
+
+/** Minutos de una sesión, con el tope si no fue revisada. `running`: la tarea está en curso. */
+function sessionMinutes(session, { now = Date.now(), running = false } = {}) {
+  const start = new Date(session.startedAt).getTime()
+  const end = session.endedAt ? new Date(session.endedAt).getTime() : (running ? now : null)
+  if (end == null) return 0 // abierta en una tarea que no está en curso: no cuenta
+  const mins = Math.max(0, (end - start) / 60000)
+  return session.reviewedAt ? mins : Math.min(SESSION_CAP_MINUTES, mins)
+}
+
+function usesSessionRule(t) {
+  if (!Array.isArray(t.sessions) || t.sessions.length === 0) return false
+  return !t.completedAt || new Date(t.completedAt) >= SESSION_RULE_FROM
+}
+
+function legacyMins(t, now) {
   if (t.startedAt && t.completedAt) {
     const raw = Math.round((new Date(t.completedAt) - new Date(t.startedAt)) / 60000)
-    return Math.min(480, Math.max(0, raw - (t.pausedMinutes || 0)))
+    return Math.min(LEGACY_TASK_CAP_MINUTES, Math.max(0, raw - (t.pausedMinutes || 0)))
+  }
+  // En curso o pausada sin sesiones (datos viejos): hasta ahora o hasta la pausa.
+  if (t.startedAt && t.status && t.status !== 'PENDING' && t.status !== 'COMPLETED') {
+    const end = (t.status === 'PAUSED' || t.status === 'BLOCKED') && t.pausedAt ? new Date(t.pausedAt).getTime() : now
+    return Math.max(0, Math.round((end - new Date(t.startedAt).getTime()) / 60000) - (t.pausedMinutes || 0))
   }
   return 0
+}
+
+/**
+ * Minutos trabajados de una tarea (completada o no). Es la única fórmula: la usan
+ * Reportes, Productividad, el informe mensual, el tiempo real, el email semanal y
+ * el Dashboard (vía `workedMinutes` en las respuestas). Ver la regla arriba.
+ */
+function taskMins(t, now = Date.now()) {
+  // La duración editada manda en una completada (si la tarea se reabrió, el
+  // contador en vivo vuelve a las sesiones). Sin `status` en el select, la
+  // consulta ya es de completadas.
+  if (t.minutesOverride != null && (!t.status || t.status === 'COMPLETED')) return t.minutesOverride
+  if (usesSessionRule(t)) {
+    const running = t.status === 'IN_PROGRESS'
+    return Math.round(t.sessions.reduce((sum, s) => sum + sessionMinutes(s, { now, running }), 0))
+  }
+  return legacyMins(t, now)
 }
 
 function fmtMins(m) {
@@ -198,5 +258,6 @@ function fmtMins(m) {
 module.exports = {
   tzOffsetStr, tzOffsetMinutes, zonedTimeToUtc,
   getNWeeksAgoMonday, getProductivityPeriod, daysAgo, taskMins, fmtMins,
+  sessionMinutes, SESSIONS_SELECT, SESSION_RULE_FROM, SESSION_CAP_MINUTES,
   addDays, businessDaysBetween, buildCompletedAtWhere, monthStringInTz, daysBetweenInclusive,
 }

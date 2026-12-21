@@ -1,5 +1,5 @@
 const prisma = require('../lib/prisma')
-const { getProductivityPeriod, taskMins, buildCompletedAtWhere } = require('../lib/timeMetrics')
+const { getProductivityPeriod, taskMins, buildCompletedAtWhere, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { DEFAULT_TZ } = require('../utils/dates')
 const {
   HUMAN_TASK_WHERE, formatAgentName, emptyExecutorSplit, addExecutorMinutes, agentGroupKey, agentGroupIdentity,
@@ -170,7 +170,7 @@ async function mine(req, res, next) {
         },
         select: {
           id: true, description: true, startedAt: true,
-          completedAt: true, pausedMinutes: true, minutesOverride: true,
+          completedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true,
           project: { select: { id: true, name: true } },
         },
         orderBy: { completedAt: 'desc' },
@@ -186,7 +186,7 @@ async function mine(req, res, next) {
         },
         select: {
           id: true, description: true, startedAt: true,
-          completedAt: true, pausedMinutes: true, minutesOverride: true,
+          completedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, minutesOverride: true,
           project: { select: { id: true, name: true } },
           agent: { select: { id: true, label: true } },
           agentName: true,

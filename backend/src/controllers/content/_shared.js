@@ -1,4 +1,5 @@
 const prisma = require('../../lib/prisma')
+const { SESSIONS_SELECT } = require('../../lib/timeMetrics')
 const { dateStringInTz } = require('../../utils/dates')
 const { canWrite } = require('../../lib/projectAccess')
 const { emitTo } = require('../../lib/socket')
@@ -130,7 +131,7 @@ const PIECE_INCLUDE = {
       id: true, status: true, userId: true, createdAt: true, startedAt: true,
       completedAt: true, pausedAt: true, pausedMinutes: true, minutesOverride: true,
       user: { select: { id: true, name: true, avatar: true } },
-      sessions: { select: { startedAt: true, endedAt: true } },
+      sessions: SESSIONS_SELECT,
     },
   },
   approvedBy:  { select: { id: true, name: true, email: true } },

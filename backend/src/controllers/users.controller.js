@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma')
 const { TASK_CONTENT_PIECE_SELECT } = require('../lib/taskContentPiece')
-const { taskMins } = require('../lib/timeMetrics')
+const { taskMins, SESSIONS_SELECT } = require('../lib/timeMetrics')
 const { filterVisibleTasks } = require('../lib/projectAccess')
 const { HUMAN_TASK_WHERE } = require('../lib/agentTasks')
 // Los períodos de una ficha (día/semana/mes en la TZ del workspace) vivían acá; se
@@ -142,7 +142,7 @@ async function getUserProfile(req, res, next) {
           userId: targetId, status: 'COMPLETED', workDay: { workspaceId },
           completedAt: utcRange(monthStart, todayStr, TZ),
         },
-        select: { completedAt: true, minutesOverride: true, startedAt: true, pausedMinutes: true, isAgentTask: true },
+        select: { completedAt: true, minutesOverride: true, startedAt: true, pausedMinutes: true, sessions: SESSIONS_SELECT, isAgentTask: true },
       }),
       prisma.task.findMany({
         where: { userId: targetId, status: { not: 'COMPLETED' }, workDay: { workspaceId }, ...notFuture, ...HUMAN_TASK_WHERE },
