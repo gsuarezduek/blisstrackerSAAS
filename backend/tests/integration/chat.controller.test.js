@@ -19,10 +19,17 @@ jest.mock('../../src/lib/chatChannels', () => ({
   materializeChannels: jest.fn().mockResolvedValue(undefined),
 }))
 
+// emitTo espiado para ver a qué sala va cada evento; el resto del módulo, real.
+jest.mock('../../src/lib/socket', () => ({
+  ...jest.requireActual('../../src/lib/socket'),
+  emitTo: jest.fn(),
+}))
+
 const request = require('supertest')
 const jwt     = require('jsonwebtoken')
 const prisma  = require('../../src/lib/prisma')
 const app     = require('../../src/app')
+const { emitTo } = require('../../src/lib/socket')
 
 const SECRET         = process.env.JWT_SECRET
 const WORKSPACE_SLUG = 'bliss'
@@ -136,6 +143,23 @@ describe('POST /api/chat/channels/:id/messages', () => {
     expect(prisma.chatChannelRead.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { channelId_userId: { channelId: 5, userId: 1 } },
     }))
+  })
+
+  // Auditoría 7.3: el aviso al workspace trae lo justo para sumar el no-leído y
+  // reordenar sin recargar — ids y hora, nunca el contenido.
+  it('avisa al workspace con ids y la hora del mensaje, sin el contenido', async () => {
+    const createdAt = new Date('2026-12-21T12:00:00Z')
+    prisma.chatChannel.findFirst.mockResolvedValue(makeChannel())
+    prisma.chatMessage.create.mockResolvedValue(makeMessage({ createdAt }))
+    prisma.chatChannelRead.upsert.mockResolvedValue({})
+
+    await request(app)
+      .post('/api/chat/channels/5/messages')
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send({ content: 'Hola equipo' })
+
+    expect(emitTo).toHaveBeenCalledWith(`workspace:${WORKSPACE_ID}`, 'chat:unread', { channelId: 5, authorId: 1, messageId: 100, createdAt })
   })
 
   it('"@everyone" notifica a todo el workspace activo salvo al autor', async () => {
@@ -455,6 +479,22 @@ describe('POST /api/chat/channels/:id/read', () => {
       where: { userId: 1, workspaceId: WORKSPACE_ID, channelId: 5, type: 'CHAT_MENTION', read: false },
       data: { read: true },
     })
+  })
+
+  // Auditoría 7.2: que otra persona lea no le cambia nada al resto del workspace.
+  it('avisa la lectura solo a las pestañas de quien leyó', async () => {
+    prisma.chatChannel.findFirst.mockResolvedValue(makeChannel())
+    prisma.chatMessage.findFirst.mockResolvedValue({ id: 123 })
+    prisma.chatChannelRead.upsert.mockResolvedValue({})
+    prisma.notification.updateMany.mockResolvedValue({ count: 0 })
+
+    await request(app)
+      .post('/api/chat/channels/5/read')
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+
+    const reads = emitTo.mock.calls.filter(([, event]) => event === 'chat:read')
+    expect(reads).toEqual([[`member:${WORKSPACE_ID}:1`, 'chat:read', { channelId: 5, lastReadAt: expect.any(Date) }]])
   })
 })
 

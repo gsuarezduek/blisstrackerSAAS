@@ -39,7 +39,7 @@ async function postProjectSystemMessage(projectId, workspaceId, systemType, cont
     })
 
     emitTo(`channel:${channel.id}`, 'chat:message', message)
-    emitTo(`workspace:${workspaceId}`, 'chat:unread', { channelId: channel.id, authorId: null })
+    emitTo(`workspace:${workspaceId}`, 'chat:unread', { channelId: channel.id, authorId: null, messageId: message.id, createdAt: message.createdAt })
   } catch (err) {
     console.warn('[chatSystemMessage] fallo al postear mensaje de sistema (ignorado):', err.message)
   }

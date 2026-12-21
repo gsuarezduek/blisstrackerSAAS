@@ -2,7 +2,7 @@ const axios = require('axios')
 const prisma = require('../lib/prisma')
 const { resolveMentions } = require('../lib/mentions')
 const { slugify } = require('../lib/slugify')
-const { emitTo, revalidateChannelRooms } = require('../lib/socket')
+const { emitTo, revalidateChannelRooms, memberRoom } = require('../lib/socket')
 const { channelLabel, uniqueSlug, materializeChannels } = require('../lib/chatChannels')
 const { channelAccessError, isAdminMember } = require('../lib/chatChannelAccess')
 const { MESSAGE_INCLUDE } = require('../lib/chatMessageInclude')
@@ -492,7 +492,9 @@ async function finalizeSentMessage({ req, channel, channelId, workspaceId, userI
   }
 
   emitTo(`channel:${channelId}`, 'chat:message', message)
-  emitTo(`workspace:${workspaceId}`, 'chat:unread', { channelId, authorId: userId })
+  // Solo ids y la hora: con eso cada pestaña suma el no-leído y reordena "Últimos"
+  // sin volver a pedir la lista de canales (auditoría 7.3).
+  emitTo(`workspace:${workspaceId}`, 'chat:unread', { channelId, authorId: userId, messageId: message.id, createdAt: message.createdAt })
 }
 
 async function sendMessage(req, res, next) {
@@ -659,11 +661,12 @@ async function markRead(req, res, next) {
 
     const last = await prisma.chatMessage.findFirst({ where: { channelId }, orderBy: { id: 'desc' }, select: { id: true } })
 
+    const lastReadAt = new Date()
     await Promise.all([
       prisma.chatChannelRead.upsert({
         where: { channelId_userId: { channelId, userId } },
-        create: { workspaceId, channelId, userId, lastReadMessageId: last?.id ?? null },
-        update: { lastReadMessageId: last?.id ?? null, lastReadAt: new Date() },
+        create: { workspaceId, channelId, userId, lastReadMessageId: last?.id ?? null, lastReadAt },
+        update: { lastReadMessageId: last?.id ?? null, lastReadAt },
       }),
       // Abrir el canal también limpia el badge de mención de ese canal.
       prisma.notification.updateMany({
@@ -672,7 +675,10 @@ async function markRead(req, res, next) {
       }),
     ])
 
-    emitTo(`workspace:${workspaceId}`, 'chat:read', { channelId, userId })
+    // Solo a las pestañas de quien leyó (auditoría 7.2): al resto del workspace no le
+    // cambia nada que otra persona haya leído, y antes cada lectura les disparaba una
+    // recarga de la lista de canales.
+    emitTo(memberRoom(workspaceId, userId), 'chat:read', { channelId, lastReadAt })
     res.json({ ok: true })
   } catch (err) { next(err) }
 }

@@ -115,7 +115,7 @@ backend/
       projectTasksShape.test.js           # la pestaña Tareas del proyecto re-mapea la fila con un `shape()`: fija que lleve `userId`/`createdById` (el detalle los usa para mostrar Completar y editar) y el `_count.files` filtrado del badge 📎
       projectAccess.test.js               # accesos del proyecto: editar sin revelar el secreto (clave ausente = sin cambios), no inventar cambios al reescribir el mismo valor, y el historial (alta/edición/baja/reveal) sin valores
       vacation.controller.test.js         # usa fechas dinámicas (futureDate) para respetar validación ≥48h
-      chat.controller.test.js             # @everyone/@equipo/menciones individuales, responder=mención (+dedup), canal privado y proyecto privado, permisos de editar/eliminar/fijar, listChannels expone lastReadAt (null si nunca abrí el canal)
+      chat.controller.test.js             # @everyone/@equipo/menciones individuales, responder=mención (+dedup), canal privado y proyecto privado, permisos de editar/eliminar/fijar, listChannels expone lastReadAt (null si nunca abrí el canal), `chat:read` solo a la sala `member:` de quien leyó, `chat:unread` con ids y hora y sin contenido
       mfaLogin.test.js                    # login con 2FA no entrega sesión, el mfaToken no sirve como Bearer, verify con TOTP/código de recuperación, desafío quemado a los 5 intentos, reset de contraseña exige el código
       mfaSetup.test.js                    # setup/confirm/disable/regenerate: el secret se guarda cifrado y nunca sale en GET /profile, confirm valida el primer código, disable pide contraseña Y código
       agentTasks.test.js                  # tareas de agente: crear/iniciar/delegar/borrar vía MCP, la bandeja de novedades (las dos fuentes), y el desbloqueo desde la app (PAUSED + respuesta como comentario + disparo de los canales de salida), los filtros de la cola (por bot y por fecha) y el cierre con fecha hacia atrás (`logged-at`: jornada + completedAt juntos, tope del mes en curso)
@@ -184,6 +184,7 @@ frontend/
     api/
       sessionInterceptor.test.js        # 401 de sesión: espera el reingreso y reintenta con el token nuevo sin recargar, varios pedidos un solo aviso, un 401 de credenciales no toca nada, skipAuthRedirect, "ir al login" con ?next=
     context/
+      chatContextPatches.test.jsx       # un mensaje no recarga la lista de canales: no leídos, lectura y menciones se aplican con los datos del evento (sin contar dos veces ni el propio), canal desconocido = una sola recarga juntada, canal privado no vuelve a recargar, la primera conexión no recarga y una reconexión sí
       authConnection.test.jsx           # al abrir: red caída o 5xx conserva el token y reintenta (backoff y evento online), un 401 real cierra la sesión
     components/
       projectSituationCollab.test.jsx   # Situación colaborativa: "Editar" monta el editor de `situation:<id>`, anteriores sin editar, "+ Nueva hoja" la crea en el acto y "Listo" sin escribir la borra (solo si la creó este pedido), lo último del editor se muestra aunque el listado venga atrasado

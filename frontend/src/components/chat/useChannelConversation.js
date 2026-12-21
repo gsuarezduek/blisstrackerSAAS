@@ -22,7 +22,7 @@ import { scrollToMessage } from './MessageList'
 // "limpiar" esas dependencias lo revive.
 export default function useChannelConversation({ channel, enabled = true, initialAroundId = null }) {
   const { user } = useAuth()
-  const { loadChannels } = useChat() || {}
+  const { markChannelRead } = useChat() || {}
 
   const [messages, setMessages] = useState([])
   const [msgLoading, setMsgLoading] = useState(true)
@@ -38,6 +38,11 @@ export default function useChannelConversation({ channel, enabled = true, initia
   const [typingUsers, setTypingUsers] = useState([]) // [{userId, name}] — efímero, solo del canal activo
 
   const activeChannelIdRef = useRef(null)
+  // Los listeners de abajo se montan una sola vez: leen estos por ref.
+  const userIdRef = useRef(user?.id)
+  userIdRef.current = user?.id
+  const markChannelReadRef = useRef(markChannelRead)
+  markChannelReadRef.current = markChannelRead
   const jumpModeRef = useRef(false) // espejo de jumpMode, para leerlo dentro del listener estable de onConnect
   const typingTimeoutsRef = useRef(new Map()) // userId -> timeout, para ocultar solo si no llegó otro evento suyo
   const aroundRef = useRef(initialAroundId)   // se consume una sola vez, en la carga inicial del canal
@@ -86,7 +91,7 @@ export default function useChannelConversation({ channel, enabled = true, initia
         setJumpMode(true)
         setJumpToMessageId(Number(around))
       }
-      api.post(`/chat/channels/${channel.id}/read`).then(loadChannels).catch(() => {})
+      api.post(`/chat/channels/${channel.id}/read`).then(() => markChannelRead?.(channel.id)).catch(() => {})
     })
     loadPinned(channel.id)
 
@@ -104,7 +109,9 @@ export default function useChannelConversation({ channel, enabled = true, initia
     function onMessage(m) {
       if (m.channelId !== activeChannelIdRef.current) return
       setMessages(prev => (prev.some(x => x.id === m.id) ? prev : [...prev, m]))
-      api.post(`/chat/channels/${m.channelId}/read`).then(loadChannels).catch(() => {})
+      // El propio mensaje ya lo marcó leído el backend al enviarlo.
+      if (m.authorId && m.authorId === userIdRef.current) return
+      api.post(`/chat/channels/${m.channelId}/read`).then(() => markChannelReadRef.current?.(m.channelId)).catch(() => {})
     }
     function onEdited(m) {
       if (m.channelId !== activeChannelIdRef.current) return
@@ -161,7 +168,7 @@ export default function useChannelConversation({ channel, enabled = true, initia
         setFirstUnreadMessageId(data.firstUnreadMessageId)
         // El canal sigue abierto y visible — lo que haya llegado mientras estuvo
         // desconectado ya está "leído" en los hechos, mismo criterio que onMessage.
-        api.post(`/chat/channels/${channelId}/read`).then(loadChannels).catch(() => {})
+        api.post(`/chat/channels/${channelId}/read`).then(() => markChannelReadRef.current?.(channelId)).catch(() => {})
       }).catch(() => {})
     }
 
