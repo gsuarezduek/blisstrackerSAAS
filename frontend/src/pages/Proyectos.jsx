@@ -5,11 +5,15 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import api from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { AvatarStack } from './project-detail/ui'
-import { FolderOpen, Plus, Lock, ChevronDown } from 'lucide-react'
+import { FolderOpen, Plus, Lock, ChevronDown, LayoutGrid, List } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
+import AgentAvatar from '../components/ui/AgentAvatar'
 import NewProjectModal from '../components/NewProjectModal'
 import { matchesSearch } from '../utils/textSearch'
 import { notifyProjectStarChanged } from '../hooks/useStarredProjects'
+import {
+  SORT_CHOICES, SORT_KEYS, sortProjects, openCount, openBreakdown, activityInfo,
+} from '../utils/projectsView'
 
 // ─── Iconos de integraciones ─────────────────────────────────────────────────
 
@@ -97,24 +101,9 @@ const INTEGRATION_ICONS = {
   chatgpt_ads:         { Icon: IconChatGptAds, label: 'ChatGPT Ads' },
 }
 
-const COUNT_CONFIG = [
-  { key: 'IN_PROGRESS',    label: 'En curso',    bg: 'bg-primary-100 dark:bg-primary-900/30',  text: 'text-primary-700 dark:text-primary-400' },
-  { key: 'BLOCKED',        label: 'Bloqueadas',  bg: 'bg-red-100 dark:bg-red-900/30',          text: 'text-red-700 dark:text-red-400' },
-  { key: 'PAUSED',         label: 'Pausadas',    bg: 'bg-gray-100 dark:bg-gray-700',           text: 'text-gray-500 dark:text-gray-400' },
-  { key: 'PENDING',        label: 'Pendientes',  bg: 'bg-gray-100 dark:bg-gray-700',           text: 'text-gray-600 dark:text-gray-400' },
-  { key: 'COMPLETED_WEEK', label: 'Esta semana', bg: 'bg-green-100 dark:bg-green-900/30',      text: 'text-green-700 dark:text-green-400' },
-]
-
-const SORT_CHOICES = [
-  { key: 'name',      label: 'Nombre A–Z' },
-  { key: 'name_desc', label: 'Nombre Z–A' },
-  { key: 'newest',    label: 'Más nuevos' },
-  { key: 'oldest',    label: 'Más antiguos' },
-  { key: 'active',    label: 'Más activos' },
-  { key: 'inactive',  label: 'Menos activos' },
-  { key: 'blocked',   label: 'Bloqueadas primero' },
-  { key: 'starred',   label: 'Destacados primero' },
-]
+// Una tarjeta o fila es un <Link> de verdad (y no un div con onClick): así se puede
+// abrir en otra pestaña con Cmd/Ctrl+clic o el botón del medio, y se llega con Tab.
+const projectHref = p => `/proyectos/${encodeURIComponent(p.name)}`
 
 // Select compacto de la barra de herramientas; resaltado cuando filtra algo.
 function ToolbarSelect({ value, onChange, active = false, label, children }) {
@@ -140,52 +129,262 @@ function ToolbarSelect({ value, onChange, active = false, label, children }) {
   )
 }
 
-function sortProjects(projects, sort) {
-  return [...projects].sort((a, b) => {
-    const ca = a.taskCounts ?? {}
-    const cb = b.taskCounts ?? {}
-    switch (sort) {
-      case 'newest': {
-        const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0
-        const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0
-        if (tB !== tA) return tB - tA
-        return b.id - a.id
-      }
-      case 'oldest': {
-        const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0
-        const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0
-        if (tB !== tA) return tA - tB
-        return a.id - b.id
-      }
-      case 'active': {
-        const actA = (ca.COMPLETED_WEEK ?? 0) + (ca.IN_PROGRESS ?? 0)
-        const actB = (cb.COMPLETED_WEEK ?? 0) + (cb.IN_PROGRESS ?? 0)
-        if (actB !== actA) return actB - actA
-        return a.name.localeCompare(b.name)
-      }
-      case 'inactive': {
-        const actA = (ca.COMPLETED_WEEK ?? 0) + (ca.IN_PROGRESS ?? 0)
-        const actB = (cb.COMPLETED_WEEK ?? 0) + (cb.IN_PROGRESS ?? 0)
-        if (actA !== actB) return actA - actB
-        return a.name.localeCompare(b.name)
-      }
-      case 'blocked': {
-        if ((cb.BLOCKED ?? 0) !== (ca.BLOCKED ?? 0)) return (cb.BLOCKED ?? 0) - (ca.BLOCKED ?? 0)
-        return a.name.localeCompare(b.name)
-      }
-      case 'starred': {
-        if (!!b.starred !== !!a.starred) return b.starred ? 1 : -1
-        return a.name.localeCompare(b.name)
-      }
-      case 'name_desc':
-        return b.name.localeCompare(a.name)
-      default: // 'name'
-        return a.name.localeCompare(b.name)
-    }
-  })
+function StarButton({ project, onToggle }) {
+  return (
+    <button
+      type="button"
+      onClick={e => { e.preventDefault(); e.stopPropagation(); onToggle(project) }}
+      title={project.starred ? 'Quitar de destacados' : 'Destacar proyecto'}
+      aria-label={project.starred ? 'Quitar de destacados' : 'Destacar proyecto'}
+      aria-pressed={!!project.starred}
+      className="flex-shrink-0 -m-1 p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+    >
+      {project.starred ? (
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 text-yellow-400">
+          <path fillRule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.007 5.404.433c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.433 2.082-5.006z" clipRule="evenodd" />
+        </svg>
+      ) : (
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.7} stroke="currentColor" className="w-5 h-5 text-gray-300 dark:text-gray-500 hover:text-yellow-400">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
+        </svg>
+      )}
+    </button>
+  )
+}
+
+// Íconos de las integraciones de Marketing. Con el módulo apagado en la cuenta (ver
+// concepto "Secciones por proyecto (Marketing, Contenido, Briefs)") no se muestran,
+// aunque hayan quedado conectadas de antes.
+function Integrations({ project }) {
+  const types = project.marketingEnabled === false ? [] : (project.integrations ?? []).map(i => i.type)
+  const shown = types.map(t => [t, INTEGRATION_ICONS[t]]).filter(([, cfg]) => cfg)
+  if (shown.length === 0) return null
+  return (
+    <div className="flex items-center gap-1 flex-shrink-0">
+      {shown.map(([type, { Icon: Glyph, label }]) => (
+        <span key={type} title={label} className="flex items-center justify-center w-5 h-5 rounded bg-gray-50 dark:bg-gray-700">
+          <Glyph />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+// Equipo: personas y, al lado, los agentes de IA del proyecto (que antes no aparecían).
+function Team({ project, max = 4 }) {
+  const people = (project.members ?? []).map(pm => pm.user)
+  const agents = (project.agents ?? []).map(pa => pa.agent).filter(Boolean)
+  if (people.length === 0 && agents.length === 0) {
+    return <span className="text-xs text-gray-400 dark:text-gray-500">Sin equipo</span>
+  }
+  return (
+    <div className="flex items-center gap-1.5 min-w-0">
+      {people.length > 0 && <AvatarStack users={people} max={max} size="xs" />}
+      {agents.length > 0 && (
+        <div className="flex items-center -space-x-1.5" title={agents.map(a => a.label).join(', ')}>
+          {agents.slice(0, 2).map(a => (
+            <AgentAvatar key={a.id} agent={a} size="xs" className="ring-2 ring-white dark:ring-gray-800" />
+          ))}
+          {agents.length > 2 && (
+            <span className="pl-2.5 text-[11px] font-medium text-gray-500 dark:text-gray-400">+{agents.length - 2}</span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ActivityText({ project, className = '' }) {
+  const a = activityInfo(project.lastActivityAt)
+  return (
+    <span
+      className={`text-xs whitespace-nowrap ${a.stale ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400 dark:text-gray-500'} ${className}`}
+      title={a.none ? 'Todavía no se creó ninguna tarea en este proyecto' : 'Última tarea creada en el proyecto'}
+    >
+      {a.none ? a.label : a.stale ? `Sin movimiento · ${a.label}` : `Actividad ${a.label}`}
+    </span>
+  )
+}
+
+function BlockedBadge({ n }) {
+  if (!n) return null
+  return (
+    <span className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
+      <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+      {n} {n === 1 ? 'bloqueada' : 'bloqueadas'}
+    </span>
+  )
+}
+
+function Stat({ value, label, tone, title }) {
+  return (
+    <div className="min-w-0" title={title}>
+      <p className={`text-lg font-semibold tabular-nums leading-tight ${value > 0 ? tone : 'text-gray-300 dark:text-gray-600'}`}>{value}</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
+    </div>
+  )
+}
+
+// Proyecto privado del que no soy equipo ni admin (ver concepto "Proyectos privados"):
+// el backend ya recorta la fila a lo mínimo — nombre visible, nada de contenido.
+function LockedNote() {
+  return <p className="text-xs text-gray-400 dark:text-gray-500">Proyecto privado — no sos parte de su equipo.</p>
+}
+
+function ProjectCard({ p, onToggleStar }) {
+  if (p.locked) {
+    return (
+      <Link
+        to={projectHref(p)}
+        className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 flex flex-col gap-2 hover:border-gray-300 dark:hover:border-gray-600 transition-colors opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <Icon as={Lock} size={16} className="text-gray-400 dark:text-gray-500 flex-shrink-0" />
+          <h3 className="font-bold text-gray-700 dark:text-gray-300 text-lg leading-tight truncate">{p.name}</h3>
+        </div>
+        <LockedNote />
+      </Link>
+    )
+  }
+
+  const counts   = p.taskCounts ?? {}
+  const services = (p.services ?? []).map(ps => ps.service.name)
+
+  return (
+    <Link
+      to={projectHref(p)}
+      className="group bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 flex flex-col gap-4 hover:shadow-md hover:border-primary-300 dark:hover:border-primary-700 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+    >
+      {/* Nombre (+ candado si es privado) · bloqueadas a la derecha */}
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <StarButton project={p} onToggle={onToggleStar} />
+          <h3 className="font-bold text-gray-900 dark:text-white text-lg leading-tight truncate group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">
+            {p.name}
+          </h3>
+          {p.isPrivate && (
+            <span title="Proyecto privado: solo lo ve su equipo y los admins" className="flex-shrink-0 text-gray-400 dark:text-gray-500">
+              <Icon as={Lock} size={14} />
+            </span>
+          )}
+          <span className="ml-auto" />
+          <BlockedBadge n={counts.BLOCKED} />
+        </div>
+        {/* Servicios + integraciones en una línea, debajo del nombre */}
+        <div className="flex items-center gap-2 mt-1.5 pl-7 min-h-[20px]">
+          <span className="text-xs text-gray-500 dark:text-gray-400 truncate flex-1 min-w-0" title={services.join(', ')}>
+            {services.length > 0 ? services.join(' · ') : <span className="text-gray-300 dark:text-gray-600">Sin servicios</span>}
+          </span>
+          <Integrations project={p} />
+        </div>
+      </div>
+
+      {/* Tres números, en vez de hasta cinco píldoras de colores. Pausadas y bloqueadas
+          entran en "abiertas" (el desglose está en el tooltip); las bloqueadas además
+          tienen su aviso rojo arriba. */}
+      <div className="grid grid-cols-3 gap-2">
+        <Stat value={counts.IN_PROGRESS ?? 0} label="en curso" tone="text-primary-600 dark:text-primary-400" />
+        <Stat value={openCount(counts)} label="abiertas" tone="text-gray-900 dark:text-white" title={openBreakdown(counts) || undefined} />
+        <Stat value={counts.COMPLETED_WEEK ?? 0} label="hechas esta semana" tone="text-green-600 dark:text-green-400" />
+      </div>
+
+      {/* Pie: equipo · última actividad */}
+      <div className="mt-auto flex items-center justify-between gap-3 pt-3 border-t border-gray-100 dark:border-gray-700">
+        <Team project={p} />
+        <ActivityText project={p} />
+      </div>
+    </Link>
+  )
+}
+
+// Vista de lista: para workspaces con muchas cuentas, una fila por proyecto con las
+// mismas columnas de números, comparables de un vistazo.
+const ROW_GRID = 'md:grid md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_4.5rem_4.5rem_5.5rem_4.5rem_9.5rem] md:items-center md:gap-3'
+
+function ListHeader() {
+  return (
+    <div className={`hidden ${ROW_GRID} px-4 pb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500`}>
+      <span>Proyecto</span>
+      <span>Equipo</span>
+      <span className="text-right">En curso</span>
+      <span className="text-right">Abiertas</span>
+      <span className="text-right">Bloqueadas</span>
+      <span className="text-right" title="Completadas desde el lunes">Semana</span>
+      <span className="text-right">Actividad</span>
+    </div>
+  )
+}
+
+function Num({ value, tone }) {
+  return (
+    <span className={`hidden md:block text-right text-sm tabular-nums ${value > 0 ? tone : 'text-gray-300 dark:text-gray-600'}`}>{value}</span>
+  )
+}
+
+function ProjectRow({ p, onToggleStar }) {
+  const counts = p.taskCounts ?? {}
+  const services = (p.services ?? []).map(ps => ps.service.name)
+  return (
+    <li>
+      <Link
+        to={projectHref(p)}
+        className={`group block px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors focus:outline-none focus-visible:bg-gray-50 dark:focus-visible:bg-gray-700/40 ${ROW_GRID} ${p.locked ? 'opacity-70' : ''}`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {p.locked
+            ? <Icon as={Lock} size={16} className="text-gray-400 dark:text-gray-500 flex-shrink-0" />
+            : <StarButton project={p} onToggle={onToggleStar} />}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className={`font-semibold truncate ${p.locked ? 'text-gray-600 dark:text-gray-400' : 'text-gray-900 dark:text-white group-hover:text-primary-600 dark:group-hover:text-primary-400'}`}>
+                {p.name}
+              </span>
+              {!p.locked && p.isPrivate && <Icon as={Lock} size={12} className="text-gray-400 dark:text-gray-500 flex-shrink-0" />}
+            </div>
+            {p.locked
+              ? <LockedNote />
+              : (
+                <p className="text-xs text-gray-500 dark:text-gray-400 truncate" title={services.join(', ')}>
+                  {services.join(' · ') || <span className="text-gray-300 dark:text-gray-600">Sin servicios</span>}
+                </p>
+              )}
+            {/* En mobile las columnas no entran: resumen en una línea. */}
+            {!p.locked && (
+              <p className="md:hidden text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                {counts.IN_PROGRESS ?? 0} en curso · {openCount(counts)} abiertas
+                {counts.BLOCKED > 0 && <span className="text-red-600 dark:text-red-400"> · {counts.BLOCKED} bloqueadas</span>}
+              </p>
+            )}
+          </div>
+        </div>
+        {p.locked ? <span className="hidden md:block md:col-span-6" /> : (
+          <>
+            <div className="hidden md:block min-w-0"><Team project={p} max={3} /></div>
+            <Num value={counts.IN_PROGRESS ?? 0} tone="text-primary-600 dark:text-primary-400 font-semibold" />
+            <Num value={openCount(counts)} tone="text-gray-800 dark:text-gray-200" />
+            <Num value={counts.BLOCKED ?? 0} tone="text-red-600 dark:text-red-400 font-semibold" />
+            <Num value={counts.COMPLETED_WEEK ?? 0} tone="text-green-600 dark:text-green-400" />
+            <ActivityText project={p} className="hidden md:block text-right" />
+          </>
+        )}
+      </Link>
+    </li>
+  )
 }
 
 const LS_SCOPE = 'bliss_projects_scope'
+const LS_VIEW  = 'bliss_projects_view'
+const LS_SORT  = 'bliss_projects_sort'
+
+function readLS(key, allowed, fallback) {
+  try {
+    const v = localStorage.getItem(key)
+    return allowed.includes(v) ? v : fallback
+  } catch { return fallback }
+}
+function writeLS(key, value) {
+  try { localStorage.setItem(key, value) } catch { /* modo privado */ }
+}
 
 export default function Proyectos() {
   const { user } = useAuth()
@@ -193,29 +392,28 @@ export default function Proyectos() {
   const [projects,     setProjects]     = useState([])
   const [loading,      setLoading]      = useState(true)
   const [search,       setSearch]       = useState('')
-  const [sort,         setSort]         = useState('name')
+  // Orden y vista son cómo mira cada uno, no datos del workspace: se recuerdan.
+  const [sort,         setSortState]    = useState(() => readLS(LS_SORT, SORT_KEYS, 'name'))
+  const [view,         setViewState]    = useState(() => readLS(LS_VIEW, ['grid', 'list'], 'grid'))
   const [filterService, setFilterService] = useState('')
   const [filterPerson,  setFilterPerson]  = useState('')
   const [creating,      setCreating]      = useState(false)
   // Esta pantalla es el directorio del workspace (el menú dice "Proyectos", no "Mis
   // proyectos"), así que abre en "Todos"; quien trabaja siempre sobre los suyos lo
   // deja en "Míos" y se le recuerda — es cómo mirar, no un dato del workspace.
-  const [scope, setScope] = useState(() => {
-    try { return localStorage.getItem(LS_SCOPE) === 'mine' ? 'mine' : 'all' } catch { return 'all' }
-  })
+  const [scope, setScope] = useState(() => readLS(LS_SCOPE, ['all', 'mine'], 'all'))
   const [showArchived, setShowArchived] = useState(false)
   const [archived,     setArchived]     = useState(null)   // null = todavía no se pidió
   const canCreate = !!user?.isAdmin
 
-  function changeScope(next) {
-    setScope(next)
-    try { localStorage.setItem(LS_SCOPE, next) } catch { /* modo privado */ }
-  }
+  function changeScope(next) { setScope(next); writeLS(LS_SCOPE, next) }
+  function setSort(next)     { setSortState(next); writeLS(LS_SORT, next) }
+  function setView(next)     { setViewState(next); writeLS(LS_VIEW, next) }
 
   // Al crear, se abre la ficha del proyecto nuevo (ahí se completan sitio web, redes, portal…).
   function handleCreated(project) {
     setCreating(false)
-    navigate(`/proyectos/${encodeURIComponent(project.name)}`)
+    navigate(projectHref(project))
   }
 
   useEffect(() => {
@@ -234,8 +432,7 @@ export default function Proyectos() {
   }, [showArchived, archived, user?.isAdmin])
 
   // Destacar / quitar destacado (preferencia personal). Optimista + revierte si falla.
-  function toggleStar(e, project) {
-    e.stopPropagation()
+  function toggleStar(project) {
     const next = !project.starred
     setProjects(prev => prev.map(p => p.id === project.id ? { ...p, starred: next } : p))
     notifyProjectStarChanged(project, next)
@@ -256,6 +453,12 @@ export default function Proyectos() {
 
   const myId = user?.id
   const isMine = p => (p.members ?? []).some(pm => pm.user.id === myId)
+  const mineTotal = projects.filter(isMine).length
+  const hasFilters = !!(search || filterService || filterPerson)
+
+  function clearFilters() {
+    setSearch(''); setFilterService(''); setFilterPerson('')
+  }
 
   const filtered = sortProjects(
     projects.filter(p => {
@@ -277,121 +480,26 @@ export default function Proyectos() {
   const mineProjects  = filtered.filter(isMine)
   const otherProjects = scope === 'mine' ? [] : filtered.filter(p => !isMine(p))
 
-  // Para "bloqueadas primero": resaltar el borde si tiene bloqueadas
-  const hasBlocked = sort === 'blocked'
-
-  const renderCard = p => {
-    // Proyecto privado del que no soy equipo ni admin (ver concepto "Proyectos
-    // privados"): el backend ya recorta la fila a lo mínimo — nombre visible,
-    // nada de contenido — así que la card tampoco intenta mostrar nada más.
-    if (p.locked) {
-      return (
-        <div
-          key={p.id}
-          onClick={() => navigate(`/proyectos/${encodeURIComponent(p.name)}`)}
-          className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 flex flex-col gap-3 cursor-pointer hover:border-gray-300 dark:hover:border-gray-600 transition-colors opacity-70"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Icon as={Lock} size={16} className="text-gray-400 dark:text-gray-500 flex-shrink-0" />
-            <h2 className="font-bold text-gray-700 dark:text-gray-300 text-lg leading-tight truncate">{p.name}</h2>
-          </div>
-          <p className="text-xs text-gray-400 dark:text-gray-500">Proyecto privado — no sos parte de su equipo.</p>
+  const renderGroup = (title, list) => (
+    <section className="mb-8">
+      <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">
+        {title}
+        <span className="ml-1.5 normal-case font-medium text-gray-400 dark:text-gray-500">· {list.length}</span>
+      </h2>
+      {view === 'list' ? (
+        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 pt-3 overflow-hidden">
+          <ListHeader />
+          <ul className="divide-y divide-gray-100 dark:divide-gray-700 border-t border-gray-100 dark:border-gray-700">
+            {list.map(p => <ProjectRow key={p.id} p={p} onToggleStar={toggleStar} />)}
+          </ul>
         </div>
-      )
-    }
-
-    const counts      = p.taskCounts ?? {}
-    const activePills = COUNT_CONFIG.filter(c => counts[c.key] > 0)
-    const isBlocked   = (counts.BLOCKED ?? 0) > 0
-    // Las integraciones son de Marketing: en una cuenta con el módulo apagado (ver
-    // concepto "Secciones por proyecto (Marketing, Contenido, Briefs)") no se muestran, aunque hayan
-    // quedado conectadas de antes.
-    const integTypes  = p.marketingEnabled === false ? [] : (p.integrations ?? []).map(i => i.type)
-    const members     = (p.members ?? []).map(pm => pm.user)
-    const services    = (p.services ?? []).map(ps => ps.service.name)
-
-    return (
-      <div
-        key={p.id}
-        onClick={() => navigate(`/proyectos/${encodeURIComponent(p.name)}`)}
-        className={`bg-white dark:bg-gray-800 rounded-2xl border p-5 flex flex-col gap-4 cursor-pointer hover:shadow-md transition-all ${
-          hasBlocked && isBlocked
-            ? 'border-red-300 dark:border-red-700 hover:border-red-400 dark:hover:border-red-600'
-            : 'border-gray-200 dark:border-gray-700 hover:border-primary-300 dark:hover:border-primary-700'
-        }`}
-      >
-        {/* Nombre + flecha */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={e => toggleStar(e, p)}
-              title={p.starred ? 'Quitar de destacados' : 'Destacar proyecto'}
-              className="flex-shrink-0 -m-1 p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-            >
-              {p.starred ? (
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-yellow-400">
-                  <path fillRule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.007 5.404.433c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L10 18.354 5.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.433 2.082-5.005z" clipRule="evenodd" />
-                </svg>
-              ) : (
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.7} stroke="currentColor" className="w-5 h-5 text-gray-300 dark:text-gray-500 hover:text-yellow-400">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
-                </svg>
-              )}
-            </button>
-            {isBlocked && (
-              <span title="Tiene tareas bloqueadas" className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
-            )}
-            <h2 className="font-bold text-gray-900 dark:text-white text-lg leading-tight truncate">{p.name}</h2>
-          </div>
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-gray-400 flex-shrink-0">
-            <path fillRule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clipRule="evenodd" />
-          </svg>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {list.map(p => <ProjectCard key={p.id} p={p} onToggleStar={toggleStar} />)}
         </div>
-
-        {/* Pills de tareas */}
-        {activePills.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {activePills.map(c => (
-              <span key={c.key} className={`text-xs font-semibold px-2.5 py-1 rounded-full ${c.bg} ${c.text}`}>
-                {counts[c.key]} {c.label}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className="text-xs text-gray-400 dark:text-gray-500 italic">Sin tareas pendientes esta semana</p>
-        )}
-
-        {/* Pie: equipo + servicios a la izquierda, integraciones a la derecha */}
-        {(members.length > 0 || integTypes.length > 0 || services.length > 0) && (
-          <div className="mt-auto flex items-center justify-between gap-3 pt-3 border-t border-gray-100 dark:border-gray-700">
-            <div className="flex items-center gap-2 min-w-0">
-              {members.length > 0 && <AvatarStack users={members} max={4} size="xs" />}
-              {services.length > 0 && (
-                <span className="text-xs text-gray-500 dark:text-gray-400 truncate" title={services.join(', ')}>
-                  {services.join(' · ')}
-                </span>
-              )}
-            </div>
-            {integTypes.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                {integTypes.map(type => {
-                  const cfg = INTEGRATION_ICONS[type]
-                  if (!cfg) return null
-                  const { Icon, label } = cfg
-                  return (
-                    <span key={type} title={label} className="flex items-center justify-center w-6 h-6 rounded-md bg-gray-50 dark:bg-gray-700">
-                      <Icon />
-                    </span>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    )
-  }
+      )}
+    </section>
+  )
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
@@ -402,6 +510,7 @@ export default function Proyectos() {
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Proyectos</h1>
             <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
               {projects.length} proyecto{projects.length !== 1 ? 's' : ''} en el workspace
+              {mineTotal > 0 && <> · {mineTotal} con vos en el equipo</>}
               {canCreate && (
                 <>
                   {' · '}
@@ -434,8 +543,8 @@ export default function Proyectos() {
         )}
 
         {!loading && projects.length > 0 && (
-          // Buscador + filtros + orden en UNA fila (antes eran tres): en mobile el
-          // buscador ocupa todo el ancho y los tres selects bajan a una fila propia.
+          // Buscador + filtros + orden + vista en UNA fila: en mobile el buscador ocupa
+          // todo el ancho y el resto baja a una fila propia.
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-6">
             <div className="relative flex-1 min-w-0">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"
@@ -451,12 +560,12 @@ export default function Proyectos() {
               {search && (
                 <button onClick={() => setSearch('')} aria-label="Limpiar búsqueda" className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="w-4 h-4">
-                    <path d="M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 1 0 1.06-1.06L9.06 8l2.72-2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z" />
+                    <path d="M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z" />
                   </svg>
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* El alcance va primero porque cambia QUÉ se lista; los demás filtran
                   dentro de eso. "Todos" es el default: el menú promete el directorio. */}
               <div className="inline-flex rounded-xl border border-gray-300 dark:border-gray-600 overflow-hidden">
@@ -489,35 +598,55 @@ export default function Proyectos() {
               <ToolbarSelect value={sort} onChange={setSort} label="Ordenar">
                 {SORT_CHOICES.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
               </ToolbarSelect>
+              {/* Tarjetas / lista: botones solo-ícono (ver convención de íconos). */}
+              <div className="inline-flex rounded-xl border border-gray-300 dark:border-gray-600 overflow-hidden">
+                {[{ k: 'grid', icon: LayoutGrid, label: 'Ver como tarjetas' }, { k: 'list', icon: List, label: 'Ver como lista' }].map(o => (
+                  <button
+                    key={o.k}
+                    type="button"
+                    onClick={() => setView(o.k)}
+                    aria-pressed={view === o.k}
+                    aria-label={o.label}
+                    title={o.label}
+                    className={`px-2.5 py-2 transition-colors ${view === o.k
+                      ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/20 dark:text-primary-400'
+                      : 'text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-700'}`}
+                  >
+                    <Icon as={o.icon} size={16} />
+                  </button>
+                ))}
+              </div>
+              {hasFilters && (
+                <button type="button" onClick={clearFilters}
+                  className="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 px-1">
+                  Limpiar
+                </button>
+              )}
             </div>
           </div>
         )}
 
-        {!loading && filtered.length === 0 && (search || filterService || filterPerson) && (
-          <p className="text-sm text-gray-400 text-center py-8">Sin resultados para los filtros aplicados</p>
+        {!loading && filtered.length === 0 && hasFilters && (
+          <div className="text-center py-10">
+            <p className="text-sm text-gray-400">Ningún proyecto coincide con los filtros.</p>
+            <button type="button" onClick={clearFilters} className="mt-2 text-sm text-primary-600 dark:text-primary-400 hover:underline">
+              Limpiar filtros
+            </button>
+          </div>
         )}
 
-        {mineProjects.length > 0 && (
-          <section className="mb-8">
-            <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">
-              Mis proyectos
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {mineProjects.map(renderCard)}
-            </div>
-          </section>
+        {!loading && projects.length > 0 && scope === 'mine' && mineTotal === 0 && !hasFilters && (
+          <div className="text-center py-10">
+            <p className="text-sm text-gray-500 dark:text-gray-400">No sos parte del equipo de ningún proyecto.</p>
+            <p className="text-xs text-gray-400 mt-1">Igual podés ver cualquier proyecto y crearle tareas.</p>
+            <button type="button" onClick={() => changeScope('all')} className="mt-3 text-sm text-primary-600 dark:text-primary-400 hover:underline">
+              Ver todos los proyectos
+            </button>
+          </div>
         )}
 
-        {otherProjects.length > 0 && (
-          <section>
-            <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">
-              Otros proyectos del workspace
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {otherProjects.map(renderCard)}
-            </div>
-          </section>
-        )}
+        {mineProjects.length > 0 && renderGroup('Mis proyectos', mineProjects)}
+        {otherProjects.length > 0 && renderGroup('Otros proyectos del workspace', otherProjects)}
 
         {/* Archivados: hasta ahora solo se veían desde Admin → Proyectos. Van al final,
             plegados, porque la pregunta "¿dónde quedó aquel proyecto?" es real pero rara. */}
@@ -547,7 +676,7 @@ export default function Proyectos() {
                       {archived.map(p => (
                         <li key={p.id}>
                           <Link
-                            to={`/proyectos/${encodeURIComponent(p.name)}`}
+                            to={projectHref(p)}
                             className="flex items-center justify-between gap-3 py-2.5 text-sm text-gray-500 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                           >
                             <span className="truncate">{p.name}</span>

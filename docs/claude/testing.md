@@ -152,6 +152,7 @@ frontend/
       format.test.js                      # incluye fmtPublishDate (hoy/mañana/en 2 días/vencida) y publishToneClass (rojo/naranja/celeste)
       textSearch.test.js                  # búsqueda sin tildes del lado del browser (normalizeText/matchesSearch/matchesAnyField)
       realtimeView.test.js                # Actividad: agentes trabajando/en reposo, chips por dueño, dueño compartido (el "de X" va una vez en el título), plurales y hora de la jornada
+      projectsView.test.js                # listado de Proyectos: abiertas y su desglose, última actividad (hoy/ayer por día calendario, semanas, meses, "sin movimiento" pasados 14 días) y los órdenes (reciente, sin movimiento primero, bloqueadas, destacados)
       linkify.test.jsx
       webTabDates.test.js                 # getDateParams, formatDateLabel, currentMonthStr, prevMonthStr
     lib/
@@ -193,6 +194,7 @@ frontend/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)
       realtimeLayout.test.jsx           # Actividad: personas antes que agentes y "Sin jornada hoy" al final, chips de agentes en la tarjeta de la persona, desglose de horas, lista compacta de agentes en reposo
+      proyectosList.test.jsx            # listado de Proyectos: tarjeta como link, tres números + aviso de bloqueadas, "sin movimiento", agentes del equipo, la estrella no navega, vista de lista recordada, "Limpiar filtros" y conteo en los títulos
     hooks/
       useRoles.test.js
 ```
