@@ -9,6 +9,8 @@ jest.mock('../../src/lib/prisma', () => ({
     findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn(),
     aggregate: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn(),
   },
+  // lib/sharedObjects.js pregunta si otra fila sigue usando el objeto antes de borrarlo de R2.
+  projectFile:     { findMany: jest.fn() },
   $transaction: jest.fn(),
 }))
 
@@ -542,20 +544,39 @@ describe('PATCH /assets/:aid (reorder)', () => {
 })
 
 describe('DELETE /assets/:aid', () => {
-  it('borra del bucket (objectKey + posterKey) antes que la fila', async () => {
+  it('borra la fila y después del bucket (objectKey + posterKey) lo que nadie más usa', async () => {
     mockBase()
     prisma.contentAsset.findFirst.mockResolvedValue(dbAsset({ objectKey: 'content/1/a.png', posterKey: 'content/1/poster.jpg' }))
+    prisma.contentAsset.findMany.mockResolvedValue([])
+    prisma.projectFile.findMany.mockResolvedValue([])
 
     const res = await req('delete', `${BASE}/1`)
 
     expect(res.status).toBe(200)
-    expect(objectStorage.deleteObjects).toHaveBeenCalledWith(['content/1/a.png', 'content/1/poster.jpg'])
     expect(prisma.contentAsset.delete).toHaveBeenCalledWith({ where: { id: 1 } })
+    expect(objectStorage.deleteObjects).toHaveBeenCalledWith(['content/1/a.png', 'content/1/poster.jpg'])
+    expect(prisma.contentAsset.delete.mock.invocationCallOrder[0])
+      .toBeLessThan(objectStorage.deleteObjects.mock.invocationCallOrder[0])
+  })
+
+  it('no borra del bucket lo que sigue usando otra fila: la copia de la Nube y la imagen poster.jpg de la pieza', async () => {
+    mockBase()
+    prisma.contentAsset.findFirst.mockResolvedValue(dbAsset({ objectKey: 'content/1/v.mp4', posterKey: 'content/1/poster.jpg' }))
+    // El póster del video es el objeto de otro asset de la pieza; el video, el de su copia en la Nube.
+    prisma.contentAsset.findMany.mockResolvedValue([{ objectKey: 'content/1/poster.jpg', posterKey: null }])
+    prisma.projectFile.findMany.mockResolvedValue([{ objectKey: 'content/1/v.mp4', posterKey: 'content/1/poster.jpg' }])
+
+    await req('delete', `${BASE}/1`)
+
+    expect(prisma.contentAsset.delete).toHaveBeenCalledWith({ where: { id: 1 } })
+    expect(objectStorage.deleteObjects).toHaveBeenCalledWith([])
   })
 
   it('no incluye posterKey null en el borrado', async () => {
     mockBase()
     prisma.contentAsset.findFirst.mockResolvedValue(dbAsset({ objectKey: 'content/1/a.png', posterKey: null }))
+    prisma.contentAsset.findMany.mockResolvedValue([])
+    prisma.projectFile.findMany.mockResolvedValue([])
     await req('delete', `${BASE}/1`)
     expect(objectStorage.deleteObjects).toHaveBeenCalledWith(['content/1/a.png'])
   })

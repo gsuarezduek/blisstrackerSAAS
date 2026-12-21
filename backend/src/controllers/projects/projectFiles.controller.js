@@ -19,6 +19,7 @@ const { detectDocumentType } = require('../../lib/documentType')
 const { safeContentDisposition } = require('../../lib/contentDisposition')
 const { resolveProjectId } = require('./_shared')
 const { findOrCreateFolder } = require('../../lib/projectFileTree')
+const { deleteUnreferencedObjects } = require('../../lib/sharedObjects')
 const { resolveDirectUpload } = require('../../lib/directUpload')
 const { extractText } = require('../../lib/documentText')
 const { DANGEROUS_MIME_TYPES, isDangerousMime } = require('../../lib/dangerousMime')
@@ -153,6 +154,8 @@ async function buildPath(folderId, projectId) {
 
 /**
  * Cuota de storage del workspace (archivos ready + pending). 0 = ilimitado.
+ * No cuenta las copias que comparten el objeto con un asset de Contenido
+ * (`contentAssetId`): ese peso ya está en la cuota de Contenido.
  * Usa el override puntual del workspace si lo tiene (SuperAdmin → Workspaces),
  * si no el default global `projectFilesMaxMbPerWorkspace`.
  */
@@ -161,7 +164,7 @@ async function assertWithinQuota(workspaceId, extraBytes, db = prisma) {
   if (!limitMb) return null
   const limitBytes = limitMb * 1024 * 1024
   const agg = await db.projectFile.aggregate({
-    where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] } },
+    where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] }, contentAssetId: null },
     _sum: { sizeBytes: true },
   })
   const used = agg._sum.sizeBytes || 0
@@ -647,12 +650,15 @@ async function purgeItem(req, res, next) {
     const ids = item.type === 'folder' ? [item.id, ...(await collectDescendantIds(item.id, projectId))] : [item.id]
     const files = await prisma.projectFile.findMany({
       where:  { id: { in: ids }, type: 'file' },
-      select: { objectKey: true, posterKey: true, sizeBytes: true, workspaceId: true },
+      select: { objectKey: true, posterKey: true, sizeBytes: true, contentAssetId: true },
     })
-    await objectStorage.deleteObjects(files.flatMap(f => [f.objectKey, ownedThumbKey(f.posterKey, f.workspaceId)].filter(Boolean)))
-    const freedBytes = files.reduce((sum, f) => sum + (f.sizeBytes || 0), 0)
+    // Una copia que comparte el objeto con un asset de Contenido no libera nada:
+    // el archivo sigue en la pieza.
+    const freedBytes = files.reduce((sum, f) => sum + (f.contentAssetId ? 0 : (f.sizeBytes || 0)), 0)
 
     await prisma.projectFile.delete({ where: { id: item.id } }) // cascada del subárbol en DB
+    // Después de las filas, y solo lo que nadie más usa (lib/sharedObjects.js).
+    await deleteUnreferencedObjects(files.flatMap(f => [f.objectKey, f.posterKey]))
 
     res.json({ purged: true, freedBytes })
   } catch (err) { next(err) }
@@ -781,9 +787,10 @@ async function uploadThumbnail(req, res, next) {
     })
     // Recién después de persistir la nueva: si el borrado falla queda un objeto
     // huérfano (lo barre cleanup), pero nunca una fila apuntando a algo borrado.
-    const previousThumb = ownedThumbKey(previousKey, workspaceId)
-    if (previousThumb && previousThumb !== key) {
-      await objectStorage.deleteObject(previousThumb).catch(() => {})
+    // La anterior puede ser el póster que comparte con un asset de Contenido:
+    // solo se borra si nadie más la usa (lib/sharedObjects.js).
+    if (previousKey && previousKey !== key) {
+      await deleteUnreferencedObjects([previousKey]).catch(() => {})
     }
 
     res.json(shapeItem(updated))

@@ -921,9 +921,17 @@ model ProjectFile {
   // vinculado a la pieza — la limpieza anual de Contenido borra solo los primeros
   // (services/contentRetention.service.js). `sourcePieceId` da la fecha de la
   // pieza; queda null si la pieza se borró, y entonces cuenta la fecha de subida.
-  fromContent   Boolean       @default(false)
-  sourcePieceId Int?
-  sourcePiece   ContentPiece? @relation("ProjectFileSourcePiece", fields: [sourcePieceId], references: [id], onDelete: SetNull)
+  fromContent    Boolean       @default(false)
+  sourcePieceId  Int?
+  sourcePiece    ContentPiece? @relation("ProjectFileSourcePiece", fields: [sourcePieceId], references: [id], onDelete: SetNull)
+  // Asset de la pieza con el que esta copia COMPARTE el objeto de R2 (objectKey y
+  // posterKey iguales): lo subido desde Contenido se guarda una sola vez. Mientras
+  // apunte a un asset, el peso cuenta en Contenido y no en Archivos. Si el asset se
+  // borra queda null (SET NULL) y el archivo pasa a ser el único dueño del objeto:
+  // desde ahí cuenta en Archivos. Nunca borrar un objeto de R2 de estas tablas sin
+  // `deleteUnreferencedObjects` (lib/sharedObjects.js).
+  contentAssetId Int?
+  contentAsset   ContentAsset? @relation("ProjectFileSharedAsset", fields: [contentAssetId], references: [id], onDelete: SetNull)
 
   // Vínculos con Tareas (ver modelo TaskFile) — un archivo puede adjuntarse a
   // una o más tareas, sin duplicar bytes ni objeto R2 (mismo criterio que contentLinks).
@@ -933,6 +941,9 @@ model ProjectFile {
   @@index([workspaceId])
   @@index([projectId, deletedAt]) // vista Papelera + limpieza semanal
   @@index([workspaceId, fromContent]) // limpieza anual de Contenido
+  @@index([contentAssetId])
+  @@index([objectKey]) // ¿alguien más usa este objeto? (lib/sharedObjects.js)
+  @@index([posterKey])
 }
 
 // Historial de horas contratadas por mes — permite que el % de uso de un mes
@@ -4895,18 +4906,18 @@ model ContentPieceFile {
 // 'pending' (URL firmada emitida, bytes todavía no confirmados) → 'ready'.
 // Los 'pending' abandonados los barre la limpieza semanal (cleanup.service.js).
 model ContentAsset {
-  id           Int          @id @default(autoincrement())
+  id           Int           @id @default(autoincrement())
   // Id no adivinable para la URL pública: un <img src> no puede llevar
   // Authorization, así que la no-adivinabilidad ES el control de acceso
   // (mismo criterio que SocialImage.id). Con un Int se podría enumerar el
   // contenido sin publicar de todos los clientes.
-  publicId     String       @unique @default(uuid())
+  publicId     String        @unique @default(uuid())
   workspaceId  Int
-  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   pieceId      Int
-  piece        ContentPiece @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  piece        ContentPiece  @relation(fields: [pieceId], references: [id], onDelete: Cascade)
   kind         String // "image" | "video" | "link"
-  status       String       @default("pending") // "pending" | "ready"
+  status       String        @default("pending") // "pending" | "ready"
   mimeType     String? // null para kind:"link" (no hay archivo propio)
   objectKey    String? // key en R2, bajo el prefijo content/<workspaceId>/
   imageData    Bytes? // fallback sin R2 (solo imagen, dev local) — patrón de SocialImage
@@ -4917,15 +4928,19 @@ model ContentAsset {
   height       Int?
   durationSec  Int?
   fileName     String? // solo display; NUNCA se usa para armar la key
-  order        Int          @default(0)
+  order        Int           @default(0)
   uploadedById Int?
-  uploadedBy   User?        @relation("ContentAssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  createdAt    DateTime     @default(now())
+  uploadedBy   User?         @relation("ContentAssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
   confirmedAt  DateTime?
+  // Copias de la Nube que comparten este objeto (ver ProjectFile.contentAssetId).
+  sharedFiles  ProjectFile[] @relation("ProjectFileSharedAsset")
 
   @@index([pieceId, order])
   @@index([workspaceId])
   @@index([status, createdAt]) // barrido de huérfanos 'pending'
+  @@index([objectKey]) // ¿alguien más usa este objeto? (lib/sharedObjects.js)
+  @@index([posterKey])
 }
 
 // Un solo modelo para las dos audiencias, discriminado por `visibility`.

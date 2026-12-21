@@ -6,6 +6,7 @@ const { validateMediaHeader } = require('../lib/mediaType')
 const { safeContentDisposition } = require('../lib/contentDisposition')
 const { resolveCtx, loadPiece, formatAsset, emitPieceUpdated } = require('./content/_shared')
 const { mirrorAssetToArchivos } = require('../services/contentFileMirror.service')
+const { deleteUnreferencedObjects } = require('../lib/sharedObjects')
 const { resolveDirectUpload } = require('../lib/directUpload')
 
 // El asset cambió, pero lo que muestran las vistas (Kanban/Tabla/Calendario) es
@@ -481,8 +482,11 @@ async function deleteAsset(req, res, next) {
     })
     if (!asset) return res.status(404).json({ error: 'Archivo no encontrado' })
 
-    await objectStorage.deleteObjects([asset.objectKey, asset.posterKey].filter(Boolean))
+    // Primero la fila, después R2 y solo lo que nadie más usa: la copia de la
+    // Nube comparte el objeto, y el póster de un video es la imagen poster.jpg
+    // de la misma pieza (lib/sharedObjects.js).
     await prisma.contentAsset.delete({ where: { id: asset.id } })
+    await deleteUnreferencedObjects([asset.objectKey, asset.posterKey])
 
     emitPieceUpdated(ctx.workspaceId, ctx.projectId, piece.id)
     res.json({ deleted: true })

@@ -17,6 +17,10 @@
  * muchos-a-muchos), Workspace.logoData/bannerData, MonthlyReport.bannerData,
  * ProjectClientPortal.bannerData (todos acotados a 5MB, sin objectKey/sizeBytes).
  *
+ * Lo subido desde Contenido se guarda una sola vez: la copia de la Nube que
+ * comparte el objeto con un asset (`ProjectFile.contentAssetId`) no suma en
+ * Archivos, porque ese peso ya está en Contenido (lib/sharedObjects.js).
+ *
  * Criterio de "usado" — debe coincidir EXACTO con las cuotas bloqueantes ya
  * existentes (`contentAssets.controller.js`/`projectFiles.controller.js`
  * `assertWithinQuota`), si no el % que ve un admin acá no coincide con lo que
@@ -44,7 +48,7 @@ async function computeAllWorkspacesStorageUsage() {
   const [archivos, contenido, imagenesSociales, whatsappMedia, whatsappDocs, chatAttachments] = await Promise.all([
     prisma.projectFile.groupBy({
       by: ['workspaceId'],
-      where: { type: 'file', status: { in: ['ready', 'pending'] } },
+      where: { type: 'file', status: { in: ['ready', 'pending'] }, contentAssetId: null },
       _sum: { sizeBytes: true },
     }),
     prisma.contentAsset.groupBy({
@@ -103,7 +107,7 @@ async function computeAllWorkspacesStorageUsage() {
 async function computeWorkspaceStorageUsage(workspaceId) {
   const [archivos, contenido, imagenesSociales, whatsappMedia, whatsappDocs, chatAttachments] = await Promise.all([
     prisma.projectFile.aggregate({
-      where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] } },
+      where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] }, contentAssetId: null },
       _sum: { sizeBytes: true },
     }),
     prisma.contentAsset.aggregate({
@@ -158,12 +162,12 @@ async function computeProjectStorageBreakdown(workspaceId) {
   const [archivosActiveRows, archivosTrashRows, contenidoRows, projects] = await Promise.all([
     prisma.projectFile.groupBy({
       by: ['projectId'],
-      where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] }, deletedAt: null },
+      where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] }, contentAssetId: null, deletedAt: null },
       _sum: { sizeBytes: true },
     }),
     prisma.projectFile.groupBy({
       by: ['projectId'],
-      where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] }, deletedAt: { not: null } },
+      where: { workspaceId, type: 'file', status: { in: ['ready', 'pending'] }, contentAssetId: null, deletedAt: { not: null } },
       _sum: { sizeBytes: true },
     }),
     prisma.$queryRaw`

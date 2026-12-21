@@ -1,6 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { isAdmin } = require('../../lib/projectAccess')
-const objectStorage = require('../../services/objectStorage.service')
+const { deleteUnreferencedObjects } = require('../../lib/sharedObjects')
 const { statusMeta } = require('../../lib/contentCatalog')
 const { emitPieceUpdated, formatPiece, loadPiece, resolveCtx } = require('./_shared')
 
@@ -95,10 +95,12 @@ async function purgePiece(req, res, next) {
     })
     if (!existing) return res.status(404).json({ error: 'Pieza no encontrada en la papelera' })
 
-    await objectStorage.deleteObjects(existing.assets.flatMap(a => [a.objectKey, a.posterKey].filter(Boolean)))
     const freedBytes = existing.assets.reduce((sum, a) => sum + (a.sizeBytes || 0), 0)
 
+    // Primero la pieza (cascadea sus assets), después R2 y solo lo que nadie más
+    // usa: la copia de la Nube comparte el objeto (lib/sharedObjects.js).
     await prisma.contentPiece.delete({ where: { id: existing.id } })
+    await deleteUnreferencedObjects(existing.assets.flatMap(a => [a.objectKey, a.posterKey]))
 
     res.json({ purged: true, freedBytes })
   } catch (err) { next(err) }

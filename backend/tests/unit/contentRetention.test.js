@@ -16,12 +16,12 @@ jest.mock('../../src/lib/prisma', () => {
     $transaction: jest.fn(async ops => ops),
   }
 })
-jest.mock('../../src/services/objectStorage.service', () => ({ deleteObjects: jest.fn().mockResolvedValue({ deleted: 0 }) }))
+jest.mock('../../src/lib/sharedObjects', () => ({ deleteUnreferencedObjects: jest.fn().mockResolvedValue({ deleted: 0, kept: 0 }) }))
 jest.mock('../../src/lib/socket', () => ({ emitTo: jest.fn() }))
 jest.mock('../../src/services/email.service', () => ({ sendContentRetentionNoticeEmail: jest.fn() }))
 
 const prisma = require('../../src/lib/prisma')
-const objectStorage = require('../../src/services/objectStorage.service')
+const { deleteUnreferencedObjects } = require('../../src/lib/sharedObjects')
 const { sendContentRetentionNoticeEmail } = require('../../src/services/email.service')
 const svc = require('../../src/services/contentRetention.service')
 
@@ -95,6 +95,13 @@ describe('partes del ZIP', () => {
     expect(parts.map(p => p.label)).toEqual(['Enero 2026 – Febrero 2026', 'Marzo 2026 – Noviembre 2026'])
   })
 
+  test('una copia que comparte el objeto con el asset no suma tamaño ni cantidad, ni va dos veces al ZIP', () => {
+    const group = svc.groupByProject({ assets: [asset(1)], files: [mirror(11, { contentAssetId: 1, objectKey: 'content/1/a1.jpg' })] }).get(5)
+    expect(group.bytes).toBe(10 * MB)
+    expect(group.count).toBe(1)
+    expect(svc.buildParts(group)[0].items.map(i => i.kind)).toEqual(['asset'])
+  })
+
   test('rutas "<Mes>/<Pieza>/<archivo>" sin repetir', () => {
     const items = [
       { month: '2026-03', pieceTitle: 'Posteo', name: 'foto.jpg' },
@@ -118,9 +125,9 @@ describe('borrado de un proyecto', () => {
     expect(prisma.contentPiece.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: { in: [7] }, workspaceId: 1 }, data: { assetsPurgedAt: expect.any(Date) },
     }))
-    expect(objectStorage.deleteObjects).toHaveBeenCalledWith(
+    expect(deleteUnreferencedObjects).toHaveBeenCalledWith(
       ['content/1/a1.jpg', 'content/1/p1.jpg', 'files/1/f11.jpg', 'files/1/thumbs/f11.webp'])
-    expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(objectStorage.deleteObjects.mock.invocationCallOrder[0])
+    expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(deleteUnreferencedObjects.mock.invocationCallOrder[0])
   })
 
   test('borra hacia arriba las carpetas del espejo que quedaron vacías, y frena en la primera con algo', async () => {
@@ -139,7 +146,7 @@ describe('borrado de un proyecto', () => {
     const r = await svc.purgeProjectFiles({ workspaceId: 1, projectId: 5, year: 2027 })
     expect(r).toEqual({ bytes: 0, files: 0 })
     expect(prisma.$transaction).not.toHaveBeenCalled()
-    expect(objectStorage.deleteObjects).not.toHaveBeenCalled()
+    expect(deleteUnreferencedObjects).not.toHaveBeenCalled()
   })
 })
 

@@ -98,3 +98,6 @@ Tabla `ExchangeRateMonth` (`kind`, `month` "YYYY-MM", `average` Decimal(20,8), `
 ### `20261221120000_content_retention_notification_type` + `20261221120100_content_retention`
 Valor `CONTENT_RETENTION` de `NotificationType` (va solo, por el ADD VALUE). Tablas `ContentRetentionRun` (una por workspace y año: `noticeSentAt`, `purgeAfter`, `reminderSentAt`, `purgedAt`) y `ContentRetentionProject` (descargas y borrado por proyecto), `ContentPiece.assetsPurgedAt`, y `ProjectFile.fromContent` + `sourcePieceId` (FK a `ContentPiece`, SET NULL) para distinguir la copia del espejo de Contenido de lo subido directo a la Nube. Backfill de las copias existentes por vínculo creado en el mismo minuto, mismo usuario, y un asset de la pieza con el mismo tamaño y tipo. Ver "Limpieza anual de Contenido" en `contenido.md`.
 
+### `20261221160000_content_shared_objects`
+`ProjectFile.contentAssetId` (FK a `ContentAsset`, SET NULL) e índices por `objectKey` y `posterKey` en `ProjectFile` y `ContentAsset`, que usa la consulta de referencias de `lib/sharedObjects.js`. Sin backfill: las copias viejas las pasa al modelo nuevo `scripts/dedupe-content-mirrors.js`, a mano. Ver "Copia en la Nube — un solo objeto en R2" en `contenido.md`.
+

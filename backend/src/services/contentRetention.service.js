@@ -26,7 +26,7 @@
  * después del aviso.
  */
 const prisma = require('../lib/prisma')
-const objectStorage = require('./objectStorage.service')
+const { deleteUnreferencedObjects } = require('../lib/sharedObjects')
 const { emitTo } = require('../lib/socket')
 const { sendContentRetentionNoticeEmail } = require('./email.service')
 const { sanitizeName } = require('../controllers/projects/projectFiles.controller')
@@ -125,7 +125,7 @@ async function collectCandidates(workspaceId, year, { projectId } = {}) {
       },
       select: {
         id: true, projectId: true, parentId: true, objectKey: true, posterKey: true, sizeBytes: true,
-        mimeType: true, name: true, createdAt: true, sourcePieceId: true,
+        mimeType: true, name: true, createdAt: true, sourcePieceId: true, contentAssetId: true,
         sourcePiece: { select: { title: true, scheduledDate: true } },
       },
     }),
@@ -151,7 +151,11 @@ function groupByProject({ assets, files }) {
   }
   for (const f of files) {
     const g = get(f.projectId)
-    g.files.push(f); g.bytes += f.sizeBytes || 0; g.count += 1
+    g.files.push(f)
+    // Una copia que comparte el objeto con el asset de la pieza es el mismo
+    // archivo: no suma tamaño ni cantidad (lib/sharedObjects.js). Las copias
+    // viejas, duplicadas en R2, sí.
+    if (!f.contentAssetId) { g.bytes += f.sizeBytes || 0; g.count += 1 }
     if (f.sourcePieceId) g.pieceIds.add(f.sourcePieceId)
   }
   return groups
@@ -176,7 +180,9 @@ function buildParts(group) {
       pieceTitle: a.piece.title, name: a.fileName || DEFAULT_NAME_BY_MIME[a.mimeType] || 'archivo',
     }
   })
+  const assetIds = new Set(group.assets.map(a => a.id))
   for (const f of group.files) {
+    if (f.contentAssetId && assetIds.has(f.contentAssetId)) continue // mismo objeto que el asset
     const k = f.sourcePieceId ? sig(f.sourcePieceId, f.sizeBytes, f.mimeType) : null
     if (k && covered.get(k) > 0) { covered.set(k, covered.get(k) - 1); continue }
     items.push({
@@ -269,7 +275,9 @@ async function purgeProjectFiles({ workspaceId, projectId, year, now = new Date(
   ])
   await removeEmptyFolders(group.files.map(f => f.parentId))
     .catch(err => console.warn(`[ContentRetention] Carpetas vacías de ${projectId}:`, err.message))
-  if (keys.length) await objectStorage.deleteObjects(keys)
+  // Después de las filas, y solo lo que nadie más usa: el asset y su copia de la
+  // Nube comparten el objeto (lib/sharedObjects.js).
+  if (keys.length) await deleteUnreferencedObjects(keys)
 
   return { bytes: group.bytes, files: group.count }
 }

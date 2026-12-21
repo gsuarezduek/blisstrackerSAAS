@@ -10,7 +10,7 @@ const { releaseGoogleConnections, GOOGLE_INTEGRATION_TYPES } = require('../../se
 const { purgeYouTubeData, hasYouTubeData } = require('../../services/youtubeRetention.service')
 const { deleteImagesIfUnreferenced } = require('../../services/storageStats.service')
 const { collectProjectObjectKeys } = require('../../services/storagePurge.service')
-const objectStorage = require('../../services/objectStorage.service')
+const { deleteUnreferencedObjects } = require('../../lib/sharedObjects')
 
 const OPEN_TASK_STATUSES = ['PENDING', 'IN_PROGRESS', 'PAUSED', 'BLOCKED']
 
@@ -413,12 +413,9 @@ async function remove(req, res, next) {
       await tx.project.delete({ where: { id: projectId } })
     })
 
-    if (objectKeys.length) {
-      const { deleted } = await objectStorage.deleteObjects(objectKeys)
-      if (deleted < objectKeys.length) {
-        console.warn(`[projects.remove] Proyecto ${projectId}: ${objectKeys.length - deleted} de ${objectKeys.length} objetos de R2 no se pudieron borrar`)
-      }
-    }
+    // Solo lo que ninguna otra fila usa (lib/sharedObjects.js). Con el proyecto
+    // borrado no debería quedar ninguna, pero es la regla de todo borrado.
+    if (objectKeys.length) await deleteUnreferencedObjects(objectKeys)
 
     res.json({ ok: true })
   } catch (err) {

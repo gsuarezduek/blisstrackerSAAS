@@ -272,7 +272,9 @@ async function getObjectStream(key) {
 async function headObject(key) {
   try {
     const res = await getClient().send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }))
-    return { size: res.ContentLength, contentType: res.ContentType }
+    // etag: MD5 del contenido en objetos subidos en una sola parte (lo que hacemos
+    // siempre); sirve para confirmar que dos objetos son el mismo archivo.
+    return { size: res.ContentLength, contentType: res.ContentType, etag: res.ETag || null }
   } catch (err) {
     if (err.name === 'NotFound' || err.$metadata?.httpStatusCode === 404) return null
     throw err

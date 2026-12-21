@@ -7,6 +7,8 @@ jest.mock('../../src/lib/prisma', () => ({
     aggregate: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn(),
     deleteMany: jest.fn(), updateMany: jest.fn(),
   },
+  // lib/sharedObjects.js pregunta si otra fila sigue usando el objeto antes de borrarlo de R2.
+  contentAsset:     { findMany: jest.fn().mockResolvedValue([]) },
   $queryRaw: jest.fn().mockResolvedValue([{ id: 1 }]),
   $transaction: jest.fn(arg => (typeof arg === 'function' ? arg(require('../../src/lib/prisma')) : Promise.all(arg))),
 }))
@@ -83,6 +85,7 @@ const dbItem = (over = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prisma.contentAsset.findMany.mockResolvedValue([])
   mockNoQuotaLimit()
   objectStorage.isConfigured.mockReturnValue(true)
   objectStorage.buildKey.mockReturnValue('files/1/new-uuid.pdf')
@@ -572,26 +575,41 @@ describe('POST /files/:fileId/thumbnail', () => {
     expect(objectStorage.putObject).toHaveBeenCalledWith(expect.any(Buffer), 'image/webp', expect.any(Object))
   })
 
-  it('al reemplazar una miniatura borra el objeto anterior', async () => {
+  it('al reemplazar una miniatura borra el objeto anterior si nadie más lo usa', async () => {
     mockBase()
     prisma.projectFile.findFirst.mockResolvedValue(dbItem({ mimeType: 'video/mp4', posterKey: 'files/1/thumbs/old.jpg' }))
-    objectStorage.deleteObject.mockResolvedValue()
+    prisma.projectFile.findMany.mockResolvedValue([])
+    objectStorage.deleteObjects.mockResolvedValue({ deleted: 1 })
 
     const res = await postThumb()
 
     expect(res.status).toBe(200)
-    expect(objectStorage.deleteObject).toHaveBeenCalledWith('files/1/thumbs/old.jpg')
+    expect(objectStorage.deleteObjects).toHaveBeenCalledWith(['files/1/thumbs/old.jpg'])
   })
 
   it('no borra un posterKey que apunta al archivo de otra fila', async () => {
     mockBase()
     prisma.projectFile.findFirst.mockResolvedValue(dbItem({ mimeType: 'video/mp4', posterKey: 'files/1/otro-archivo.png' }))
-    objectStorage.deleteObject.mockResolvedValue()
+    prisma.projectFile.findMany.mockResolvedValue([{ objectKey: 'files/1/otro-archivo.png', posterKey: null }])
+    objectStorage.deleteObjects.mockResolvedValue({ deleted: 0 })
 
     const res = await postThumb()
 
     expect(res.status).toBe(200)
-    expect(objectStorage.deleteObject).not.toHaveBeenCalled()
+    expect(objectStorage.deleteObjects).not.toHaveBeenCalledWith(['files/1/otro-archivo.png'])
+  })
+
+  it('no borra el póster que la copia comparte con el asset de Contenido', async () => {
+    mockBase()
+    prisma.projectFile.findFirst.mockResolvedValue(dbItem({ mimeType: 'video/mp4', posterKey: 'content/1/poster.jpg' }))
+    prisma.projectFile.findMany.mockResolvedValue([])
+    prisma.contentAsset.findMany.mockResolvedValue([{ objectKey: 'content/1/v.mp4', posterKey: 'content/1/poster.jpg' }])
+    objectStorage.deleteObjects.mockResolvedValue({ deleted: 0 })
+
+    const res = await postThumb()
+
+    expect(res.status).toBe(200)
+    expect(objectStorage.deleteObjects).not.toHaveBeenCalledWith(['content/1/poster.jpg'])
   })
 
   it('rechaza un buffer que no es imagen, aunque venga con nombre .jpg', async () => {

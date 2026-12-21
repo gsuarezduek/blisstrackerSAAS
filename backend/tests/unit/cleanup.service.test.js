@@ -17,9 +17,16 @@ jest.mock('../../src/services/objectStorage.service', () => ({
   deleteObjects: jest.fn().mockResolvedValue({ deleted: 0 }),
 }))
 
+// Los objetos de la Nube y de Contenido pueden estar compartidos (la copia de la
+// Nube apunta al objeto del asset): se borran de R2 después de las filas y solo
+// si nadie más los usa. Esa verificación vive en lib/sharedObjects.js.
+jest.mock('../../src/lib/sharedObjects', () => ({
+  deleteUnreferencedObjects: jest.fn().mockResolvedValue({ deleted: 0, kept: 0 }),
+}))
+
 const prisma = require('../../src/lib/prisma')
 const { getSetting } = require('../../src/lib/platformSettings')
-const objectStorage = require('../../src/services/objectStorage.service')
+const { deleteUnreferencedObjects } = require('../../src/lib/sharedObjects')
 const { previewWeeklyCleanup, runWeeklyCleanup } = require('../../src/services/cleanup.service')
 
 describe('cleanup.service — contentPiecesTrash', () => {
@@ -40,7 +47,7 @@ describe('cleanup.service — contentPiecesTrash', () => {
   })
 
   describe('runWeeklyCleanup', () => {
-    it('borra primero los assets de R2 y después las piezas (cascade en DB)', async () => {
+    it('borra primero las piezas (cascade en DB) y después de R2 lo que nadie más usa', async () => {
       getSetting.mockResolvedValue(30)
       prisma.contentPiece.findMany.mockResolvedValue([
         { id: 1, assets: [{ objectKey: 'content/1/a.png', posterKey: null }] },
@@ -50,10 +57,12 @@ describe('cleanup.service — contentPiecesTrash', () => {
 
       const result = await runWeeklyCleanup(['contentPiecesTrash'])
 
-      expect(objectStorage.deleteObjects).toHaveBeenCalledWith([
-        'content/1/a.png', 'content/1/b.mp4', 'content/1/b-poster.jpg',
+      expect(deleteUnreferencedObjects).toHaveBeenCalledWith([
+        'content/1/a.png', null, 'content/1/b.mp4', 'content/1/b-poster.jpg',
       ])
       expect(prisma.contentPiece.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [1, 2] } } })
+      expect(prisma.contentPiece.deleteMany.mock.invocationCallOrder[0])
+        .toBeLessThan(deleteUnreferencedObjects.mock.invocationCallOrder[0])
       expect(result.contentPiecesTrash).toBe(2)
     })
 
@@ -64,7 +73,7 @@ describe('cleanup.service — contentPiecesTrash', () => {
 
       const result = await runWeeklyCleanup(['contentPiecesTrash'])
 
-      expect(objectStorage.deleteObjects).toHaveBeenCalledWith([])
+      expect(deleteUnreferencedObjects).toHaveBeenCalledWith([])
       expect(result.contentPiecesTrash).toBe(0)
     })
   })
@@ -86,7 +95,7 @@ describe('cleanup.service — projectFilesTrash', () => {
   })
 
   describe('runWeeklyCleanup', () => {
-    it('borra el R2 de cada archivo vencido, pero de la DB solo las raíces del subárbol (el resto cascadea)', async () => {
+    it('borra de la DB solo las raíces del subárbol (el resto cascadea) y después el R2 de cada archivo vencido', async () => {
       getSetting.mockResolvedValue(30)
       // 2 archivos vencidos en R2 (uno es hijo de una carpeta también vencida)
       prisma.projectFile.findMany
@@ -101,10 +110,14 @@ describe('cleanup.service — projectFilesTrash', () => {
 
       const result = await runWeeklyCleanup(['projectFilesTrash'])
 
-      expect(objectStorage.deleteObjects).toHaveBeenCalledWith([
-        'files/1/a.pdf', 'files/1/b.mp4', 'files/1/thumbs/b.jpg', 'files/1/c.png',
+      // Todas las keys, también la miniatura que apunta a otro archivo: es
+      // deleteUnreferencedObjects quien decide no borrarla si esa fila sigue.
+      expect(deleteUnreferencedObjects).toHaveBeenCalledWith([
+        'files/1/a.pdf', null, 'files/1/b.mp4', 'files/1/thumbs/b.jpg', 'files/1/c.png', 'files/1/otro-archivo.png',
       ])
       expect(prisma.projectFile.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [9] } } })
+      expect(prisma.projectFile.deleteMany.mock.invocationCallOrder[0])
+        .toBeLessThan(deleteUnreferencedObjects.mock.invocationCallOrder[0])
       expect(result.projectFilesTrash).toBe(1)
     })
   })

@@ -9,7 +9,7 @@ jest.mock('../../src/lib/prisma', () => ({
   $transaction:       jest.fn(),
 }))
 jest.mock('../../src/services/storagePurge.service', () => ({ collectProjectObjectKeys: jest.fn() }))
-jest.mock('../../src/services/objectStorage.service', () => ({ deleteObjects: jest.fn() }))
+jest.mock('../../src/lib/sharedObjects', () => ({ deleteUnreferencedObjects: jest.fn() }))
 jest.mock('../../src/services/youtubeRetention.service', () => ({
   hasYouTubeData: jest.fn().mockResolvedValue(false), purgeYouTubeData: jest.fn(),
 }))
@@ -19,7 +19,7 @@ jest.mock('../../src/services/googleRevoke.service', () => ({
 
 const prisma = require('../../src/lib/prisma')
 const { collectProjectObjectKeys } = require('../../src/services/storagePurge.service')
-const objectStorage = require('../../src/services/objectStorage.service')
+const { deleteUnreferencedObjects } = require('../../src/lib/sharedObjects')
 const { remove } = require('../../src/controllers/projects/projects.controller')
 
 function call() {
@@ -33,7 +33,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   prisma.projectIntegration.findMany.mockResolvedValue([])
   collectProjectObjectKeys.mockResolvedValue(['files/1/a.jpg', 'content/1/b.mp4'])
-  objectStorage.deleteObjects.mockResolvedValue({ deleted: 2 })
+  deleteUnreferencedObjects.mockResolvedValue({ deleted: 2, kept: 0 })
 })
 
 test('proyecto inactivo: borra la base y después los objetos de R2', async () => {
@@ -44,10 +44,10 @@ test('proyecto inactivo: borra la base y después los objetos de R2', async () =
 
   expect(res.json).toHaveBeenCalledWith({ ok: true })
   expect(collectProjectObjectKeys).toHaveBeenCalledWith(10)
-  expect(objectStorage.deleteObjects).toHaveBeenCalledWith(['files/1/a.jpg', 'content/1/b.mp4'])
+  expect(deleteUnreferencedObjects).toHaveBeenCalledWith(['files/1/a.jpg', 'content/1/b.mp4'])
   // Las keys se juntan antes de borrar las filas; los objetos, después.
   expect(collectProjectObjectKeys.mock.invocationCallOrder[0]).toBeLessThan(prisma.$transaction.mock.invocationCallOrder[0])
-  expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(objectStorage.deleteObjects.mock.invocationCallOrder[0])
+  expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(deleteUnreferencedObjects.mock.invocationCallOrder[0])
 })
 
 test('si la transacción falla, R2 queda intacto (el proyecto sigue con sus archivos)', async () => {
@@ -57,7 +57,7 @@ test('si la transacción falla, R2 queda intacto (el proyecto sigue con sus arch
   const { next } = await call()
 
   expect(next).toHaveBeenCalled()
-  expect(objectStorage.deleteObjects).not.toHaveBeenCalled()
+  expect(deleteUnreferencedObjects).not.toHaveBeenCalled()
 })
 
 test('proyecto activo: 400 y no toca nada', async () => {
@@ -67,5 +67,5 @@ test('proyecto activo: 400 y no toca nada', async () => {
 
   expect(res.status).toHaveBeenCalledWith(400)
   expect(collectProjectObjectKeys).not.toHaveBeenCalled()
-  expect(objectStorage.deleteObjects).not.toHaveBeenCalled()
+  expect(deleteUnreferencedObjects).not.toHaveBeenCalled()
 })

@@ -10,6 +10,7 @@ const prisma = require('../lib/prisma')
 const { getSettings, getSetting } = require('../lib/platformSettings')
 const { findOrphanImageIds, cleanupOrphanImages } = require('./storageStats.service')
 const objectStorage = require('./objectStorage.service')
+const { deleteUnreferencedObjects } = require('../lib/sharedObjects')
 
 // Misma regla que ownedThumbKey en projectFiles.controller.js: solo se borra
 // una miniatura que vive bajo files/<workspaceId>/thumbs/. Un posterKey que
@@ -280,10 +281,11 @@ async function runWeeklyCleanup(tables = null) {
       where:  { deletedAt: { lt: daysAgo(days) } },
       select: { id: true, assets: { select: { objectKey: true, posterKey: true } } },
     })
-    // R2 primero, después las filas — el DELETE de ContentPiece cascadea
-    // ContentAsset/ContentComment/ContentStatusEvent en la propia DB.
-    await objectStorage.deleteObjects(pieces.flatMap(p => p.assets.flatMap(a => [a.objectKey, a.posterKey].filter(Boolean))))
+    // Primero las filas (el DELETE de ContentPiece cascadea ContentAsset/
+    // ContentComment/ContentStatusEvent), después R2 y solo lo que nadie más usa:
+    // la copia de la Nube comparte el objeto (lib/sharedObjects.js).
     const { count } = await prisma.contentPiece.deleteMany({ where: { id: { in: pieces.map(p => p.id) } } })
+    await deleteUnreferencedObjects(pieces.flatMap(p => p.assets.flatMap(a => [a.objectKey, a.posterKey])))
     result.contentPiecesTrash = count
   }
   if (!tables || tables.includes('projectFilesPending')) {
@@ -299,15 +301,15 @@ async function runWeeklyCleanup(tables = null) {
   if (!tables || tables.includes('projectFilesTrash')) {
     const days = await getSetting('projectFileTrashRetentionDays')
     const cutoff = daysAgo(days)
-    // R2 se limpia para CADA archivo vencido (carpeta o nivel, no importa —
-    // solo type:'file' tiene objectKey), sin importar si es "raíz" de su
-    // subárbol borrado o un descendiente: el Cascade de Postgres solo borra
-    // filas, nunca bytes de R2.
+    // Las keys de CADA archivo vencido (carpeta o nivel, no importa — solo
+    // type:'file' tiene objectKey), sin importar si es "raíz" de su subárbol
+    // borrado o un descendiente: el Cascade de Postgres solo borra filas, nunca
+    // bytes de R2. Se borran de R2 después de las filas y solo si nadie más las
+    // usa (el asset de la pieza comparte el objeto — lib/sharedObjects.js).
     const staleFiles = await prisma.projectFile.findMany({
       where:  { type: 'file', deletedAt: { lt: cutoff } },
-      select: { objectKey: true, posterKey: true, workspaceId: true },
+      select: { objectKey: true, posterKey: true },
     })
-    await objectStorage.deleteObjects(staleFiles.flatMap(f => [f.objectKey, ownedThumbKey(f.posterKey, f.workspaceId)].filter(Boolean)))
     // Solo hace falta borrar las filas "raíz" del subárbol vencido (padre no
     // vencido/borrado, o sin padre) — el Cascade de Postgres se encarga del
     // resto del subárbol, ya limpiado de R2 arriba.
@@ -316,6 +318,7 @@ async function runWeeklyCleanup(tables = null) {
       select: { id: true },
     })
     const { count } = await prisma.projectFile.deleteMany({ where: { id: { in: staleRoots.map(f => f.id) } } })
+    await deleteUnreferencedObjects(staleFiles.flatMap(f => [f.objectKey, f.posterKey]))
     result.projectFilesTrash = count
   }
   if (!tables || tables.includes('chatAttachments')) {
