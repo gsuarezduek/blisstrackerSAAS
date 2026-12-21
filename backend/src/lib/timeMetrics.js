@@ -259,5 +259,6 @@ module.exports = {
   tzOffsetStr, tzOffsetMinutes, zonedTimeToUtc,
   getNWeeksAgoMonday, getProductivityPeriod, daysAgo, taskMins, fmtMins,
   sessionMinutes, SESSIONS_SELECT, SESSION_RULE_FROM, SESSION_CAP_MINUTES,
+  legacyMins, // solo para scripts/compare-worked-minutes.js (comparar la fórmula vieja con la nueva)
   addDays, businessDaysBetween, buildCompletedAtWhere, monthStringInTz, daysBetweenInclusive,
 }
