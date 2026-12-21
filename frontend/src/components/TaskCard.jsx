@@ -13,6 +13,8 @@ import { OverflowMenu } from './ui/OverflowMenu'
 import useMyAgents, { agentName } from '../hooks/useMyAgents'
 import DelegateAgentModal from './dashboard/DelegateAgentModal'
 import DelegatePersonModal from './dashboard/DelegatePersonModal'
+import ScheduleTaskModal, { canScheduleTask } from './dashboard/ScheduleTaskModal'
+import { useAuth } from '../context/AuthContext'
 import TaskChecklist from './dashboard/TaskChecklist'
 import DueDateBadge from './dashboard/DueDateBadge'
 import TaskContentPieceLink from './contenido/TaskContentPieceLink'
@@ -32,7 +34,10 @@ import { useRewriteFor, RewriteChip, RewriteSuggestionPanel } from './dashboard/
 // onReassigned(task): la tarea pasó a otra persona del workspace (sale de mis listas).
 // seriesLabel: la fila representa una serie recurrente en Programadas — muestra
 // la periodicidad y la próxima fecha en vez de "Aparece el …" (ver groupFutureTasks).
-function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, seriesLabel, onAddToToday, onBringToToday, onMoveToBacklog, onOpenComments, onDelegated, onReassigned }) {
+// onScheduled(task): la tarea pasó a otro día (sale de la lista y va a Programadas).
+function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, seriesLabel, onAddToToday, onBringToToday, onMoveToBacklog, onOpenComments, onDelegated, onReassigned, onScheduled }) {
+  // Sin proveedor (tests que montan la fila sola) no hay usuario: no se ofrece programar.
+  const user = useAuth()?.user
   const { members } = useMembers()
   const navigate = useNavigate()
   const myAgents = useMyAgents()
@@ -41,6 +46,7 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
   const [showBlock, setShowBlock] = useState(false)
   const [showDelegate, setShowDelegate] = useState(false)
   const [showDelegatePerson, setShowDelegatePerson] = useState(false)
+  const [showSchedule, setShowSchedule] = useState(false)
   // El checklist arranca plegado: la fila es compacta a propósito y el Dashboard ya
   // está cargado. El badge "2/4" alcanza para saber cómo viene; el que quiere tildar
   // lo abre sin salir de la lista ni abrir el detalle.
@@ -128,6 +134,11 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
   }
   if (!backlog && !future && onMoveToBacklog && task.status === 'PENDING') {
     menu.push({ label: 'Mover al Backlog', onClick: () => run(async () => onUpdate(await patch('move-to-backlog'))) })
+  }
+  // Programar para otro día (pendiente o pausada, no recurrente). En Programadas es
+  // "Cambiar fecha": mismo endpoint, la tarea ya era futura.
+  if (onScheduled && canScheduleTask(task, user?.id)) {
+    menu.push({ label: future ? 'Cambiar fecha' : 'Programar para otro día', onClick: () => setShowSchedule(true) })
   }
   // Bloquear solo existe desde "en curso" (regla del backend). La tarjeta "Ahora"
   // tiene su propio botón; esto cubre la tarea en curso cuando aparece en una lista.
@@ -306,6 +317,9 @@ function TaskCard({ task, onUpdate, onDelete, activeTask, backlog, future, serie
       )}
       {showDelegate && (
         <DelegateAgentModal task={task} agents={myAgents} onClose={() => setShowDelegate(false)} onDelegated={onDelegated} />
+      )}
+      {showSchedule && (
+        <ScheduleTaskModal task={task} onClose={() => setShowSchedule(false)} onScheduled={onScheduled} />
       )}
       {showDelegatePerson && (
         <DelegatePersonModal task={task} onClose={() => setShowDelegatePerson(false)} onReassigned={onReassigned} />

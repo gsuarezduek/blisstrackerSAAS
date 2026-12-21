@@ -333,7 +333,21 @@ export default function Dashboard() {
     setWorkDay(prev => withTasks(prev, tasks => [...tasks, updated]))
   }
 
+  // Programada para otro día ("Programar para otro día" / "Cambiar fecha", o la fecha
+  // editada desde el detalle): sale de donde estuviera y queda en Programadas, ordenada.
+  // No cambia de pestaña: quien programa varias seguidas sigue en la lista que vaciaba.
+  function handleScheduled(updated) {
+    const others = t => t.id !== updated.id
+    setCarryOver(prev => prev.filter(others))
+    setWorkDay(prev => withTasks(prev, tasks => tasks.filter(others)))
+    setFuture(prev => [...prev.filter(others), updated].sort((a, b) => (a.scheduledFor > b.scheduledFor ? 1 : -1)))
+  }
+
   function handleUpdateTask(updated) {
+    if (!updated.isAgentTask && updated.scheduledFor && workDay && updated.scheduledFor > workDay.date) {
+      handleScheduled(updated)
+      return
+    }
     if (agentTasks.find(t => t.id === updated.id)) {
       setAgentTasks(prev => prev.map(t => t.id === updated.id ? { ...t, ...updated } : t))
       return
@@ -778,7 +792,7 @@ export default function Dashboard() {
   // onMoveToBacklog NO va acá: se pasa solo en la pestaña "Para hoy". Desde el foco
   // dejaría una tarea destacada y en el depósito a la vez (allBacklog excluye las
   // destacadas, así que quedaría marcada sin aparecer nunca en el Backlog).
-  const taskProps = { onUpdate: handleUpdateTask, onDelete: handleDeleteTask, activeTask, onOpenComments: setCommentTask, onDelegated: handleAgentHandoff, onReassigned: handleAgentHandoff }
+  const taskProps = { onUpdate: handleUpdateTask, onDelete: handleDeleteTask, activeTask, onOpenComments: setCommentTask, onDelegated: handleAgentHandoff, onReassigned: handleAgentHandoff, onScheduled: handleScheduled }
 
   return (
     <RewriteSuggestionsProvider value={rewrites}>
@@ -1114,7 +1128,7 @@ export default function Dashboard() {
                             const open = openSeries.has(s.key)
                             return (
                               <div key={s.key}>
-                                <TaskCard task={s.next} seriesLabel={s.label} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
+                                <TaskCard task={s.next} seriesLabel={s.label} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onScheduled={handleScheduled} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
                                 {rest.length > 0 && (
                                   <button
                                     type="button"
@@ -1128,7 +1142,7 @@ export default function Dashboard() {
                                 {open && rest.length > 0 && (
                                   <div className="bg-gray-50/70 dark:bg-gray-900/30 divide-y divide-gray-100 dark:divide-gray-700/70 border-t border-gray-100 dark:border-gray-700/70">
                                     {rest.map(t => (
-                                      <TaskCard key={t.id} task={t} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
+                                      <TaskCard key={t.id} task={t} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onScheduled={handleScheduled} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
                                     ))}
                                   </div>
                                 )}
@@ -1145,7 +1159,7 @@ export default function Dashboard() {
                         )}
                         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200/80 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700/70">
                           {futureGroups.single.map(t => (
-                            <TaskCard key={t.id} task={t} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
+                            <TaskCard key={t.id} task={t} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} future onBringToToday={handleBringToToday} onScheduled={handleScheduled} onOpenComments={setCommentTask} onDelegated={handleAgentHandoff} onReassigned={handleAgentHandoff} />
                           ))}
                         </div>
                       </section>

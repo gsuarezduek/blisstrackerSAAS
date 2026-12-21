@@ -12,6 +12,7 @@ import { groupReactions } from './chat/reactions'
 import { useTaskFileUpload } from './taskFileUpload'
 import TaskChecklist from './dashboard/TaskChecklist'
 import TaskDueDateEditor from './dashboard/TaskDueDateEditor'
+import ScheduleTaskModal, { canScheduleTask } from './dashboard/ScheduleTaskModal'
 import { fmtBytes, iconFor } from '../lib/fileIcons'
 
 // Miniatura de un adjunto: la liviana que generó el browser al subirlo a la
@@ -22,7 +23,7 @@ import { fmtBytes, iconFor } from '../lib/fileIcons'
 function attachmentThumb(f) {
   return f.posterUrl || (f.mimeType?.startsWith('image/') ? f.url : null)
 }
-import { Eye, Paperclip, MessageSquare, SmilePlus, Bot, Play } from 'lucide-react'
+import { Eye, Paperclip, MessageSquare, SmilePlus, Bot, Play, CalendarClock } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { agentName } from '../hooks/useMyAgents'
 import { STATUS_LABEL, STATUS_CLASS } from '../utils/taskStatus'
@@ -59,7 +60,10 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
   const [localDue, setLocalDue] = useState(undefined)
   const taskBase = completedData?.id === taskProp.id ? { ...taskProp, ...completedData } : taskProp
   const taskChecked = localChecklist ? { ...taskBase, checklist: localChecklist } : taskBase
-  const task = localDue !== undefined ? { ...taskChecked, dueDate: localDue } : taskChecked
+  // "Programar para otro día" desde acá (ScheduleTaskModal): mismo motivo.
+  const [localSchedule, setLocalSchedule] = useState(null)
+  const taskDue = localDue !== undefined ? { ...taskChecked, dueDate: localDue } : taskChecked
+  const task = localSchedule ? { ...taskDue, ...localSchedule } : taskDue
   const [comments, setComments]   = useState([])
   const [loading, setLoading]     = useState(true)
   const [text, setText]           = useState('')
@@ -211,6 +215,7 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
   // curso", así no se pausa la tarea que tengas activa; la pendiente pide antes una
   // duración opcional porque no tiene tiempo registrado. Bloqueada: primero se desbloquea.
   const canComplete = !!user && user.id === task.userId && ['PENDING', 'PAUSED', 'IN_PROGRESS'].includes(task.status)
+  const [scheduleOpen, setScheduleOpen]     = useState(false) // "Programar para otro día"
   const [completeOpen, setCompleteOpen]     = useState(false) // formulario de duración (solo PENDING)
   const [completeHours, setCompleteHours]   = useState('')
   const [completeMins, setCompleteMins]     = useState('')
@@ -829,6 +834,24 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
               <p className="text-xs text-gray-400 dark:text-gray-500">
                 Completada el {fmtDate(task.completedAt)}
               </p>
+            )}
+            {/* Cuándo la hago — "Programar para otro día" (ScheduleTaskModal): solo el responsable */}
+            {canScheduleTask(task, user?.id) && (
+              <p className="text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1.5 flex-wrap">
+                <Icon as={CalendarClock} size={12} />
+                <span>
+                  {task.scheduledFor && task.scheduledFor > todayStr
+                    ? `Aparece el ${new Date(`${task.scheduledFor}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })}`
+                    : 'La hacés hoy'}
+                </span>
+                <button type="button" onClick={() => setScheduleOpen(true)}
+                  className="font-medium text-primary-600 dark:text-primary-400 hover:underline">
+                  {task.scheduledFor && task.scheduledFor > todayStr ? 'Cambiar' : 'Programar para otro día'}
+                </button>
+              </p>
+            )}
+            {scheduleOpen && (
+              <ScheduleTaskModal task={task} onClose={() => setScheduleOpen(false)} onScheduled={data => { setLocalSchedule({ scheduledFor: data.scheduledFor, starred: data.starred, isBacklog: data.isBacklog }); onTaskEdited?.(data) }} />
             )}
             {/* Fecha límite — endpoint propio, también para quien delegó la tarea */}
             <TaskDueDateEditor task={task} onSaved={data => { setLocalDue(data.dueDate ?? null); onTaskEdited?.(data) }} />

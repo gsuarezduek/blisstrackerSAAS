@@ -125,6 +125,69 @@ async function bringToToday(req, res, next) {
   }
 }
 
+// Programar para otro día — PATCH /tasks/:id/schedule { date: 'YYYY-MM-DD' }.
+// Convierte una tarea que ya está en el día (o en el Backlog, o arrastrada) en una tarea
+// futura: le pone `scheduledFor` y desaparece de todas las listas hasta esa fecha, cuando
+// `activateDueTasks` la engancha a la jornada de ese día. Es la contracara de
+// bringToToday. También sirve para cambiar la fecha de una que ya era futura.
+// - Solo el responsable, como las otras acciones de organizar el propio día.
+// - Pendiente o pausada. En curso hay que pausarla antes (seguiría el cronómetro andando
+//   escondida); bloqueada espera a otra persona y esconderla le borra el aviso; completada
+//   ya terminó. Una pausada conserva su tiempo: el tramo escondido suma a pausedMinutes
+//   al retomarla, como cualquier pausa.
+// - Recurrentes no: su fecha la manda la serie (y @@unique([recurrenceId, scheduledFor])
+//   chocaría con la próxima ocurrencia).
+// - Las tareas "reserva" de una reunión tampoco: su día es el de la reunión.
+// - Sale del Backlog y pierde la estrella: una destacada escondida ocuparía uno de los 3
+//   lugares del Foco del día sin verse.
+// - La fecha límite no puede quedar antes del día en que aparece (lib/taskDueDate.js).
+async function scheduleTask(req, res, next) {
+  try {
+    const userId = req.user.userId
+    const workspaceId = req.workspace.id
+    const tz = req.workspace.timezone
+    const taskId = Number(req.params.id)
+    const { date } = req.body || {}
+
+    const task = await prisma.task.findFirst({
+      where: { id: taskId, workDay: { workspaceId } },
+      include: {
+        calendarEventParticipant: { select: { id: true } },
+        meetingParticipant:       { select: { id: true } },
+        eosMeetingParticipant:    { select: { id: true } },
+      },
+    })
+    if (!task || task.userId !== userId) return res.status(404).json({ error: 'Tarea no encontrada' })
+
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({ error: 'Fecha inválida (formato YYYY-MM-DD)' })
+    }
+    const today = todayString(tz)
+    if (date <= today) return res.status(400).json({ error: 'Elegí un día posterior a hoy.' })
+
+    if (task.status === 'IN_PROGRESS') return res.status(400).json({ error: 'La tarea está en curso: pausala antes de programarla para otro día.' })
+    if (task.status === 'BLOCKED') return res.status(400).json({ error: 'Una tarea bloqueada no se puede programar para otro día: primero desbloqueala.' })
+    if (task.status === 'COMPLETED') return res.status(400).json({ error: 'La tarea ya está completada.' })
+    if (task.recurrenceId) return res.status(400).json({ error: 'Una tarea recurrente sigue las fechas de su serie.' })
+    if (task.calendarEventParticipant || task.meetingParticipant || task.eosMeetingParticipant) {
+      return res.status(400).json({ error: 'Esta tarea es de una reunión: su día es el de la reunión.' })
+    }
+    if (task.dueDate && task.dueDate < date) {
+      return res.status(400).json({ error: `La fecha límite (${task.dueDate}) es anterior a ese día. Cambiala primero.` })
+    }
+
+    const updated = await prisma.task.update({
+      where: { id: taskId },
+      data:  { scheduledFor: date, isBacklog: false, starred: 0 },
+      include: taskInclude,
+    })
+    res.json(updated)
+  } catch (err) {
+    if (err.code === 'P2025') return res.status(404).json({ error: 'Tarea no encontrada' })
+    next(err)
+  }
+}
+
 // Fecha límite (Task.dueDate) — PATCH /tasks/:id/due-date { dueDate: 'YYYY-MM-DD' | null }.
 // Endpoint propio, aparte de PATCH /tasks/:id, porque lo puede tocar MÁS gente que la
 // edición general: además del responsable y admin/owner, quien delegó la tarea
@@ -191,4 +254,4 @@ async function moveToBacklog(req, res, next) {
   }
 }
 
-module.exports = { starTask, addToToday, bringToToday, moveToBacklog, setDueDate }
+module.exports = { starTask, addToToday, bringToToday, scheduleTask, moveToBacklog, setDueDate }

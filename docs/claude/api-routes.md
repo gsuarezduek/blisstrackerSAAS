@@ -75,6 +75,7 @@ PATCH  /api/tasks/:id/unblock            # body { reply? } (solo tareas de agent
 PATCH  /api/tasks/:id/star
 PATCH  /api/tasks/:id/add-to-today
 PATCH  /api/tasks/:id/bring-to-today      # adelantar una tarea futura a hoy
+PATCH  /api/tasks/:id/schedule            # programar para otro día { date } (pendiente/pausada, solo el responsable)
 PATCH  /api/tasks/:id/move-to-backlog
 PATCH  /api/tasks/:id/due-date            # { dueDate: 'YYYY-MM-DD' | null } — responsable, quien delegó o admin; avisa a la otra parte
 PATCH  /api/tasks/:id?scope=series        # editar: scope=series actualiza la serie recurrente
