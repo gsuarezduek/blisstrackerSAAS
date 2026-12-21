@@ -52,6 +52,24 @@ function sumApplied(movements) {
 const COLLECTION_SELECT = { amount: true, withholdingAmount: true, invoiceAppliedAmount: true }
 
 /**
+ * Cuánto de una factura anularon sus notas de crédito. `corrections` son las
+ * notas que la corrigen (relación `InvoiceCorrections`), cargadas con
+ * `CREDIT_NOTES_INCLUDE` o un select que traiga `kind`/`arcaStatus`/`amount`.
+ * Cuentan las vivas que ARCA no rechazó — también las pendientes de confirmar,
+ * igual que `signedAmount` (customers.controller.js), que ya las resta del
+ * saldo del cliente. Hoy una NC de ARCA anula la factura entera (`all: true`),
+ * pero se suma igual por si algún día hay parciales.
+ */
+function sumCredited(corrections) {
+  return (corrections || [])
+    .filter(c => c.kind === 'credit_note' && c.arcaStatus !== 'rejected' && !c.deletedAt)
+    .reduce((s, c) => s.plus(toDecimal(c.amount)), toDecimal(0))
+}
+
+/** `include` de las notas de crédito de una factura: lo mínimo para `sumCredited`. */
+const CREDIT_NOTES_INCLUDE = { where: { kind: 'credit_note', deletedAt: null }, select: { kind: true, arcaStatus: true, amount: true } }
+
+/**
  * Reparte `total` entre partes en proporción a `weights`, redondeando a la
  * escala de `currency`; la última se lleva el resto para que la suma dé exacto.
  * Lo usa un pago en varios cheques imputado a una factura de otra moneda.
@@ -68,4 +86,4 @@ function splitProportionally(total, weights, currency) {
   })
 }
 
-module.exports = { Decimal, toDecimal, decimalsForCurrency, roundForCurrency, computeTaxAmount, appliedAmount, sumApplied, COLLECTION_SELECT, splitProportionally }
+module.exports = { Decimal, toDecimal, decimalsForCurrency, roundForCurrency, computeTaxAmount, appliedAmount, sumApplied, COLLECTION_SELECT, sumCredited, CREDIT_NOTES_INCLUDE, splitProportionally }

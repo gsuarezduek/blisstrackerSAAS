@@ -1,6 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { logFinanceAudit } = require('../../lib/financeAudit')
-const { toDecimal, sumApplied, COLLECTION_SELECT } = require('../../lib/financeMoney')
+const { toDecimal, sumApplied, sumCredited, COLLECTION_SELECT, CREDIT_NOTES_INCLUDE } = require('../../lib/financeMoney')
 const { teamPaidAmount } = require('../../lib/financeExtras')
 const { parseDate, openFinanceTasksWhere } = require('./_shared')
 const { isValidTaskStatus } = require('../../lib/financeCatalog')
@@ -58,16 +58,18 @@ async function syncGeneratedTasks(workspaceId) {
   // excluye notas de crédito/débito (no se "cobran" individualmente — no
   // tienen cuenta corriente propia, ver computeInvoiceStatus) y una
   // rechazada por ARCA (nunca existió legalmente, no hay nada que cobrar).
+  // Lo que anuló una nota de crédito tampoco se cobra (mismo criterio que
+  // computeInvoiceStatus): una factura anulada entera no genera la tarea.
   const overdueInvoices = await prisma.financeInvoice.findMany({
     where: { workspaceId, deletedAt: null, kind: 'invoice', arcaStatus: { not: 'rejected' }, dueDate: { lt: today } },
-    include: { item: true, collections: { where: { deletedAt: null }, select: COLLECTION_SELECT } },
+    include: { item: true, collections: { where: { deletedAt: null }, select: COLLECTION_SELECT }, corrections: CREDIT_NOTES_INCLUDE },
   })
   const overdueByItem = new Map()
   for (const inv of overdueInvoices) {
-    const collected = sumApplied(inv.collections)
-    if (collected.greaterThanOrEqualTo(toDecimal(inv.amount))) continue // ya saldada, no cuenta como vencida
+    const pending = toDecimal(inv.amount).minus(sumCredited(inv.corrections)).minus(sumApplied(inv.collections))
+    if (pending.lessThanOrEqualTo(0)) continue // saldada o anulada, no cuenta como vencida
     const list = overdueByItem.get(inv.itemId) || []
-    list.push({ invoice: inv, pending: toDecimal(inv.amount).minus(collected) })
+    list.push({ invoice: inv, pending })
     overdueByItem.set(inv.itemId, list)
   }
   for (const [itemId, list] of overdueByItem) {

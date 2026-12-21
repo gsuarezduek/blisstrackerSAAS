@@ -84,4 +84,26 @@ describe('computeAging', () => {
     expect(result.map(c => c.currency)).toEqual(['ARS'])
     expect(Number(result[0].total)).toBe(50)
   })
+
+  it('una NC se descuenta de SU factura, no de la más vieja', async () => {
+    // Vieja de 100 impaga + reciente de 50 anulada con NC: la deuda vieja sigue
+    // entera en su tramo (antes la NC le restaba a la más vieja y la anulada
+    // aparecía como "al día").
+    const nc = { id: 3, relatedInvoiceId: 2, amount: '50', kind: 'credit_note', arcaStatus: 'authorized', currency: 'ARS', dueDate: daysAgo(0), collections: [] }
+    const items = [{ id: 1, name: 'Pastiza', invoices: [
+      invoice(100, 45, { id: 1 }),
+      invoice(50, -5, { id: 2, corrections: [{ kind: 'credit_note', arcaStatus: 'authorized', amount: '50' }] }),
+      nc,
+    ] }]
+    expect(amounts(computeAging(items, [], TODAY))).toEqual({ current: 0, d1_30: 0, d31_60: 100, d61_90: 0, d90_plus: 0 })
+  })
+
+  it('una factura cobrada y después anulada deja el cobro como crédito', async () => {
+    const items = [{ id: 1, name: 'Pastiza', invoices: [
+      invoice(100, 45, { id: 1 }),
+      invoice(50, 10, { id: 2, collections: [{ amount: '50' }], corrections: [{ kind: 'credit_note', arcaStatus: 'authorized', amount: '50' }] }),
+      { id: 3, relatedInvoiceId: 2, amount: '50', kind: 'credit_note', arcaStatus: 'authorized', currency: 'ARS', dueDate: daysAgo(0), collections: [] },
+    ] }]
+    expect(amounts(computeAging(items, [], TODAY)).d31_60).toBe(50)
+  })
 })

@@ -1,6 +1,6 @@
 // Helpers compartidos por los controllers del módulo Finanzas.
 const { MAX_TAX_CHAIN_DEPTH } = require('../../lib/financeCatalog')
-const { toDecimal, computeTaxAmount } = require('../../lib/financeMoney')
+const { toDecimal, computeTaxAmount, sumCredited } = require('../../lib/financeMoney')
 
 /** Error de negocio con status HTTP — mismo patrón que assertNoActiveTask (tasks/_shared.js). */
 function businessError(status, message) {
@@ -44,7 +44,13 @@ function computeInvoiceStatus(invoice, collected) {
   // customers.controller.js, que por la misma razón lo saca del saldo).
   if (invoice.arcaStatus === 'rejected') return 'rejected'
   const amount = toDecimal(invoice.amount)
-  if (collected.greaterThanOrEqualTo(amount)) return 'paid'
+  // Anulada por nota de crédito: ya no se le debe nada, aunque nunca se haya
+  // cobrado. Sin esto seguía "pendiente"/"vencida" (y en Pendientes como
+  // "Cobrar…") mientras el saldo del cliente ya la daba por anulada. Requiere
+  // `invoice.corrections` cargadas (CREDIT_NOTES_INCLUDE); sin ellas no resta.
+  const credited = sumCredited(invoice.corrections)
+  if (credited.greaterThan(0) && credited.greaterThanOrEqualTo(amount)) return 'cancelled'
+  if (collected.greaterThanOrEqualTo(amount.minus(credited))) return 'paid'
   if (collected.greaterThan(0)) return 'partial'
   if (new Date(invoice.dueDate) < todayUTCNoon()) return 'overdue'
   return 'pending'

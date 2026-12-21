@@ -192,7 +192,10 @@ export default function InvoicesTable({ invoices, onReload, showCustomer = false
                   <td className="py-2 pr-2 text-right font-medium text-gray-900 dark:text-white whitespace-nowrap">{fmtMoney(inv.amount, inv.currency || 'ARS', { cents: true })}</td>
                   <td className="py-2 pr-2">
                     {inv.kind === 'invoice' ? (
-                      <span className={`text-[11px] rounded-full px-2 py-0.5 ${STATUS_BADGE[meta.color]}`}>{meta.label}</span>
+                      <span
+                        className={`text-[11px] rounded-full px-2 py-0.5 ${STATUS_BADGE[meta.color]}`}
+                        title={inv.status === 'cancelled' ? `Anulada por ${(inv.corrections || []).filter(c => c.kind === 'credit_note' && c.arcaStatus !== 'rejected').map(c => `NC ${c.number || '(pendiente de ARCA)'}`).join(', ')}` : undefined}
+                      >{meta.label}</span>
                     ) : (
                       <span className="text-[11px] rounded-full px-2 py-0.5 bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300">{kindMeta.label}</span>
                     )}

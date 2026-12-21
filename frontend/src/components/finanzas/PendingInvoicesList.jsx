@@ -2,7 +2,7 @@ import { Paperclip } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 import { Card, CardHeader } from '../../pages/project-detail/ui.jsx'
 import { fmtMoney } from '../../utils/format'
-import { invoiceStatusMeta, STATUS_BADGE } from './financeCatalog'
+import { invoiceStatusMeta, invoiceHeadroom, STATUS_BADGE } from './financeCatalog'
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' })
@@ -15,7 +15,8 @@ export default function PendingInvoicesList({ invoices, onRegisterPayment }) {
   // corriente propia, ver computeInvoiceStatus en el backend) — su status
   // nunca es 'paid', así que sin este filtro quedaban siempre acá como si
   // faltara cobrarlas.
-  const pending = invoices.filter(i => i.kind === 'invoice' && i.status !== 'paid' && i.status !== 'rejected')
+  // Tampoco la anulada por una nota de crédito: ya no se le debe nada.
+  const pending = invoices.filter(i => i.kind === 'invoice' && !['paid', 'rejected', 'cancelled'].includes(i.status))
 
   return (
     <Card>
@@ -24,7 +25,7 @@ export default function PendingInvoicesList({ invoices, onRegisterPayment }) {
         {pending.length === 0 && <p className="text-xs text-gray-400">Sin facturas pendientes.</p>}
         {pending.map(inv => {
           const meta = invoiceStatusMeta(inv.status)
-          const balance = Number(inv.amount) - Number(inv.collected)
+          const balance = invoiceHeadroom(inv)
           return (
             <div key={inv.id} className="border border-gray-100 dark:border-gray-700 rounded-xl p-3">
               <div className="flex items-center justify-between mb-1">

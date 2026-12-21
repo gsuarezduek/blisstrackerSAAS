@@ -42,6 +42,7 @@ export default function CustomerInvoicesPanel({ itemId, refreshKey, customer, is
           <option value="overdue">Vencida</option>
           <option value="paid">Pagada</option>
           <option value="rejected">Rechazada</option>
+          <option value="cancelled">Anulada</option>
         </select>
       </div>
 

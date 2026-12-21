@@ -116,6 +116,7 @@ export const INVOICE_STATUSES = [
   { key: 'overdue',  label: 'Vencida',   color: 'red' },
   { key: 'pending',  label: 'Pendiente', color: 'gray' },
   { key: 'rejected', label: 'Rechazada', color: 'red' },
+  { key: 'cancelled', label: 'Anulada', color: 'blue' }, // con nota de crédito
 ]
 
 export const CUSTOMER_STATUSES = [
@@ -203,18 +204,19 @@ export function checkGroupLabel(check) {
 
 // Facturas a las que se le puede aplicar un cobro: un comprobante normal (una
 // nota de crédito/débito no se cobra — corrige otra factura) que ARCA no
-// rechazó. Mismo criterio que `resolveMovementFields` en el backend, que
-// rechaza las otras dos con 400.
+// rechazó ni anuló una nota de crédito. Mismo criterio que
+// `resolveMovementFields` en el backend, que rechaza las otras con 400.
 export function isCollectableInvoice(inv) {
-  return (!inv.kind || inv.kind === 'invoice') && inv.arcaStatus !== 'rejected'
+  return (!inv.kind || inv.kind === 'invoice') && inv.arcaStatus !== 'rejected' && inv.status !== 'cancelled'
 }
 
 // Cuánto se le puede aplicar a una factura. `ownAmount` es lo que el
 // movimiento que se está editando ya le aplica: se le devuelve al pendiente
 // (mismo criterio que `excludeMovementId` en el backend), si no la factura que
-// ese mismo ingreso paga aparecería en 0 y no se podría ni reelegir.
+// ese mismo ingreso paga aparecería en 0 y no se podría ni reelegir. Lo que
+// anuló una nota de crédito (`credited`, lo calcula el backend) no se cobra.
 export function invoiceHeadroom(inv, ownAmount = 0) {
-  return Number(inv.amount) - Number(inv.collected) + Number(ownAmount || 0)
+  return Number(inv.amount) - Number(inv.credited || 0) - Number(inv.collected) + Number(ownAmount || 0)
 }
 
 // Para el panel "Historial" global (Configuración) — espejo de

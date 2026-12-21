@@ -167,6 +167,45 @@ describe('PATCH /api/finanzas/movements/:id — aplicar un ingreso a una factura
     expect(prisma.financeMovement.update).not.toHaveBeenCalled()
   })
 
+  it('no deja imputar un cobro a una factura anulada por una nota de crédito', async () => {
+    prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome())
+    prisma.financeMovement.findMany.mockResolvedValue([])
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({
+      arcaStatus: 'authorized', cae: '123',
+      corrections: [{ kind: 'credit_note', arcaStatus: 'authorized', amount: '150000' }],
+    }))
+
+    const res = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
+
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/anulada/i)
+    expect(prisma.financeMovement.update).not.toHaveBeenCalled()
+  })
+
+  it('una nota de crédito rechazada por ARCA no anula la factura', async () => {
+    prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome())
+    prisma.financeMovement.findMany.mockResolvedValue([])
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({
+      corrections: [{ kind: 'credit_note', arcaStatus: 'rejected', amount: '150000' }],
+    }))
+
+    const res = await patch({ accountApplication: 'invoice', invoiceId: INVOICE_ID })
+    expect(res.status).toBe(200)
+  })
+
+  it('un cobro que ya estaba en la factura antes de la NC se sigue pudiendo editar', async () => {
+    prisma.financeMovement.findFirst.mockResolvedValue(
+      onAccountIncome({ accountApplication: 'invoice', invoiceId: INVOICE_ID, invoice: { id: INVOICE_ID, number: 'FC A 0001-00000161' } }),
+    )
+    prisma.financeMovement.findMany.mockResolvedValue([])
+    prisma.financeInvoice.findFirst.mockResolvedValue(invoice({
+      corrections: [{ kind: 'credit_note', arcaStatus: 'authorized', amount: '150000' }],
+    }))
+
+    const res = await patch({ note: 'corrijo la nota' })
+    expect(res.status).toBe(200)
+  })
+
   it('desvincula la cuota del extra cuando el cobro deja de ser "a cuenta"', async () => {
     prisma.financeMovement.findFirst.mockResolvedValue(onAccountIncome({ extraPayment: { id: 77, extraId: 9 } }))
     prisma.financeInvoice.findFirst.mockResolvedValue(invoice())

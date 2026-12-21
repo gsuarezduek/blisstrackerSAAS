@@ -127,6 +127,7 @@ export default function InvoicesTab({ items, financeIvaMode, refreshKey }) {
             <option value="overdue">Vencida</option>
             <option value="paid">Pagada</option>
             <option value="rejected">Rechazada</option>
+            <option value="cancelled">Anulada</option>
           </select>
         </div>
         <div className="flex-1 min-w-[10rem]">

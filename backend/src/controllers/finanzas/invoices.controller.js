@@ -8,7 +8,7 @@ const { detectImageType } = require('../../lib/imageType')
 const { detectDocumentType } = require('../../lib/documentType')
 const { safeContentDisposition } = require('../../lib/contentDisposition')
 const { logFinanceAudit } = require('../../lib/financeAudit')
-const { toDecimal, roundForCurrency, sumApplied, COLLECTION_SELECT } = require('../../lib/financeMoney')
+const { toDecimal, roundForCurrency, sumApplied, sumCredited, COLLECTION_SELECT } = require('../../lib/financeMoney')
 const { getArcaClient, toMinorUnits, formatVoucherNumber, buildArcaItems } = require('../../lib/arcaClient')
 const { getIssuedVoucher } = require('../../lib/arcaVoucherDocument')
 const { renderInvoicePdf } = require('./invoicePrint.controller')
@@ -33,7 +33,8 @@ const INVOICE_INCLUDE = {
   attachments: { where: { deletedAt: null, status: 'ready' }, orderBy: { createdAt: 'asc' } },
   collections: { where: { deletedAt: null }, select: COLLECTION_SELECT },
   relatedInvoice: { select: { id: true, number: true } },
-  corrections: { where: { deletedAt: null }, select: { id: true, kind: true, number: true, arcaStatus: true } },
+  // `amount` para `sumCredited`: una NC viva deja la factura "Anulada" (computeInvoiceStatus).
+  corrections: { where: { deletedAt: null }, select: { id: true, kind: true, number: true, arcaStatus: true, amount: true } },
 }
 
 function invoiceLabel(inv) {
@@ -63,7 +64,7 @@ function resolveIvaAmounts(amountDecimal, ivaRate, appliesVat, ivaMode) {
 function shapeInvoice(inv) {
   const collected = sumApplied(inv.collections)
   const { collections, ...rest } = inv
-  return { ...rest, collected: collected.toString(), status: computeInvoiceStatus(inv, collected) }
+  return { ...rest, collected: collected.toString(), credited: sumCredited(inv.corrections).toString(), status: computeInvoiceStatus(inv, collected) }
 }
 
 async function assertWithinQuota(workspaceId, extraBytes) {

@@ -1,7 +1,7 @@
 const { randomUUID } = require('crypto')
 const prisma = require('../../lib/prisma')
 const { logFinanceAudit } = require('../../lib/financeAudit')
-const { toDecimal, appliedAmount, sumApplied, roundForCurrency, splitProportionally, COLLECTION_SELECT } = require('../../lib/financeMoney')
+const { toDecimal, appliedAmount, sumApplied, sumCredited, roundForCurrency, splitProportionally, COLLECTION_SELECT, CREDIT_NOTES_INCLUDE } = require('../../lib/financeMoney')
 const { isValidMovementType, isValidPaymentMethod, isValidAccountApplication } = require('../../lib/financeCatalog')
 const { resolveAndApplyTaxes, businessError, parseDate } = require('./_shared')
 const { recomputeTeamPaid } = require('../../lib/financeExtras')
@@ -39,7 +39,7 @@ async function invoiceCollected(invoiceId, excludeMovementId) {
  * campo no enviado conserva su valor actual). Lanza `businessError` (400) si
  * algo no valida; nunca escribe en DB.
  */
-async function resolveMovementFields(workspaceId, fields, { excludeMovementId } = {}) {
+async function resolveMovementFields(workspaceId, fields, { excludeMovementId, keptInvoiceId } = {}) {
   const { type, itemId, categoryId, accountId, amount, paymentMethod, accountApplication, invoiceId, check, withholdingAmount, invoiceAppliedAmount } = fields
 
   if (!isValidMovementType(type)) throw businessError(400, 'Tipo inválido')
@@ -86,7 +86,7 @@ async function resolveMovementFields(workspaceId, fields, { excludeMovementId } 
       resolvedAccountApplication = accountApplication
       if (accountApplication === 'invoice') {
         if (!Number.isInteger(invoiceId)) throw businessError(400, 'Falta la factura')
-        const invoice = await prisma.financeInvoice.findFirst({ where: { id: invoiceId, workspaceId, itemId, deletedAt: null } })
+        const invoice = await prisma.financeInvoice.findFirst({ where: { id: invoiceId, workspaceId, itemId, deletedAt: null }, include: { corrections: CREDIT_NOTES_INCLUDE } })
         if (!invoice) throw businessError(400, 'Factura no encontrada')
         // Una nota de crédito/débito no tiene cuenta corriente propia, y una
         // factura que ARCA rechazó nunca existió legalmente — las dos quedan
@@ -112,7 +112,15 @@ async function resolveMovementFields(workspaceId, fields, { excludeMovementId } 
           if (!parsed.isFinite() || parsed.lessThanOrEqualTo(0)) throw businessError(400, 'Monto convertido inválido')
           resolvedInvoiceApplied = roundForCurrency(parsed, invoiceCurrency)
         }
-        const pending = toDecimal(invoice.amount).minus(await invoiceCollected(invoiceId, excludeMovementId))
+        // Lo que anuló una nota de crédito ya no se cobra: una factura anulada
+        // entera no acepta cobros nuevos. Un cobro que ya estaba imputado ahí
+        // (se cargó antes de la NC) se puede seguir editando sin cambiarlo de
+        // factura (`keptInvoiceId`): se valida como antes de la NC.
+        const credited = invoiceId === keptInvoiceId ? toDecimal(0) : sumCredited(invoice.corrections)
+        if (credited.greaterThan(0) && credited.greaterThanOrEqualTo(toDecimal(invoice.amount))) {
+          throw businessError(400, 'Esa factura está anulada por una nota de crédito — imputá el cobro a otra factura o dejalo a cuenta.')
+        }
+        const pending = toDecimal(invoice.amount).minus(credited).minus(await invoiceCollected(invoiceId, excludeMovementId))
         const pendingLabel = `${invoiceCurrency} ${pending.toString()}`
         // Lo retenido también cancela la factura: el tope es para la suma.
         if (resolvedInvoiceApplied) {
@@ -411,7 +419,10 @@ async function updateMovement(req, res, next) {
       check: existing.check ? { number: existing.check.number, estimatedCollectionDate: existing.check.estimatedCollectionDate } : undefined,
     }
 
-    const resolved = await resolveMovementFields(workspaceId, merged, { excludeMovementId: id })
+    const resolved = await resolveMovementFields(workspaceId, merged, {
+      excludeMovementId: id,
+      keptInvoiceId: existing.accountApplication === 'invoice' ? existing.invoiceId : null,
+    })
     const { item, account, amountDecimal, withholdingDecimal, resolvedAccountApplication, resolvedInvoiceId, resolvedInvoice, resolvedInvoiceApplied } = resolved
 
     const parsedDate = body.date !== undefined ? parseDate(body.date) : existing.date

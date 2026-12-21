@@ -1,5 +1,5 @@
 const prisma = require('../../lib/prisma')
-const { Decimal, toDecimal, appliedAmount, sumApplied, COLLECTION_SELECT } = require('../../lib/financeMoney')
+const { Decimal, toDecimal, appliedAmount, sumApplied, sumCredited, COLLECTION_SELECT, CREDIT_NOTES_INCLUDE } = require('../../lib/financeMoney')
 const { parseDate, computeInvoiceStatus, todayUTCNoon } = require('./_shared')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
 
@@ -7,6 +7,8 @@ const INVOICE_WITH_COLLECTIONS = {
   where: { deletedAt: null },
   include: {
     collections: { where: { deletedAt: null }, select: COLLECTION_SELECT },
+    // Las NC que la anulan: sin ellas la factura anulada seguía "pendiente".
+    corrections: CREDIT_NOTES_INCLUDE,
     attachments: { where: { deletedAt: null, status: 'ready' }, select: { id: true, name: true } },
   },
   // `id` como segundo criterio: todas las facturas emitidas hoy comparten la
@@ -17,8 +19,8 @@ const INVOICE_WITH_COLLECTIONS = {
 
 function shapeInvoice(inv) {
   const collected = sumApplied(inv.collections)
-  const { collections, ...rest } = inv
-  return { ...rest, collected: collected.toString(), status: computeInvoiceStatus(inv, collected) }
+  const { collections, corrections, ...rest } = inv
+  return { ...rest, collected: collected.toString(), credited: sumCredited(corrections).toString(), status: computeInvoiceStatus(inv, collected) }
 }
 
 // El monto de un comprobante siempre se guarda positivo (ver schema) — acá se
@@ -315,14 +317,17 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * usa el endpoint y se testea sola).
  *
  * Por cliente y moneda: cada factura/ND aporta su pendiente (monto − lo
- * cobrado imputado a ella); las notas de crédito, los cobros "a cuenta" y lo
+ * cobrado imputado a ella − lo que anularon sus notas de crédito). Una NC se
+ * descuenta de **su** factura (la anulada sale de los tramos, no le resta a la
+ * más vieja); una NC sin su factura en la lista queda como crédito suelto. Los
+ * cobros "a cuenta" y lo
  * cobrado de más en una factura son crédito sin factura, y se aplican **a lo
  * más viejo primero** (FIFO por vencimiento) — así la suma de los tramos da
  * el saldo del cliente, no el bruto de facturas impagas. Un cliente con saldo
  * a favor no aparece. Las rechazadas por ARCA no pesan (mismo criterio que
  * `signedAmount`). Lo cobrado incluye cheques pendientes, igual que el saldo.
  *
- * @param {Array} items   clientes con `invoices[{ amount, kind, arcaStatus, currency, dueDate, collections[{amount, withholdingAmount?}] }]`
+ * @param {Array} items   clientes con `invoices[{ id?, relatedInvoiceId?, amount, kind, arcaStatus, currency, dueDate, collections[{amount, withholdingAmount?}], corrections? }]`
  * @param {Array} onAccount cobros a cuenta `{ itemId, amount, withholdingAmount?, currency }`
  * @param {Date} today   hoy a mediodía UTC
  */
@@ -348,13 +353,19 @@ function computeAging(items, onAccount, today) {
       return perCurrency.get(cur)
     }
     for (const [key, amount] of onAccountByItem) if (key.startsWith(`${item.id}|`)) slot(key.split('|')[1]).credit = amount
+    // Facturas que descuentan sus propias NC (vía `corrections`): esas NC no
+    // vuelven a contar como crédito suelto.
+    const creditedHere = new Set(item.invoices.filter(i => i.id != null && i.kind === 'invoice' && i.arcaStatus !== 'rejected').map(i => i.id))
     for (const inv of item.invoices) {
       if (inv.arcaStatus === 'rejected') continue
       const c = slot(inv.currency || 'ARS')
       const amount = toDecimal(inv.amount)
-      if (inv.kind === 'credit_note') { c.credit = c.credit.plus(amount); continue }
+      if (inv.kind === 'credit_note') {
+        if (inv.relatedInvoiceId == null || !creditedHere.has(inv.relatedInvoiceId)) c.credit = c.credit.plus(amount)
+        continue
+      }
       const collected = sumApplied(inv.collections)
-      const pending = amount.minus(collected)
+      const pending = amount.minus(collected).minus(sumCredited(inv.corrections))
       if (pending.greaterThan(0)) c.debits.push({ dueDate: new Date(inv.dueDate), pending })
       else c.credit = c.credit.plus(pending.negated())
     }
@@ -407,7 +418,11 @@ async function getAging(req, res, next) {
         id: true, name: true,
         invoices: {
           where: { deletedAt: null },
-          select: { amount: true, kind: true, arcaStatus: true, currency: true, dueDate: true, collections: { where: { deletedAt: null }, select: COLLECTION_SELECT } },
+          select: {
+            id: true, relatedInvoiceId: true, amount: true, kind: true, arcaStatus: true, currency: true, dueDate: true,
+            collections: { where: { deletedAt: null }, select: COLLECTION_SELECT },
+            corrections: CREDIT_NOTES_INCLUDE,
+          },
         },
       },
     })

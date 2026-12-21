@@ -145,6 +145,7 @@ const INVOICE_STATUSES = [
   { key: 'overdue',  label: 'Vencida',  color: 'red' },
   { key: 'pending',  label: 'Pendiente', color: 'gray' },
   { key: 'rejected', label: 'Rechazada', color: 'red' },
+  { key: 'cancelled', label: 'Anulada', color: 'blue' }, // con nota de crédito
 ]
 
 // Estado de cliente (cuenta corriente), derivado del set de facturas — ver
