@@ -32,7 +32,7 @@ Reglas que no se negocian:
 
 // Prefijo de nombre de tool → sección de la guía. El orden define el orden de aparición.
 const AREAS = [
-  { key: 'general',    label: 'General',                match: n => ['bliss_guide', 'bliss_tools', 'bliss_run', 'whoami', 'list_projects', 'project_connections', 'services_list', 'project_update_services'].includes(n) || n.startsWith('project_situation_') || n === 'project_briefs_list' },
+  { key: 'general',    label: 'General',                match: n => ['bliss_guide', 'bliss_tools', 'bliss_run', 'whoami', 'list_projects', 'project_connections', 'services_list', 'project_update_services'].includes(n) || n.startsWith('project_situation_') || n === 'project_briefs_list' || n === 'project_meetings_list' },
   { key: 'nube',       label: 'Nube del proyecto',      match: n => n.startsWith('project_file') || n === 'project_folder_create' },
   { key: 'tareas',     label: 'Tareas y jornada',       match: n => n.startsWith('task') },
   { key: 'equipo',     label: 'Equipo y productividad', match: n => n.startsWith('team_') },
@@ -81,7 +81,13 @@ const SECTIONS = {
 ## Briefs del proyecto
 - El relevamiento del cliente: \`marca\` (qué hace la empresa, público, identidad, competencia), \`memoria\` (notas libres del equipo) y uno por servicio (\`organico\`, \`meta_ads\`, \`web\`, \`seo_sem\`, \`crm\`). \`project_briefs_list\` los lee; solo vienen los briefs y campos que alguien completó.
 - Leelos antes de producir algo para un cliente (contenido, campañas, propuestas, SEO): ahí está el tono, el público y lo que el cliente ya pidió.
-- Un 403 quiere decir que la sección está apagada para ese proyecto: avisale al usuario que se prende desde la ficha → Ajustes. Por MCP son de solo lectura.`,
+- Un 403 quiere decir que la sección está apagada para ese proyecto: avisale al usuario que se prende desde la ficha → Ajustes. Por MCP son de solo lectura.
+
+## Reuniones del proyecto
+- \`project_meetings_list\` lee las reuniones de un proyecto (pestaña Reuniones de la ficha), de la más nueva a la más vieja: fecha, título, tipo (\`internal\` del equipo o \`client\` con el cliente), asistentes, duración, las **notas** que tomó el equipo (HTML), el **resumen automático** de la grabación (\`aiSummary\`) y los **to-dos** acordados con su responsable. Trae 10 por default; \`skip\` pagina y \`total\` dice cuántas hay.
+- Leelas antes de trabajar en una cuenta o de escribirle al cliente: ahí está lo que se habló y lo que se prometió. Un to-do con \`taskId\` ya es una tarea del dashboard de su responsable (\`taskStatus\` dice cómo va).
+- La transcripción completa es larga: pedila con \`includeTranscript: true\` solo si el resumen y las notas no alcanzan (\`hasTranscript\` indica que existe).
+- Son de solo lectura por MCP: crear, editar las notas, manejar la reunión (iniciar/finalizar) y los to-dos se hacen desde la app. Las reuniones de EOS son otra cosa (\`eos_week_get\`).`,
 
   nube: `## Nube del proyecto (Archivos)
 
@@ -252,7 +258,8 @@ Es cómo se gestiona la agencia por dentro (no un cliente): visión, personas, n
 
 const LIMITS = `## Lo que hoy NO está disponible por MCP
 Estos módulos existen en la app pero no tienen tools: si el usuario lo pide, explicale que tiene que hacerlo desde blisstracker.app.
-- Chat interno, Notificaciones, Calendario/reuniones, Reuniones del proyecto, links y accesos/credenciales de proyectos.
+- Chat interno, Notificaciones, Calendario/reuniones, links y accesos/credenciales de proyectos.
+- Crear o editar Reuniones del proyecto, sus notas y sus to-dos (leerlas sí, con \`project_meetings_list\`).
 - Editar o borrar Briefs (leerlos sí, con \`project_briefs_list\`).
 - Finanzas (facturación electrónica, ingresos/egresos), RRHH (vacaciones, legajos, beneficios), Gamification.
 - EOS: se lee todo, pero Visión, Personas, Evaluación, las métricas del Scorecard y el manejo de la reunión no se editan (ver sección EOS).

@@ -225,6 +225,37 @@ function compactProject(p) {
   }
 }
 
+// Versión para agentes de `GET /projects/:id/meetings` (ver `project_meetings_list`):
+// sin la lista de miembros del workspace ni avatares, con el nombre del
+// responsable de cada to-do resuelto, y sin la transcripción salvo que se pida.
+function compactMeetings({ members = [], meetings, total }, { includeTranscript } = {}) {
+  const nameById = new Map(members.map(m => [m.id ?? m.userId, m.name]))
+  return {
+    total,
+    meetings: meetings.map(m => ({
+      id: m.id,
+      date: m.date,
+      ...(m.title ? { title: m.title } : {}),
+      type: m.type,
+      status: m.running ? 'running' : m.endedAt ? 'finished' : m.started ? 'started' : 'not_started',
+      ...(m.durationMins != null ? { durationMins: m.durationMins } : {}),
+      participants: (m.participants ?? []).map(p => p.name).filter(Boolean),
+      notes: m.notes || null,
+      aiSummary: m.aiSummary || null,
+      ...(includeTranscript
+        ? { aiTranscript: m.aiTranscript || null }
+        : (m.aiTranscript ? { hasTranscript: true } : {})),
+      todos: (m.todos ?? []).map(t => ({
+        id: t.id,
+        title: t.title,
+        done: t.done,
+        ...(t.ownerId ? { ownerId: t.ownerId, owner: nameById.get(t.ownerId) ?? null } : { owner: null }),
+        ...(t.task ? { taskId: t.task.id, taskStatus: t.task.status } : {}),
+      })),
+    })),
+  }
+}
+
 const tools = [
   // ── Identidad ────────────────────────────────────────────────────────────
   // (bliss_guide, la otra tool "de arranque", no pega a la API: se registra
@@ -2412,6 +2443,31 @@ const tools = [
     request: ({ projectId }) => ({ method: 'GET', path: `/projects/${projectId}/briefs` }),
   },
 
+  // ── Reuniones del proyecto (solo lectura) ───────────────────────────────
+  // Solo lectura a propósito: `PATCH .../meetings/:mid` reemplaza las notas
+  // enteras, y el equipo las edita en vivo durante la reunión — una escritura del
+  // agente pisaría lo que alguien está tipeando. Manejar la reunión (iniciar,
+  // finalizar) además ocupa el slot de tarea activa de cada participante.
+  {
+    name: 'project_meetings_list',
+    description: 'Lee las Reuniones del proyecto (pestaña Reuniones de la ficha), de la más nueva a la más vieja: fecha, título, tipo (`internal` = del equipo, `client` = con el cliente), las notas que tomó el equipo (`notes`, HTML), el resumen automático de la grabación si la hubo (`aiSummary`), los asistentes, la duración y los to-dos acordados (con responsable, si están hechos y la tarea del dashboard vinculada). Por default las 10 más recientes; `total` dice cuántas hay y `skip` pagina. La transcripción completa de la grabación es larga: viene solo con `includeTranscript: true` (si existe, `hasTranscript` lo indica). Leelas para saber qué se habló y qué se acordó con un cliente antes de trabajar en su cuenta. Son las del proyecto, no las de EOS (esas se leen con eos_week_get).',
+    inputSchema: {
+      ...projectIdParam,
+      limit: z.number().int().min(1).max(100).optional().describe('Cuántas reuniones traer (default 10, máx 100)'),
+      skip: z.number().int().min(0).optional().describe('Cuántas saltear, para paginar (default 0)'),
+      includeTranscript: z.boolean().optional().describe('true = incluye la transcripción completa de las reuniones grabadas (pesa mucho)'),
+    },
+    // `GET .../meetings` trae lo que necesita la pestaña: todos los miembros del
+    // workspace (para el selector de responsable), avatares y la transcripción
+    // entera. Se recorta acá y no en el endpoint para no cambiarle la respuesta al
+    // frontend; los ids de responsable se resuelven a nombre con esos `members`.
+    run: async ({ projectId, limit, skip, includeTranscript }, call) => {
+      const res = await call('GET', `/projects/${projectId}/meetings`, { query: { take: limit ?? 10, skip } })
+      if (res.status >= 400 || !Array.isArray(res.data?.meetings)) return res
+      return { status: res.status, data: compactMeetings(res.data, { includeTranscript }) }
+    },
+  },
+
   // ── Situación de la cuenta (hojas acumulables por proyecto) ─────────────
   {
     name: 'project_situation_list',
@@ -2706,4 +2762,4 @@ const tools = [
   },
 ]
 
-module.exports = { tools, shapeResult, compactTask }
+module.exports = { tools, shapeResult, compactTask, compactMeetings }

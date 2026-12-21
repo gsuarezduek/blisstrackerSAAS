@@ -52,6 +52,7 @@ backend/
       textSearch.test.js                  # búsqueda tolerante a tildes (backend): variantes de una palabra (lineales, por la regla de "una tilde por palabra" del español) y combinación de palabras con AND
       connectionCatalog.test.js           # estado de las fuentes de datos de un proyecto (active/expired/missing), el link de reconexión apunta a la app y no a OAuth, y el espejo con ConnectionsPanel.jsx del frontend
       mcpComposedTools.test.js            # tools que encadenan endpoints: el orden de los pasos de `task_log_done` (duración antes que fecha), qué devuelve cuando falla a mitad de camino, y el recorte de `list_projects`
+      mcpProjectMeetings.test.js          # `project_meetings_list`: paginado (10 por default), recorte para el agente (sin miembros/avatares, nombre del responsable de cada to-do, `status` del cronómetro, transcripción solo con `includeTranscript`) y errores que pasan tal cual
       mcpEosTools.test.js                 # tools `eos_*`: semana ISO / trimestre de hoy como default (incl. semana 53), `eos_scorecard_get` junta valores manuales y automáticos del año (y avisa si fallan las automáticas), filtro de `eos_issues_list`, y que no haya tools que escriban Visión/Personas/Evaluación
       transcription.service.test.js       # Reuniones: rotación de claves de transcripción (pasa a la siguiente por saldo/clave/límite/5xx, corta ante un 400, la clave que falló se enfría y va al final pero igual se prueba), ¿hay saldo? (alguna clave sana alcanza, el rate limit de Groq con "billing" en el texto no cuenta como sin saldo, caché 1 h vs 10 min, sonda única) y el orden de lib/speechToText.js (Groq 1-2-3 > OpenAI)
       tokenPurpose.test.js                # INVARIANTE: verifyToken acepta sólo tokens de sesión y rechaza mfaToken / state de OAuth / google-link / portal de cliente; oauthState ida y vuelta; tope de intentos del desafío de 2FA
@@ -89,6 +90,7 @@ backend/
       auth.test.js
       memberDeactivateEos.test.js         # desactivar y EOS: el listado solo trae lo abierto (rocas sin completar desde el trimestre actual, asuntos abiertos, to-dos sin hacer desde la semana actual), se pasa a la persona elegida o queda sin responsable (puesto vacante), sin el campo no se toca, no se le pasa a un inactivo ni a sí misma, reactivar no toca EOS
       eosAgentWrites.test.js              # EOS por MCP: agregar a las notas de la L10 y del mes (docKey con workspace, firma del agente con su nombre escapado, sin firma para una persona, validaciones, member → 403) y alta de asunto/roca/proceso con descripción
+      mcpEosReadAccess.test.js            # INVARIANTE: leer EOS por MCP (notas de la L10, reuniones trimestrales/anuales, notas del Scorecard) exige que la persona dueña del token sea admin/owner, con el token que firma el propio `mintInternalToken` (sin `role`): member/desactivado/no miembro → 403, bajar de admin a member corta en el acto, EOS apagado → 403 aunque sea admin
       starTask.test.js
       taskComments.test.js
       announcements.controller.test.js

@@ -63,4 +63,4 @@ async function callApi(identity, method, path, { query, body, agentName } = {}) 
   return { status: response.status, data: response.data }
 }
 
-module.exports = { callApi, sanitizeAgentName }
+module.exports = { callApi, sanitizeAgentName, mintInternalToken }
