@@ -213,12 +213,14 @@ frontend/
       youtubeTermsNote.test.jsx         # conexión de YouTube: linkea los YouTube ToS, la Google Privacy Policy y /privacidad en pestaña aparte (YouTube Developer Policy III.A.1)
       forgottenSessionReview.test.jsx   # aviso de sesión que quedó corriendo: nada si no hay, horas+minutos → minutos y pasa a la siguiente, no más de lo que corrió, "Estuvo bien así", "Ahora no" la saltea en la pestaña
       sessionExpiredModal.test.jsx      # reingreso sin salir de la pantalla: aparece al vencer con el email de la sesión, contraseña → destraba, 2FA, error visible, otra persona → recarga, "ir al login"
+      contentSaveIndicator.test.jsx     # indicador del autoguardado de la pieza: nada sin editar, Guardando…/Guardado, el error manda y Reintentar reintenta solo los fallidos
     pages/
       superadminWorkspaces.test.jsx     # SuperAdmin → Workspaces: orden por columna (los que nunca entraron al final), filtros "Para eliminar" / "Se marcarían" con su badge, y aviso del freno por retención
       dashboardOrder.test.js            # orden de Para hoy (pausadas primero, por fecha límite efectiva —dueDate o publicación— / más nuevas / más antiguas, y la preferencia vieja 'publish'), grupos del Backlog (el proyecto con el vencimiento más próximo primero) y dueUrgency (rojo/naranja, cuántas son piezas)
       realtimeLayout.test.jsx           # Actividad: personas antes que agentes y "Sin jornada hoy" al final, chips de agentes en la tarjeta de la persona, desglose de horas, lista compacta de agentes en reposo
       proyectosList.test.jsx            # listado de Proyectos: tarjeta como link, tres números + aviso de bloqueadas, "sin movimiento", agentes del equipo, la estrella no navega, vista de lista recordada, "Limpiar filtros" y conteo en los títulos
     hooks/
+      useDebouncedCommit.test.jsx       # autoguardado: debounce con Guardando→Guardado, un PATCH fallido no borra lo escrito y Reintentar lo manda, cerrar manda lo pendiente (y no dos veces si ya se estaba mandando), lo de afuera entra sin cambios propios, beforeunload con cambios sin guardar
       useRoles.test.js
 ```
 

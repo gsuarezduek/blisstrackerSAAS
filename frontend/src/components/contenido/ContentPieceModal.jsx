@@ -55,6 +55,27 @@ const TABS  = [
  * `initialTab` deja abrir el modal directo en una pestaña (la campana abre
  * "Comentarios" cuando el cliente escribió).
  */
+/**
+ * Estado del autoguardado de los campos de texto: "Guardando…", "Guardado" o
+ * "No se guardó · Reintentar" (reintenta todos los que fallaron).
+ */
+export function SaveIndicator({ saves }) {
+  const failed = saves.filter(s => s.state === 'error')
+  if (failed.length) {
+    return (
+      <span role="alert" className="text-xs text-red-600 dark:text-red-400">
+        No se guardó ·{' '}
+        <button type="button" onClick={() => failed.forEach(s => s.retry())} className="font-medium underline hover:no-underline">
+          Reintentar
+        </button>
+      </span>
+    )
+  }
+  if (saves.some(s => s.state === 'saving')) return <span className="text-xs text-gray-400 dark:text-gray-500">Guardando…</span>
+  if (saves.some(s => s.state === 'saved')) return <span className="text-xs text-gray-400 dark:text-gray-500">Guardado</span>
+  return null
+}
+
 export default function ContentPieceModal({ piece, members = [], clientContacts = [], canEdit, currentUserId, isAdmin, initialTab, onUpdate, onStar, onDelete, onPieceChanged, onClose }) {
   const [tab, setTab] = useState(() => (TABS.some(t => t.id === initialTab) ? initialTab : 'detalles'))
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -156,14 +177,18 @@ export default function ContentPieceModal({ piece, members = [], clientContacts 
     }
   }
 
-  const [title, setTitle] = useDebouncedCommit(piece.title, t => {
+  // Los campos de texto se guardan solos (useDebouncedCommit): lo pendiente se manda
+  // también al cerrar, y si un guardado falla el texto queda en el campo para
+  // reintentar (auditoría 6.5). `onUpdate` devuelve la promesa del PATCH.
+  const [title, setTitle, titleSave] = useDebouncedCommit(piece.title, t => {
     const clean = t.trim()
-    if (clean && clean !== piece.title) onUpdate(piece.id, { title: clean })
+    if (clean && clean !== piece.title) return onUpdate(piece.id, { title: clean })
   })
-  const [designDetails, setDesignDetails] = useDebouncedCommit(piece.designDetails ?? '', v => onUpdate(piece.id, { designDetails: v || null }))
-  const [copy, setCopy] = useDebouncedCommit(piece.copy ?? '', v => onUpdate(piece.id, { copy: v || null }))
-  const [hashtags, setHashtags] = useDebouncedCommit(piece.hashtags ?? '', v => onUpdate(piece.id, { hashtags: v || null }))
-  const [internalNotes, setInternalNotes] = useDebouncedCommit(piece.internalNotes ?? '', v => onUpdate(piece.id, { internalNotes: v || null }))
+  const [designDetails, setDesignDetails, designSave] = useDebouncedCommit(piece.designDetails ?? '', v => onUpdate(piece.id, { designDetails: v || null }))
+  const [copy, setCopy, copySave] = useDebouncedCommit(piece.copy ?? '', v => onUpdate(piece.id, { copy: v || null }))
+  const [hashtags, setHashtags, hashtagsSave] = useDebouncedCommit(piece.hashtags ?? '', v => onUpdate(piece.id, { hashtags: v || null }))
+  const [internalNotes, setInternalNotes, notesSave] = useDebouncedCommit(piece.internalNotes ?? '', v => onUpdate(piece.id, { internalNotes: v || null }))
+  const textSaves = [titleSave, designSave, copySave, hashtagsSave, notesSave]
 
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose() }
@@ -219,6 +244,7 @@ export default function ContentPieceModal({ piece, members = [], clientContacts 
             <div className="flex items-center gap-2 mt-1.5">
               <ContentStatusBadge status={piece.status} />
               <ContentNetworkChips networks={piece.networks} />
+              {canEdit && <SaveIndicator saves={textSaves} />}
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
