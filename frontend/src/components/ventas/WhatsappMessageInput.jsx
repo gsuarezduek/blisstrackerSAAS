@@ -1,7 +1,24 @@
 import { useRef, useState } from 'react'
 import WhatsappTemplateModal from './WhatsappTemplateModal'
-import { Paperclip, X } from 'lucide-react'
+import { Paperclip, Image as ImageIcon, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
+
+// En tablets y celulares un <input type="file"> sin `accept` abre el selector
+// de medios del sistema (Fotos/Video o Cámara) y no deja llegar a los
+// archivos: Android abre el explorador de archivos solo si el `accept` pide
+// tipos que no son medios, e iOS muestra "Explorar" en ese mismo caso. Por eso
+// en pantallas táctiles el clip pide documentos explícitamente y fotos/video
+// van por un botón aparte. En la compu el clip sigue aceptando cualquier cosa.
+const DOCUMENT_ACCEPT = [
+  'application/*', 'text/*', 'audio/*',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods',
+  '.txt', '.csv', '.rtf', '.zip', '.rar', '.mp3', '.m4a', '.ogg', '.opus',
+].join(',')
+const MEDIA_ACCEPT = 'image/*,video/*'
+
+function hasTouchScreen() {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(any-pointer: coarse)').matches
+}
 
 function fmtBytes(n) {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
@@ -22,6 +39,8 @@ export default function WhatsappMessageInput({ onSend, onSendMedia, onReopen, wi
   const [showReopen, setShowReopen] = useState(false)
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
+  const mediaInputRef = useRef(null)
+  const [touch] = useState(hasTouchScreen)
 
   async function handleSend() {
     if (sending || windowExpired) return
@@ -98,16 +117,46 @@ export default function WhatsappMessageInput({ onSend, onSendMedia, onReopen, wi
         </div>
       )}
       <div className="flex items-end gap-2">
-        <input ref={fileInputRef} type="file" onChange={handleFilePick} className="hidden" />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={touch ? DOCUMENT_ACCEPT : undefined}
+          onChange={handleFilePick}
+          className="hidden"
+          data-testid="wa-file-input"
+        />
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={sending}
           className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-full text-gray-400 hover:text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors"
-          title="Adjuntar archivo"
+          title={touch ? 'Adjuntar documento' : 'Adjuntar archivo'}
+          aria-label={touch ? 'Adjuntar documento' : 'Adjuntar archivo'}
         >
           <Icon as={Paperclip} size={16} />
         </button>
+        {touch && (
+          <>
+            <input
+              ref={mediaInputRef}
+              type="file"
+              accept={MEDIA_ACCEPT}
+              onChange={handleFilePick}
+              className="hidden"
+              data-testid="wa-media-input"
+            />
+            <button
+              type="button"
+              onClick={() => mediaInputRef.current?.click()}
+              disabled={sending}
+              className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-full text-gray-400 hover:text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors"
+              title="Foto o video"
+              aria-label="Foto o video"
+            >
+              <Icon as={ImageIcon} size={16} />
+            </button>
+          </>
+        )}
         <textarea
           ref={textareaRef}
           rows={1}

@@ -192,6 +192,7 @@ frontend/
     components/
       projectSituationCollab.test.jsx   # Situación colaborativa: "Editar" monta el editor de `situation:<id>`, anteriores sin editar, "+ Nueva hoja" la crea en el acto y "Listo" sin escribir la borra (solo si la creó este pedido), lo último del editor se muestra aunque el listado venga atrasado
       whatsappAttribution.test.jsx      # detalle de la atribución (clic del link / anuncio de Meta), catálogo con los orígenes nuevos, chip "Origen" de la conversación y su corrección manual
+      whatsappMessageInputTouch.test.jsx # input del chat de WhatsApp: en la compu un solo clip sin `accept`; en pantalla táctil el clip pide documentos (sin image/) y fotos/video van por un botón aparte
       teamTabDeactivate.test.jsx        # diálogo de desactivar: directo si no hay tareas ni nada en EOS, se abre con solo EOS y exige destino (o "sin responsable"), y elegir destino de tareas precarga el de EOS
       MetaAdAccountsManager.test.jsx    # sumar una segunda cuenta de Meta Ads (la conectada queda primera), bloqueo con monedas distintas y error del backend al guardar
       cardStatementImport.test.jsx      # "+ Cargar" → Tarjeta: pide la clave, muestra recordado/sugerido/crear item, manda lo corregido y respeta los grupos destildados
