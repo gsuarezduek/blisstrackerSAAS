@@ -538,8 +538,9 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
     >
       <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col">
 
-        {/* Header */}
-        <div className="px-5 pt-5 pb-4 border-b border-gray-100 dark:border-gray-700 flex-shrink-0">
+        {/* Header — scrollea solo si no entra (ej. una tarea con 20 subtareas); si no, quedaba cortada
+            sin forma de llegar a lo de abajo. El Body conserva un alto mínimo para los comentarios. */}
+        <div className="px-5 pt-5 pb-4 border-b border-gray-100 dark:border-gray-700 flex-shrink min-h-0 overflow-y-auto">
           <div className="flex items-start justify-between gap-3 mb-3">
             <div className="flex items-center gap-2 min-w-0">
               <p className="text-xs text-gray-400 dark:text-gray-500 truncate">{currentProject}</p>
@@ -951,7 +952,7 @@ export default function TaskCommentsModal({ task: taskProp, onClose, onCommentAd
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-[10rem] overflow-y-auto px-5 py-4 space-y-4">
           {loading && <LoadingSpinner size="sm" className="py-6" />}
           {!loading && comments.length === 0 && (
             <div className="text-center py-8">
