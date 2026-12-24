@@ -128,6 +128,18 @@ describe('groupConflicts — escenario MDZ (ES default + /en/ + /pt/)', () => {
     expect(hreflangIssues[0].urls.map(u => u.language).sort()).toEqual(['default', 'en'])
   })
 
+  it('cada idioma del hallazgo guarda sus candidatas por impresiones, para reemplazar una que ya redirige', () => {
+    const rows = [
+      row('mendoza airport car rental', `${BASE}/aeropuerto-viejo`, { impressions: 200 }),
+      row('mendoza airport car rental', `${BASE}/aeropuerto`,       { impressions: 150 }),
+      row('mendoza airport car rental', `${BASE}/en/airport`,       { impressions: 300 }),
+    ]
+    const [issue] = groupConflicts(rows).hreflangIssues
+    const es = issue.urls.find(u => u.language === 'default')
+    expect(es.url).toBe(`${BASE}/aeropuerto-viejo`)
+    expect(es.candidates).toEqual([`${BASE}/aeropuerto-viejo`, `${BASE}/aeropuerto`])
+  })
+
   it('detecta cannibalización same-language anidada dentro de un hallazgo de hreflang', () => {
     const rows = [
       row('aluguel de carros mendoza', `${BASE}/autos`,         { clicks: 5,  impressions: 200, position: 8 }), // default
@@ -226,6 +238,14 @@ describe('slugMatchScore — la marca en el slug no cuenta', () => {
   it('matchea el término de marca con cualquier separador', () => {
     expect(slugMatchScore(`${SITE}/mdz_rent_a_car/precios`, 'mdz', ['mdz rent a car'])).toBe(0)
     expect(slugMatchScore(`${SITE}/mdzrentacar/precios`, 'mdz', ['mdzrentacar'])).toBe(0)
+  })
+
+  it('el término confirmado junto matchea el slug separado, y al revés', () => {
+    // Por tokens, "mdzrentacar" no matcheaba "mdz-rent-a-car" y el slug seguía
+    // puntuando "rent" y "car" para una búsqueda que es solo la marca.
+    const url = `${SITE}/politica-de-cancelacion-mdz-rent-a-car/`
+    expect(slugMatchScore(url, 'mdz rent a car', ['mdzrentacar'])).toBe(0)
+    expect(slugMatchScore(`${SITE}/mdzrentacar/precios`, 'rent car', ['mdz rent a car'])).toBe(0)
   })
 
   it('no toca las palabras que SÍ son intención', () => {

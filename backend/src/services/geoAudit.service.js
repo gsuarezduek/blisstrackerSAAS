@@ -7,6 +7,7 @@ const { normalizeInternal, crawlSite } = require('../lib/siteCrawler')
 const { parseLooseJson } = require('../lib/jsonRepair')
 const { isOrgLikeSchema, missingSchemaTypes } = require('../lib/schemaOrgTypes')
 const { buildBusinessFacts, formatBusinessFactsBlock } = require('../lib/businessFacts')
+const { guardAuditFacts } = require('../lib/geoFactGuard')
 
 const { anthropic } = require('../lib/claude')
 
@@ -220,7 +221,15 @@ function extractPageData(html, url) {
     } catch {}
   })
 
-  $('script, style, nav, footer, header, aside, noscript').remove()
+  // El pie de página es donde casi todos los sitios ponen horarios, dirección y teléfono,
+  // y se borraba antes de armar el texto para la IA: por eso nunca vio el horario real
+  // (9 a 20 h) y escribió uno inventado (7-22 h, auditoría #477 del proyecto 2). Va aparte
+  // y acotado. `fullText` es la fuente contra la que geoFactGuard valida los datos duros
+  // de la respuesta: tiene que incluir header y footer.
+  $('script, style, noscript').remove()
+  const fullText   = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 30000)
+  const footerText = $('footer').text().replace(/\s+/g, ' ').trim().slice(0, 800)
+  $('nav, footer, header, aside').remove()
   const bodyText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 4000)
 
   // Open Graph / Twitter
@@ -248,7 +257,7 @@ function extractPageData(html, url) {
   return {
     title, description, canonical, langAttr, wordCount,
     isNoindex, isNofollow, likelySPA,
-    h1, h2, h3, bodyText,
+    h1, h2, h3, bodyText, fullText, footerText,
     schemas, schemaTypes, orgFields,
     hasAuthor, hasDates, latestDate,
     hasDynamicReviewWidget, dynamicWidgets: [...new Set(dynamicWidgets)],
@@ -442,6 +451,43 @@ Analizás el contenido de una página web y devolvés un análisis estructurado 
 
 IMPORTANTE: Responde ÚNICAMENTE con JSON válido, sin texto adicional, sin markdown, sin bloques de código. Solo el objeto JSON. El JSON debe ser estrictamente válido: sin comas colgantes antes de "}" o "]", con las comillas internas de los strings escapadas (\\"), y sin saltos de línea literales dentro de un string (usá \\n si hace falta).`
 
+// ¿Es la home (la raíz del sitio o de un idioma: /, /en/, /pt-br/)? Importa para qué
+// schemas tiene sentido proponer: Article es de las notas del blog, y en la home de un
+// negocio es un error (auditoría #477: proponía Article y <article> en la home comercial).
+function isHomePage(url) {
+  try {
+    const path = new URL(url).pathname.replace(/\/+$/, '')
+    return path === '' || /^\/[a-z]{2}(?:-[a-z]{2})?$/i.test(path)
+  } catch { return false }
+}
+
+const IMPORTANT_SCHEMA_TYPES = ['Organization', 'WebSite', 'Article', 'FAQPage', 'BreadcrumbList', 'LocalBusiness', 'Product']
+const HOME_EXCLUDED_SCHEMA_TYPES = ['Article', 'BreadcrumbList']
+
+// Los tipos que vale la pena señalar como ausentes en ESTA página, según su tipo.
+function importantSchemaTypesFor(url, list = IMPORTANT_SCHEMA_TYPES) {
+  return isHomePage(url) ? list.filter(t => !HOME_EXCLUDED_SCHEMA_TYPES.includes(t)) : list
+}
+
+/**
+ * Pasa la respuesta de la IA por geoFactGuard: horarios, tiempos, precios y cantidades
+ * que no figuran en el sitio (con su footer) ni en los datos del negocio se reemplazan
+ * por un placeholder. Lo usan el diagnóstico propio y el de un competidor.
+ */
+function guardAiFacts(result, site, { project = null, briefs = [] } = {}) {
+  const { pageData, extraPages = [], napRows = [] } = site
+  const sources = [
+    pageData.fullText, pageData.title, pageData.description,
+    ...extraPages.flatMap(p => [p.fullText, p.title, p.description]),
+    formatBusinessFactsBlock(buildBusinessFacts({ project: project || {}, briefs, napRows })),
+  ]
+  const guarded = guardAuditFacts(result, sources)
+  if (guarded.replaced.length) {
+    console.log(`[GeoAudit] ${guarded.replaced.length} dato(s) sin fuente reemplazado(s) por placeholder: ${guarded.replaced.map(r => `"${r.original}"`).join(', ')}`)
+  }
+  return guarded
+}
+
 function buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousRunContext = '', project = null, extraPages = [], napRows = [], briefs = []) {
   const blockedCitation = robotsData.citation.filter(c => c.blocked)
   const blockedTraining = robotsData.training.filter(c => c.blocked)
@@ -538,7 +584,7 @@ DATOS DEL SITIO:
 URL: ${url}
 ${pageData.isNoindex ? '⛔ NOINDEX DETECTADO: la página tiene meta robots noindex — ningún motor de búsqueda ni IA puede indexarla ni citarla. Este es el hallazgo más crítico posible.' : ''}
 ${pageData.likelySPA ? '⚠ POSIBLE SPA/CSR: el HTML inicial tiene muy poco contenido (<150 palabras, sin H1, sin schemas). El sitio podría renderizarse con JavaScript en el cliente, lo que impide que los crawlers de IA lean el contenido real.' : ''}
-${pageData.hasDynamicReviewWidget ? `⚠ WIDGETS DINÁMICOS DE RESEÑAS DETECTADOS: ${pageData.dynamicWidgets.join(', ')}. Estas reseñas son invisibles para crawlers de IA (y para este análisis estático). Aunque el sitio SÍ tiene reseñas, no son rastreables. La recomendación correcta es complementar con Schema.org Review/AggregateRating estático, NO reportar como "ausencia de testimonios".` : ''}
+${pageData.hasDynamicReviewWidget ? `⚠ WIDGETS DINÁMICOS DE RESEÑAS DETECTADOS: ${pageData.dynamicWidgets.join(', ')}. Estas reseñas son invisibles para crawlers de IA (y para este análisis estático). Aunque el sitio SÍ tiene reseñas, no son rastreables. NO lo reportes como "ausencia de testimonios"; la recomendación correcta es mostrar algunas reseñas reales como texto en el HTML (citadas, con nombre y fecha) y enlazar al perfil público donde viven. NO recomiendes AggregateRating ni Review (ver regla de reseñas abajo).` : ''}
 
 ═══ AUTORIDAD EXTERNA (fuente de terceros, no el HTML de esta página) ═══
 ${project?.domainRating != null
@@ -568,9 +614,13 @@ TWITTER CARD: ${pageData.twitterCard || 'no configurado'}
 CONTENIDO PRINCIPAL:
 ${pageData.bodyText}
 
+PIE DE PÁGINA (donde el sitio suele publicar horarios, dirección y contacto):
+${pageData.footerText || '(la página no tiene <footer> o está vacío)'}
+
 SCHEMAS JSON-LD: ${pageData.schemas.length} detectados
 Tipos presentes: ${pageData.schemaTypes.join(', ') || 'ninguno'}
-Tipos GEO importantes ausentes EN ESTA PÁGINA: ${missingSchemaTypes(pageData.schemaTypes, ['Organization','WebSite','Article','FAQPage','BreadcrumbList']).join(', ') || 'ninguno'}
+Tipos GEO importantes ausentes EN ESTA PÁGINA: ${missingSchemaTypes(pageData.schemaTypes, importantSchemaTypesFor(url, ['Organization','WebSite','Article','FAQPage','BreadcrumbList'])).join(', ') || 'ninguno'}
+${isHomePage(url) ? 'TIPO DE PÁGINA: es la HOME del sitio (página comercial del negocio). NO propongas Article, BlogPosting ni NewsArticle, ni envolver su contenido en <article>: esos tipos son para las notas del blog, no para la página principal de un negocio.' : ''}
 ${otherPagesSchemaNote}
 ${pageData.orgFields
   ? `Campos del schema Organization/LocalBusiness detectado (SOLO podés decir que un campo falta si acá dice "ausente" — no inventes otros campos faltantes, no tenés visibilidad de ningún otro):
@@ -620,7 +670,10 @@ Cada item debe combinar el problema con la acción concreta y el impacto esperad
 Cada item de "items" debe tratar UN solo problema de UN solo componente — nunca combines en un mismo item dos causas sin relación directa entre sí (ej. Domain Rating bajo es una señal externa de brandAuthority, y un schema ausente es una señal propia de schema; aunque ambos componentes den bajo, son hallazgos independientes con acciones independientes, así que van en items separados, no fusionados en un solo título/acción).
 NUNCA afirmes que un campo específico de un schema (logoUrl, email, sameAs, foundingDate, telephone, address, etc.) está ausente salvo que la sección "Campos del schema Organization/LocalBusiness" de arriba lo diga explícitamente — no tenés visibilidad real del JSON-LD campo por campo más allá de eso, así que inventar qué "falta" ahí es un dato falso, no una inferencia razonable. Si no hay esa sección, limitate a hablar del TIPO de schema (presente/ausente), nunca de sus propiedades internas.
 En negativeSignals, detectá señales que REDUCEN citabilidad: lenguaje excesivamente autopromocional, contenido escaso (<300 palabras), keyword stuffing, texto oculto, ausencia de autoría, fechas desactualizadas.
-NUNCA reportes como señal negativa contenido que podría ser un widget dinámico (reseñas, mapas, chat). Si hay widgets de reseñas dinámicos detectados, reportalos como oportunidad de mejora GEO (agregar Schema.org AggregateRating/Review estático), no como "sección vacía" o "ausencia de testimonios".
+NUNCA reportes como señal negativa contenido que podría ser un widget dinámico (reseñas, mapas, chat). Si hay widgets de reseñas dinámicos detectados, reportalos como oportunidad de mejora GEO (mostrar reseñas reales como texto rastreable y enlazar al perfil donde viven), no como "sección vacía" o "ausencia de testimonios".
+REGLA DE RESEÑAS: NUNCA recomiendes agregar AggregateRating, Review ni reviewCount. Google no muestra estrellas para reseñas que un negocio publica sobre sí mismo (LocalBusiness/Organization), y markup de reseñas que no se corresponde con datos visibles y verificables expone al sitio a una acción manual. El generador de Schema.org de esta herramienta tampoco los arma. Si el sitio ya tiene ese markup, no lo cuestiones ni lo amplíes.
+DATOS DE LA PÁGINA: además del bloque DATOS DEL NEGOCIO, vale lo que la página publica textualmente (contenido principal y pie de página de arriba): podés citarlo tal cual, sin redondearlo ni completarlo. Un horario, un tiempo de entrega, un precio o una cantidad que no esté en ninguno de los dos va como placeholder ({{HORARIO}}, {{TIEMPO}}, {{PRECIO}}, {{CANTIDAD}}).
+FUENTES EXTERNAS: no nombres organismos, instituciones, medios ni sitios externos concretos (ni sus siglas) como fuente a citar o enlazar, salvo que ya aparezcan en los links externos o en el contenido de la página. Elegir la fuente oficial correcta requiere verificarla, y una equivocada daña la credibilidad que se busca ganar: si corresponde citar una fuente, escribí {{FUENTE_OFICIAL}} y describí qué tipo de fuente hace falta (ej. "el organismo que emite el permiso").
 Si no detectás señales negativas, devolvé negativeSignals: [].`
 }
 
@@ -808,12 +861,15 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
     await setStep(auditId, 'Analizando con IA (esto puede tardar unos segundos)…')
     const previousRunContext = await buildPreviousRunContext(projectId, workspaceId, auditId)
     const prompt = buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousRunContext, project, extraPages, napRows, briefs)
-    const { result, totalTokens } = await analyzeWithAi(prompt, { workspaceId, userId, logTag: `audit ${auditId}` })
+    const { result: aiResult, totalTokens } = await analyzeWithAi(prompt, { workspaceId, userId, logTag: `audit ${auditId}` })
+    const { replaced: factGuardReplaced, ...result } = guardAiFacts(aiResult, site, { project, briefs })
 
     const { score, components, items, negativeSignals } = result
 
-    // Enrich rawData with page metadata needed for schema generation
-    const IMPORTANT_SCHEMA_TYPES = ['Organization', 'WebSite', 'Article', 'FAQPage', 'BreadcrumbList', 'LocalBusiness', 'Product']
+    // Enrich rawData with page metadata needed for schema generation. En la home no se
+    // cuentan Article ni BreadcrumbList como faltantes: el generador de Schema.org los
+    // proponía para la página principal de un negocio.
+    const IMPORTANT_FOR_PAGE = importantSchemaTypesFor(url)
     const schemasPresent = pageData.schemaTypes ?? []
     const schemasAnyPage = [...new Set([...schemasPresent, ...extraPages.flatMap(p => p.schemaTypes ?? [])])]
     // `schemasMissing` sigue acotado al home (hay audits viejos guardados con ese campo y
@@ -822,8 +878,8 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
     // proponía crear Article/BreadcrumbList/FAQPage porque no estaban en el home, aunque
     // estuvieran en las notas y en las internas — y un LocalBusiness que ya existía como
     // AutoRental.
-    const schemasMissing        = missingSchemaTypes(schemasPresent, IMPORTANT_SCHEMA_TYPES)
-    const schemasMissingAnyPage = missingSchemaTypes(schemasAnyPage, IMPORTANT_SCHEMA_TYPES)
+    const schemasMissing        = missingSchemaTypes(schemasPresent, IMPORTANT_FOR_PAGE)
+    const schemasMissingAnyPage = missingSchemaTypes(schemasAnyPage, IMPORTANT_FOR_PAGE)
     const enrichedRaw = JSON.stringify({
       ...result,
       schemasPresent,
@@ -849,6 +905,9 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
       llmsTxtExists: llmsData.exists,
       // Señales on-page sin IA, en la misma forma que las del análisis de un competidor.
       signals: computeGeoSignals(site),
+      // Lo que geoFactGuard reemplazó por placeholder (dato duro sin fuente): queda a la
+      // vista para auditar si el filtro se pasa o se queda corto.
+      factGuardReplaced,
     })
 
     // 7. Save completed result
@@ -926,4 +985,4 @@ async function runAllMonthlyGeoAudits() {
   console.log(`[GeoAudit] ${done}/${projects.length} audits completados.`)
 }
 
-module.exports = { runGeoAnalysis, runAllMonthlyGeoAudits, collectSiteData, computeGeoSignals, analyzeWithAi, componentColumns, flattenJsonLd, extractPageData, pickExtraSeeds, fetchRecentBlogPostUrl, buildPrompt }
+module.exports = { runGeoAnalysis, runAllMonthlyGeoAudits, collectSiteData, computeGeoSignals, analyzeWithAi, componentColumns, flattenJsonLd, extractPageData, pickExtraSeeds, fetchRecentBlogPostUrl, buildPrompt, guardAiFacts, isHomePage, importantSchemaTypesFor }

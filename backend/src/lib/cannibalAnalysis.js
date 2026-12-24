@@ -121,8 +121,11 @@ function significantTerms(query) {
   )]
 }
 
-// Un término de marca escrito en un slug puede venir con cualquier separador
-// ("mdz-rent-a-car", "mdz_rent_a_car"), así que se busca por tokens.
+// Un término de marca escrito en un slug puede venir con cualquier separador o sin
+// ninguno ("mdz-rent-a-car", "mdz_rent_a_car", "mdzrentacar"), y el término confirmado
+// también ("mdzrentacar" o "mdz rent a car"): se busca letra por letra admitiendo un
+// separador entre cada una. Por tokens no alcanzaba — con "mdzrentacar" confirmado, el
+// slug "/politica-de-cancelacion-mdz-rent-a-car/" seguía puntuando "rent" y "car".
 function brandTermRegex(term) {
   const tokens = String(term || '')
     .toLowerCase()
@@ -130,7 +133,7 @@ function brandTermRegex(term) {
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
   if (tokens.length === 0) return null
-  return new RegExp(tokens.join('[^a-z0-9]*'), 'g')
+  return new RegExp(tokens.join('').split('').join('[^a-z0-9]*'), 'g')
 }
 
 /**
@@ -171,6 +174,10 @@ function slugMatchScore(url, query, brandTerms = []) {
 //
 // Nota: con este piso, "si una URL se lleva >90% de las impresiones no hay conflicto"
 // sale solo — todas las demás quedan por debajo del 10% y no llegan a 2 competidoras.
+// Cuántas URLs por idioma se guardan como posibles representantes de un hallazgo de
+// hreflang (ver groupConflicts y verifyHreflangIssues).
+const HREFLANG_CANDIDATES = 3
+
 const MIN_URL_SHARE       = 0.10 // 10% de las impresiones de la keyword
 const MIN_URL_IMPRESSIONS = 5    // piso absoluto, para keywords de bajo volumen
 
@@ -454,12 +461,18 @@ function groupConflicts(rows, { protectedUrls = [], languageFilter = null, langu
         query,
         totalImpressions,
         urls: realLangs.map(l => {
-          const top = [...l.langUrls].sort((a, b) => b.impressions - a.impressions)[0]
+          const sortedLang = [...l.langUrls].sort((a, b) => b.impressions - a.impressions)
+          const top = sortedLang[0]
           return {
             url: top.url, language: top.language, clicks: top.clicks, impressions: top.impressions,
             position: top.position != null ? Math.round(top.position * 10) / 10 : null,
             share: totalImpressions > 0 ? Math.round((l.impressions / totalImpressions) * 100) / 100 : 0,
             urlsInLanguage: l.langUrls.length,
+            // Las que pueden representar al idioma si la de más impresiones ya no está
+            // (redirige, 404, noindex): la verificación en vivo elige la primera viva.
+            // Sin esto, una URL redirigida quedaba como la versión del idioma, no se podía
+            // leer y el hallazgo salía "sin verificar" (reporte #23 del proyecto 2).
+            candidates: sortedLang.slice(0, HREFLANG_CANDIDATES).map(u => u.url),
           }
         }),
         suggestion: 'Google está devolviendo URLs de distinto idioma para la misma búsqueda. Revisar el emparejamiento hreflang entre estas versiones.',
@@ -485,6 +498,7 @@ function groupConflicts(rows, { protectedUrls = [], languageFilter = null, langu
 
 module.exports = {
   KNOWN_LANGS,
+  HREFLANG_CANDIDATES,
   MIN_URL_SHARE,
   MIN_URL_IMPRESSIONS,
   competingThreshold,

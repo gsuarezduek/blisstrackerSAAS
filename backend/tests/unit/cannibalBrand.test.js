@@ -99,6 +99,45 @@ describe('isBrandQuery', () => {
   it('quita primero los términos largos (un término corto no tapa al largo)', () => {
     expect(isBrandQuery('mdz rent a car', ['car', 'mdz rent a car'])).toBe(true)
   })
+
+  // Caso reportado: con solo "mdzrentacar" confirmado, "mdz rent a car" (565 imp.) salía
+  // como conflicto en es/en/pt/default y en el plan de acción.
+  it('la marca escrita junta o separada es la misma, en cualquier sentido', () => {
+    expect(isBrandQuery('mdz rent a car', ['mdzrentacar'])).toBe(true)
+    expect(isBrandQuery('MDZ  Rent-a-Car', ['mdzrentacar'])).toBe(true)
+    expect(isBrandQuery('mdz rentacar', ['mdzrentacar'])).toBe(true)
+    expect(isBrandQuery('mdzrentacar', ['mdz rent a car'])).toBe(true)
+    expect(isBrandQuery('mdz rentacar', ['mdz rent a car'])).toBe(true)
+  })
+
+  it('junta o separada, sigue exigiendo que no quede intención propia', () => {
+    expect(isBrandQuery('mdz rent a car aeropuerto', ['mdzrentacar'])).toBe(false)
+    expect(isBrandQuery('mdzrentacar mendoza airport', ['mdz rent a car'])).toBe(false)
+  })
+
+  it('"mdz" sola nunca es marca: un término no se come un pedazo de palabra', () => {
+    expect(isBrandQuery('mdz', ['mdzrentacar'])).toBe(false)
+    expect(isBrandQuery('mdz', ['mdz rent a car'])).toBe(false)
+    expect(isBrandQuery('alquiler autos mdz', ['mdzrentacar'])).toBe(false)
+    // palabras enteras: "mdzrentacarmendoza" no contiene la marca como palabra
+    expect(isBrandQuery('mdzrentacarx', ['mdzrentacar'])).toBe(false)
+  })
+})
+
+describe('suggestBrandTerms — lo ya cubierto no se vuelve a sugerir', () => {
+  const rows = [
+    { query: 'mdz rent a car', impressions: 565 },
+    { query: 'mdzrentacar', impressions: 40 },
+    { query: 'mdz rent a car aeropuerto', impressions: 30 },
+  ]
+
+  it('con "mdzrentacar" confirmado no pide confirmar "mdz rent a car"', () => {
+    const terms = suggestBrandTerms(rows, { ...PROJECT, existing: ['mdzrentacar'] }).map(s => s.term)
+    expect(terms).not.toContain('mdz rent a car')
+    expect(terms).not.toContain('mdzrentacar')
+    // con intención propia no es marca, así que sí se puede ofrecer
+    expect(terms).toContain('mdz rent a car aeropuerto')
+  })
 })
 
 describe('splitBrandConflicts', () => {

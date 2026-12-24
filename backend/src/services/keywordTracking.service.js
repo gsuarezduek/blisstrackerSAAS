@@ -84,8 +84,16 @@ async function saveMonthKeywordRankings(projectId, workspaceId, month) {
     rowMap[r.keys[0].toLowerCase()] = r
   }
 
+  // Qué URL rankea cada keyword: el plan de acción la necesita para decir en qué página
+  // actuar. Best-effort: si falla, se guardan las métricas igual y la URL queda null.
+  const pagesByQuery = await fetchTopPages(accessToken, siteUrl, {
+    startDate, endDate, country, queries: tracked.map(k => k.query), projectId,
+  })
+
   for (const kw of tracked) {
     const row = rowMap[kw.query.toLowerCase()]
+    const pages = pagesByQuery.get(kw.query.toLowerCase()) ?? null
+    const pageFields = pages ? { topPage: pages.topPage, pageCount: pages.pageCount } : {}
     await prisma.keywordRanking.upsert({
       where: { trackedKeywordId_month: { trackedKeywordId: kw.id, month } },
       create: {
@@ -97,15 +105,65 @@ async function saveMonthKeywordRankings(projectId, workspaceId, month) {
         impressions: row ? Math.round(row.impressions)  : 0,
         ctr:         row ? row.ctr                      : 0,
         position:    row ? row.position                 : 0,
+        ...pageFields,
       },
       update: {
         clicks:      row ? Math.round(row.clicks)      : 0,
         impressions: row ? Math.round(row.impressions)  : 0,
         ctr:         row ? row.ctr                      : 0,
         position:    row ? row.position                 : 0,
+        ...pageFields,
       },
     })
   }
+}
+
+// Las keywords se piden por regex exacta de a tandas: el filtro de Search Console tiene
+// un largo máximo y una sola expresión con 100 keywords no entra.
+const TOP_PAGE_BATCH = 20
+
+function escapeRe2(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Por cada keyword trackeada, la URL con más impresiones en el período y en cuántas URLs
+ * distintas apareció. Consulta query+page filtrada a esas keywords (no el top 100 general:
+ * con la dimensión page las filas se multiplican y las keywords chicas quedaban afuera).
+ *
+ * @returns {Promise<Map<string, {topPage: string, pageCount: number}>>} query en minúscula → datos
+ */
+async function fetchTopPages(accessToken, siteUrl, { startDate, endDate, country, queries, projectId }) {
+  const out = new Map()
+  const unique = [...new Set(queries.map(q => q.toLowerCase()))]
+  for (let i = 0; i < unique.length; i += TOP_PAGE_BATCH) {
+    const batch = unique.slice(i, i + TOP_PAGE_BATCH)
+    const filters = [{ dimension: 'query', operator: 'includingRegex', expression: `(?i)^(${batch.map(escapeRe2).join('|')})$` }]
+    if (country !== 'all') filters.push({ dimension: 'country', operator: 'equals', expression: country })
+    let rows = []
+    try {
+      rows = await querySearchConsole(accessToken, siteUrl, {
+        startDate, endDate, type: 'web',
+        dimensions: ['query', 'page'],
+        rowLimit: 1000,
+        dimensionFilterGroups: [{ filters }],
+      })
+    } catch (err) {
+      console.error(`[KeywordTracking] No se pudo leer la URL que rankea (proyecto ${projectId}):`, err.message)
+      continue
+    }
+    const acc = new Map()
+    for (const r of rows ?? []) {
+      const q = String(r.keys[0]).toLowerCase()
+      if (!acc.has(q)) acc.set(q, [])
+      acc.get(q).push({ page: r.keys[1], impressions: r.impressions || 0 })
+    }
+    for (const [q, pages] of acc) {
+      pages.sort((a, b) => b.impressions - a.impressions)
+      out.set(q, { topPage: pages[0].page, pageCount: pages.length })
+    }
+  }
+  return out
 }
 
 // ─── Análisis IA (SKILL.md) ───────────────────────────────────────────────────
@@ -279,6 +337,7 @@ async function saveAllKeywordRankings() {
 
 module.exports = {
   saveMonthKeywordRankings,
+  fetchTopPages,
   generateKeywordAnalysis,
   saveAllKeywordRankings,
   saveCurrentMonthKeywordRankings,

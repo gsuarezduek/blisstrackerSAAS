@@ -76,7 +76,6 @@ function suggestBrandTerms(rows = [], { projectName, websiteUrl, existing = [] }
   const anchors = nameTokens.filter(t => !GENERIC_TOKENS.has(t) && t.length >= 3)
   if (anchors.length === 0) return []
 
-  const already = new Set(existing.map(normalize))
   const byTerm = new Map()
 
   for (const row of rows) {
@@ -86,7 +85,10 @@ function suggestBrandTerms(rows = [], { projectName, websiteUrl, existing = [] }
     // o el dominio escrito junto ("mdzrentacar").
     const mentions = anchors.some(a => q.split(' ').includes(a) || q.replace(/ /g, '').includes(a))
     if (!mentions) continue
-    if (already.has(q)) continue
+    // Ya cubierto por lo confirmado — incluida la misma marca escrita con otros espacios
+    // ("mdz rent a car" con "mdzrentacar" confirmado): sugerirla sería pedir confirmar
+    // algo que ya se trata como marca.
+    if (isBrandQuery(q, existing)) continue
 
     const entry = byTerm.get(q) || { term: q, impressions: 0 }
     entry.impressions += row.impressions || 0
@@ -126,15 +128,43 @@ function suggestBrandTerms(rows = [], { projectName, websiteUrl, existing = [] }
  */
 function isBrandQuery(query, brandTerms = []) {
   if (!brandTerms.length) return false
-  let rest = ` ${normalize(query)} `
-  if (rest.trim() === '') return false
+  let tokens = normalize(query).split(' ').filter(Boolean)
+  if (tokens.length === 0) return false
 
   // Se quitan primero los términos más largos: si están cargados "mdz rent a car" y
   // "car", sacar el corto antes dejaría la frase sin poder matchear el largo.
-  for (const term of [...brandTerms].map(normalize).filter(Boolean).sort((a, b) => b.length - a.length)) {
-    rest = rest.split(` ${term} `).join(' ')
+  const compacts = [...new Set(brandTerms.map(t => normalize(t).replace(/ /g, '')).filter(Boolean))]
+    .sort((a, b) => b.length - a.length)
+  for (const compact of compacts) tokens = stripCompactTerm(tokens, compact)
+  return significantTerms(tokens.join(' ')).length === 0
+}
+
+/**
+ * Saca de la búsqueda cada tramo de palabras SEGUIDAS que, pegadas, forman el término.
+ *
+ * La misma marca se escribe junta y separada: con "mdzrentacar" confirmado, la búsqueda
+ * "mdz rent a car" (la de más volumen del proyecto que lo reportó) seguía saliendo como
+ * conflicto en todos los idiomas y en el plan de acción, porque se comparaba la frase
+ * con sus espacios. Comparar sin espacios lo resuelve, pero respetando palabras ENTERAS:
+ * un término nunca se come un pedazo de palabra, así que "mdz" sola no matchea
+ * "mdzrentacar" — y sigue siendo lo que es, el código del aeropuerto.
+ */
+function stripCompactTerm(tokens, compact) {
+  const out = []
+  let i = 0
+  while (i < tokens.length) {
+    let joined = ''
+    let end = -1
+    for (let j = i; j < tokens.length; j++) {
+      joined += tokens[j]
+      if (joined === compact) { end = j; break }
+      if (!compact.startsWith(joined)) break
+    }
+    if (end >= 0) { i = end + 1; continue }
+    out.push(tokens[i])
+    i++
   }
-  return significantTerms(rest).length === 0
+  return out
 }
 
 /**

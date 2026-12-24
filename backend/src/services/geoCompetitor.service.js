@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma')
 const {
-  collectSiteData, computeGeoSignals, analyzeWithAi, componentColumns, buildPrompt,
+  collectSiteData, computeGeoSignals, analyzeWithAi, componentColumns, buildPrompt, guardAiFacts,
 } = require('./geoAudit.service')
 const { normalizeSiteUrl } = require('../lib/geoCompetitorUrl')
 
@@ -67,7 +67,10 @@ async function runCompetitorAnalysis(id, { workspaceId, projectId, userId, url, 
       url, pageData, robotsData, llmsData, aiDiscovery, '',
       { name: competitorName, websiteUrl: url }, extraPages, napRows, [],
     )
-    const { result, totalTokens } = await analyzeWithAi(prompt, { workspaceId, userId, logTag })
+    const { result: aiResult, totalTokens } = await analyzeWithAi(prompt, { workspaceId, userId, logTag })
+    // Mismo filtro que el diagnóstico propio: un dato duro del competidor que no está en
+    // su sitio es igual de inventado.
+    const result = guardAiFacts(aiResult, site, { project: { name: competitorName, websiteUrl: url } })
 
     await setStep(id, 'Guardando resultados…')
     await prisma.geoCompetitorAudit.update({

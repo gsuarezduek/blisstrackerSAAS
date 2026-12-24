@@ -242,6 +242,11 @@ function ConflictCard({ conflict, expanded, onToggle, onResolve }) {
                 {recommendation.mainUrl?.replace(/^https?:\/\/[^/]+/, '') || recommendation.mainUrl}
                 {' '}<span className="text-gray-400 dark:text-gray-500">({recommendation.mainUrlReason})</span>
               </p>
+              {/* La principal que se proponía antes ya redirige / no existe: se eligió otra
+                  entre las vivas (reconcileRecommendation en el backend). */}
+              {recommendation.mainUrlNote && (
+                <p className="text-gray-400 dark:text-gray-500 italic">{recommendation.mainUrlNote}</p>
+              )}
               <ol className="list-decimal list-inside space-y-1">
                 {recommendation.steps?.map((step, i) => (
                   <li key={i} className="text-gray-500 dark:text-gray-400">{step}</li>
@@ -348,7 +353,27 @@ export default function CanibalizacionTab({ projectId }) {
   const [showBrandModal, setShowBrandModal] = useState(false)
   const [showBrandQueries, setShowBrandQueries] = useState(false)
   const [undoing,        setUndoing]        = useState(false)
+  const [brandHint,      setBrandHint]      = useState(null)   // sugerencias de marca sin confirmar
   const pollRef = useRef(null)
+
+  // ── Sugerencias de marca pendientes ───────────────────────────────────────────
+  // Hasta que alguien confirma un término, sus búsquedas se analizan como canibalización
+  // (el caso reportado: "mdz rent a car", 565 imp., salía como conflicto en cuatro
+  // idiomas y en Prioridades con la sugerencia esperando adentro del modal). El aviso
+  // solo invita a revisarlas: nada se confirma solo. Las dudosas no cuentan — una
+  // palabra suelta que también es genérica no amerita un aviso.
+  useEffect(() => {
+    if (!projectId) return
+    loadBrandHint()
+  }, [projectId])
+
+  async function loadBrandHint() {
+    try {
+      const { data } = await api.get(`/marketing/projects/${projectId}/cannibal/brand-terms?suggest=1`)
+      const pending = (data.suggestions ?? []).filter(s => !s.doubtful)
+      setBrandHint(pending.length ? { count: pending.length, top: pending[0] } : null)
+    } catch { setBrandHint(null) } // carga en segundo plano: sin aviso, nada más
+  }
 
   // ── Cargar lista de reportes ────────────────────────────────────────────────
   useEffect(() => {
@@ -576,8 +601,27 @@ export default function CanibalizacionTab({ projectId }) {
           onClose={() => setShowBrandModal(false)}
           // La clasificación de marca se recalcula en cada lectura, así que basta con
           // volver a pedir el reporte para que el cambio se vea.
-          onSaved={() => { if (activeReport?.id) loadReport(activeReport.id) }}
+          onSaved={() => { if (activeReport?.id) loadReport(activeReport.id); loadBrandHint() }}
         />
+      )}
+
+      {brandHint && (
+        <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+          <Icon as={Tag} size={16} className="flex-shrink-0 mt-0.5" />
+          <p className="flex-1">
+            {brandHint.count === 1
+              ? 'Hay 1 búsqueda que parece de tu marca y no está confirmada'
+              : `Hay ${brandHint.count} búsquedas que parecen de tu marca y no están confirmadas`}
+            {' '}(la de más volumen: <strong>"{brandHint.top.term}"</strong>, {brandHint.top.impressions.toLocaleString('es-AR')} imp.).
+            Mientras no las confirmes se analizan como canibalización.
+          </p>
+          <button
+            onClick={() => setShowBrandModal(true)}
+            className="flex-shrink-0 text-xs font-semibold underline hover:text-amber-900 dark:hover:text-amber-200"
+          >
+            Revisar
+          </button>
+        </div>
       )}
 
       {/* Estado running */}
@@ -873,7 +917,7 @@ export default function CanibalizacionTab({ projectId }) {
                     {/* Observaciones que NO son errores: declara el idioma pero hacia otra
                         URL (no son par de traducción), o la página canonicaliza a otra y
                         por eso no se le exige hreflang. Van separadas a propósito. */}
-                    {(issue.notes?.length > 0 || issue.skipped?.length > 0) && (
+                    {(issue.notes?.length > 0 || issue.skipped?.length > 0 || issue.excluded?.length > 0) && (
                       <ul className="mt-1.5 space-y-0.5">
                         {(issue.notes ?? []).map((n, i) => (
                           <li key={`n${i}`} className="text-[11px] text-gray-400">
@@ -885,12 +929,19 @@ export default function CanibalizacionTab({ projectId }) {
                             {sk.url.replace(/^https?:\/\/[^/]+/, '') || '/'}: {sk.reason}
                           </li>
                         ))}
+                        {/* No se tomó como versión de su idioma: ya redirige / no existe /
+                            está noindex. Se comparó la siguiente del mismo idioma. */}
+                        {(issue.excluded ?? []).map((ex, i) => (
+                          <li key={`x${i}`} className="text-[11px] text-gray-400">
+                            {ex.url.replace(/^https?:\/\/[^/]+/, '') || '/'}: {ex.reason} — no se tomó como versión de su idioma
+                          </li>
+                        ))}
                       </ul>
                     )}
                     {issue.verified === false && (
                       <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1 inline-flex items-start gap-1">
                         <Icon as={AlertTriangle} size={12} className="flex-shrink-0 mt-0.5" />
-                        Sin verificar en vivo: no se pudieron leer las etiquetas de estas páginas.
+                        Error de lectura, no un problema de hreflang: no se pudieron leer las etiquetas de estas páginas en vivo (se reintentó una vez).
                       </p>
                     )}
                   </div>

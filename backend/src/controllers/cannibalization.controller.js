@@ -3,7 +3,7 @@ const { runCannibalizationAnalysis } = require('../services/cannibalization.serv
 const { canWrite } = require('../lib/projectAccess')
 const { summarizeConflicts } = require('../lib/cannibalAnalysis')
 const { ACTIONS, splitByResolution, publicResolution } = require('../lib/cannibalResolution')
-const { splitByLive } = require('../lib/cannibalLive')
+const { splitByLive, reconcileRecommendation } = require('../lib/cannibalLive')
 const { splitBrandConflicts, suggestBrandTerms } = require('../lib/cannibalBrand')
 const { requestAgentId, requestAgentName } = require('./tasks/_shared')
 
@@ -121,6 +121,11 @@ async function getReport(req, res, next) {
     })
     let brandTerms = []
     try { brandTerms = JSON.parse(brandProject?.cannibalBrandTerms || '[]') } catch { /* ignore */ }
+    // Los pasos de acción se rearman con el estado en vivo ya guardado en cada URL: así un
+    // reporte anterior a ese cambio deja de recomendar un 301 sobre una URL que ya da 301
+    // sin tener que re-correr el análisis (ver reconcileRecommendation).
+    conflicts = conflicts.map(c => reconcileRecommendation(c, { brandTerms }))
+
     const { conflicts: nonBrand, brandQueries } = splitBrandConflicts(conflicts, {
       brandTerms, brandUrl: brandProject?.cannibalBrandUrl ?? null,
     })

@@ -159,3 +159,67 @@ describe('buildPrompt — AUTORÍA se agrega entre el home y las páginas extra 
     expect(prompt).toMatch(/AUTORÍA: detectada/)
   })
 })
+
+// Auditoría GEO #477 del proyecto 2 (home de mdzrentacar.com): inventó un horario que el
+// sitio publica en el footer, propuso Article en la home, recomendó AggregateRating y
+// sugirió enlazar a un organismo equivocado.
+describe('buildPrompt / extractPageData — datos reales y lo que no se propone', () => {
+  const {
+    isHomePage, importantSchemaTypesFor, guardAiFacts,
+  } = require('../../src/services/geoAudit.service')
+  const robotsData = { citation: [], training: [] }
+  const llmsData = { exists: false, content: '' }
+  const aiDiscovery = { sitemap: { exists: true, status: 200 } }
+  const HTML = `<html><head><title>MDZ</title></head><body>
+    <header>Menú</header><main><h1>Alquiler de autos en Mendoza</h1><p>Retiro en el aeropuerto.</p></main>
+    <footer>Oficina: Av. Siempreviva 742 · Lunes a domingo de 9 a 20 hs</footer></body></html>`
+
+  it('el footer llega a la IA y al texto completo, aunque no al contenido principal', () => {
+    const page = extractPageData(HTML, 'https://mdzrentacar.com/')
+    expect(page.bodyText).not.toMatch(/9 a 20/)
+    expect(page.footerText).toMatch(/de 9 a 20 hs/)
+    expect(page.fullText).toMatch(/de 9 a 20 hs/)
+    const prompt = buildPrompt('https://mdzrentacar.com/', page, robotsData, llmsData, aiDiscovery)
+    expect(prompt).toMatch(/PIE DE PÁGINA[^\n]*\n[^\n]*de 9 a 20 hs/)
+  })
+
+  it('reconoce la home, también la de cada idioma', () => {
+    expect(isHomePage('https://mdzrentacar.com/')).toBe(true)
+    expect(isHomePage('https://mdzrentacar.com/en/')).toBe(true)
+    expect(isHomePage('https://mdzrentacar.com/pt-br')).toBe(true)
+    expect(isHomePage('https://mdzrentacar.com/blog/una-nota/')).toBe(false)
+    expect(isHomePage('https://mdzrentacar.com/alquiler-auto-mendoza-aeropuerto/')).toBe(false)
+  })
+
+  it('en la home no se señala Article como faltante, en una nota sí', () => {
+    expect(importantSchemaTypesFor('https://mdzrentacar.com/')).not.toContain('Article')
+    expect(importantSchemaTypesFor('https://mdzrentacar.com/blog/nota/')).toContain('Article')
+    const page = extractPageData(HTML, 'https://mdzrentacar.com/')
+    const prompt = buildPrompt('https://mdzrentacar.com/', page, robotsData, llmsData, aiDiscovery)
+    expect(prompt).toMatch(/ausentes EN ESTA PÁGINA: (?!.*Article)/)
+    expect(prompt).toMatch(/es la HOME del sitio/)
+  })
+
+  it('prohíbe recomendar AggregateRating/Review y nombrar fuentes externas sin verificar', () => {
+    const page = extractPageData(HTML, 'https://mdzrentacar.com/')
+    const prompt = buildPrompt('https://mdzrentacar.com/', page, robotsData, llmsData, aiDiscovery)
+    expect(prompt).toMatch(/NUNCA recomiendes agregar AggregateRating, Review ni reviewCount/)
+    expect(prompt).not.toMatch(/complementar con Schema\.org Review\/AggregateRating/)
+    expect(prompt).not.toMatch(/agregar Schema\.org AggregateRating\/Review estático/)
+    expect(prompt).toMatch(/\{\{FUENTE_OFICIAL\}\}/)
+  })
+
+  it('guardAiFacts conserva el horario real del footer y reemplaza el inventado', () => {
+    const page = extractPageData(HTML, 'https://mdzrentacar.com/')
+    const site = { pageData: page, extraPages: [], napRows: [] }
+    const out = guardAiFacts({
+      items: [
+        { action: 'Publicá los horarios (7-22 h, 365 días) y el tiempo de entrega (10-15 min).' },
+        { action: 'Repetí el horario 9 a 20 hs en el hero.' },
+      ],
+      negativeSignals: [],
+    }, site)
+    expect(out.items[0].action).toBe('Publicá los horarios ({{HORARIO}}, {{HORARIO}}) y el tiempo de entrega ({{TIEMPO}}).')
+    expect(out.items[1].action).toBe('Repetí el horario 9 a 20 hs en el hero.')
+  })
+})

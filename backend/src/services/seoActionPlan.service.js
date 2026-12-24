@@ -2,6 +2,8 @@ const prisma = require('../lib/prisma')
 const { DEFAULT_TZ } = require('../utils/dates')
 const { splitByResolution } = require('../lib/cannibalResolution')
 const { splitByLive } = require('../lib/cannibalLive')
+const { splitBrandConflicts } = require('../lib/cannibalBrand')
+const { keywordPushItem } = require('../lib/keywordPushAdvice')
 
 const PRIORITY_WEIGHT = { high: 3, medium: 2, low: 1 }
 
@@ -51,7 +53,7 @@ function extractTerms(texts) {
 async function computeSeoActionItems({ projectId, workspaceId }) {
   const month = currentMonthStr()
 
-  const project = await prisma.project.findFirst({ where: { id: projectId, workspaceId }, select: { id: true, name: true } })
+  const project = await prisma.project.findFirst({ where: { id: projectId, workspaceId }, select: { id: true, name: true, cannibalBrandTerms: true } })
   if (!project) return null
 
   const [geoAudit, cannibal, psMobile, psDesktop, kwRankings, brief, cannibalResolutions, lostLinks] = await Promise.all([
@@ -77,7 +79,7 @@ async function computeSeoActionItems({ projectId, workspaceId }) {
     }),
     prisma.keywordRanking.findMany({
       where: { projectId, workspaceId, month, position: { gte: 3.5, lte: 20 } },
-      select: { position: true, impressions: true, clicks: true, trackedKeyword: { select: { query: true } } },
+      select: { position: true, impressions: true, clicks: true, ctr: true, topPage: true, pageCount: true, trackedKeyword: { select: { query: true } } },
     }),
     prisma.projectBrief.findUnique({
       where: { projectId_type: { projectId, type: 'seo_sem' } },
@@ -119,6 +121,10 @@ async function computeSeoActionItems({ projectId, workspaceId }) {
     }
   }
 
+  // Términos de marca vigentes: los usan canibalización y keywords.
+  let brandTerms = []
+  try { brandTerms = JSON.parse(project.cannibalBrandTerms || '[]') } catch {}
+
   // Canibalización (top conflictos abiertos por severidad)
   let openCannibal = []
   if (cannibal?.conflicts) {
@@ -127,7 +133,12 @@ async function computeSeoActionItems({ projectId, workspaceId }) {
     // Igual que en el detalle del reporte: fuera los resueltos a mano Y los que el sitio
     // ya resolvió (301/canonical/noindex verificados en vivo). Prioridades es la lista de
     // lo que falta hacer; una URL que ya redirige no es trabajo pendiente.
-    openCannibal = splitByLive(splitByResolution(conflicts, cannibalResolutions).open).pending
+    // Y fuera las búsquedas de marca, con los términos VIGENTES (igual que getReport):
+    // que el sitio salga dos veces cuando buscan su nombre no es canibalización, y sin
+    // este paso "mdz rent a car" seguía en Prioridades aunque el detalle ya la mostrara
+    // en su sección aparte.
+    const { conflicts: nonBrand } = splitBrandConflicts(conflicts, { brandTerms })
+    openCannibal = splitByLive(splitByResolution(nonBrand, cannibalResolutions).open).pending
     openCannibal
       .slice()
       .sort((a, b) => (b.severityScore || 0) - (a.severityScore || 0))
@@ -153,16 +164,15 @@ async function computeSeoActionItems({ projectId, workspaceId }) {
   psItem(psMobile?.performanceScore, 'mobile')
   psItem(psDesktop?.performanceScore, 'desktop')
 
-  // Keywords a distancia de golpe (trackeadas)
+  // Keywords cerca del top 3: solo las que tienen una acción concreta (ver
+  // lib/keywordPushAdvice.js). Antes era un ítem genérico por cada una.
+  const cannibalQueries = new Set(openCannibal.map(c => String(c.query).toLowerCase()))
   kwRankings
     .sort((a, b) => (b.impressions || 0) - (a.impressions || 0))
+    .map(r => keywordPushItem({ ...r, query: r.trackedKeyword.query }, { brandTerms, cannibalQueries }))
+    .filter(Boolean)
     .slice(0, 10)
-    .forEach(r => push({
-      source: 'keywords', category: 'Keywords',
-      title:  `Empujar "${r.trackedKeyword.query}" a top 3 (hoy #${r.position.toFixed(1)})`,
-      detail: `${r.impressions} impresiones · ${r.clicks} clicks este mes. Mejorá el contenido y los enlaces internos de la página que rankea.`,
-      priority: r.position <= 10 ? 'high' : 'medium',
-    }))
+    .forEach(it => push({ source: 'keywords', category: 'Keywords', ...it }))
 
   // Enlaces entrantes perdidos — uno por enlace y no un "se perdieron N": el título
   // de un hallazgo es su identidad para "Ignorar" y para no duplicar la tarea (ver

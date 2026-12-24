@@ -1,0 +1,113 @@
+// Red de seguridad DESPUÉS de la IA: datos duros del negocio que no salen de ninguna
+// fuente se reemplazan por un placeholder.
+//
+// ── Por qué no alcanza con la regla del prompt ───────────────────────────────
+// El prompt de la auditoría GEO ya recibe los datos del negocio (lib/businessFacts.js) y
+// una regla explícita: lo que no esté ahí no se escribe, va un {{PLACEHOLDER}}. Igual, la
+// auditoría #477 del proyecto 2 propuso escribir "horarios (7-22 h, 365 días), tiempo de
+// entrega (10-15 min)": el horario real es 9 a 20 h y ese tiempo de entrega no figura en
+// el sitio. Un modelo chico sigue las reglas casi siempre, y "casi siempre" con un dato
+// que alguien copia al sitio del cliente no alcanza. Esto lo verifica con código.
+//
+// ── Qué mira y qué no ────────────────────────────────────────────────────────
+// Solo patrones que son DATO DURO DEL NEGOCIO: horarios, duraciones, precios, cantidades
+// junto a un sustantivo del negocio (reseñas, clientes, años, vehículos...) y promedios
+// de estrellas. NO cualquier número: la auditoría usa números legítimos (puntajes,
+// porcentajes de componentes, cantidad de páginas rastreadas, "12-18 meses" de frescura)
+// y borrarlos la volvería ilegible.
+//
+// Un dato se conserva si aparece en las fuentes (texto completo de la página con su
+// footer, briefs, NAP), comparando de forma laxa: sin espacios ni mayúsculas, "hs" =
+// "h", "a"/"to"/"–" = "-". Ante la duda se reemplaza: un placeholder de más es un
+// pendiente visible; un dato inventado es un error que alguien publica.
+
+// Orden: de lo más específico a lo más general, para que un horario no lo agarre antes
+// el patrón de duración.
+const PATTERNS = [
+  {
+    placeholder: '{{HORARIO}}',
+    // 9-20 h · 9 a 20 hs · 09:00–20:00 · 7-22h
+    re: /\b\d{1,2}(?:[:.]\d{2})?\s*(?:hs?|hrs?|horas)?\s*(?:-|–|—|a|to|al)\s*\d{1,2}(?:[:.]\d{2})?\s*(?:hs?\b|hrs?\b|horas\b|h\b)|\b\d{1,2}[:.]\d{2}\s*(?:-|–|—|a|to)\s*\d{1,2}[:.]\d{2}\b/gi,
+  },
+  {
+    placeholder: '{{HORARIO}}',
+    re: /\b24\s*\/\s*7\b|\b365\s*d[ií]as\b|\b24\s*(?:hs?|horas)\b/gi,
+  },
+  {
+    placeholder: '{{TIEMPO}}',
+    // 10-15 min · 30 minutos · en 2 horas · 48 hs
+    re: /\b\d+(?:\s*(?:-|–|—|a|to)\s*\d+)?\s*(?:min\b|minutos\b|minutes\b|mins\b|segundos\b|seconds\b|horas\b|hours\b|hs\b|hrs\b|d[ií]as\s+h[aá]biles\b)/gi,
+  },
+  {
+    placeholder: '{{PRECIO}}',
+    re: /(?:US\$|U\$S|USD|ARS|\$|€|EUR)\s?\d[\d.,]*(?:\s?(?:mil|k))?|\b\d[\d.,]*\s?(?:USD|ARS|EUR|d[oó]lares|pesos|euros)\b/gi,
+  },
+  {
+    placeholder: '{{PROMEDIO_DE_RESEÑAS}}',
+    re: /\b\d[.,]\d\s*(?:\/\s*5|estrellas|stars|de\s+5)\b/gi,
+  },
+  {
+    placeholder: '{{CANTIDAD}}',
+    re: /\b(?:m[aá]s\s+de\s+|over\s+|\+\s?)?\d[\d.,]*\+?\s*(?:reseñas|resenas|opiniones|reviews|valoraciones|clientes|customers|clients|años|anos|years|vehículos|vehiculos|autos|cars|vehicles|sucursales|oficinas|empleados|employees|alquileres|rentals|viajeros|pasajeros)\b/gi,
+  },
+]
+
+function looseNormalize(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\b(?:hs|hrs|hr|horas)\b/g, 'h')
+    .replace(/\s+(?:a|al|to)\s+/g, '-')
+    .replace(/[–—]/g, '-')
+    .replace(/\s+/g, '')
+}
+
+/**
+ * Reemplaza en `text` los datos duros que no aparecen en `sourceIndex`.
+ * @returns {{ text: string, replaced: Array<{ original: string, placeholder: string }> }}
+ */
+function scrubText(text, sourceIndex) {
+  if (typeof text !== 'string' || !text) return { text, replaced: [] }
+  const replaced = []
+  let out = text
+  for (const { placeholder, re } of PATTERNS) {
+    out = out.replace(re, match => {
+      if (match.includes('{{')) return match
+      if (sourceIndex.includes(looseNormalize(match))) return match
+      replaced.push({ original: match.trim(), placeholder })
+      return placeholder
+    })
+  }
+  return { text: out, replaced }
+}
+
+/**
+ * Aplica scrubText a los campos de texto de los hallazgos y señales negativas de una
+ * auditoría GEO. Devuelve copias: no muta lo que recibe.
+ *
+ * @param {{ items?: Array, negativeSignals?: Array }} result — respuesta parseada de la IA
+ * @param {string[]} sources — textos contra los que se valida (página completa, footer,
+ *   bloque de datos del negocio...)
+ */
+function guardAuditFacts(result, sources = []) {
+  const sourceIndex = looseNormalize(sources.filter(Boolean).join(' \n '))
+  const replaced = []
+  const scrubObject = (obj, fields) => {
+    if (!obj || typeof obj !== 'object') return obj
+    const copy = { ...obj }
+    for (const f of fields) {
+      const r = scrubText(copy[f], sourceIndex)
+      copy[f] = r.text
+      replaced.push(...r.replaced)
+    }
+    return copy
+  }
+  return {
+    ...result,
+    items:           (result?.items ?? []).map(i => scrubObject(i, ['title', 'description', 'action', 'impact'])),
+    negativeSignals: (result?.negativeSignals ?? []).map(n => scrubObject(n, ['title', 'description'])),
+    replaced,
+  }
+}
+
+module.exports = { guardAuditFacts, scrubText, looseNormalize, PATTERNS }

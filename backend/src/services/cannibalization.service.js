@@ -9,9 +9,9 @@ const { detectLanguage, classifyJunkUrl, groupConflicts, summarizeConflicts } = 
 const {
   conflictKey, postFixWindow, verifyResolution, splitByResolution, MIN_VERIFY_DAYS,
 } = require('../lib/cannibalResolution')
-const { checkUrlsLive } = require('../lib/urlLiveCheck')
+const { checkUrlsLive, isTransientFailure } = require('../lib/urlLiveCheck')
 const {
-  annotateConflictsWithLive, splitByLive, urlsToCheck, verifyHreflangIssues,
+  annotateConflictsWithLive, splitByLive, urlsToCheck, verifyHreflangIssues, nextHreflangUrls,
 } = require('../lib/cannibalLive')
 const { splitBrandConflicts } = require('../lib/cannibalBrand')
 
@@ -78,6 +78,11 @@ async function resolveLanguageOverrides(rows, junkUrls) {
 const LIVE_CHECK_MAX_URLS    = 40
 const LIVE_CHECK_CONCURRENCY = 5
 const LIVE_CHECK_TIMEOUT_MS  = 10000
+// hreflang tiene su PROPIO cupo. Antes sus URLs iban detrás de las de los conflictos en
+// una sola lista cortada en 40: con muchos conflictos no se pedía ninguna, y el hallazgo
+// salía "sin verificar" por falta de cupo, no porque la página no se pudiera leer.
+const HREFLANG_CHECK_MAX_URLS = 30
+const HREFLANG_PICK_ROUNDS    = 3 // una candidata por idioma por ronda (ver nextHreflangUrls)
 
 const VERIFY_MAX_PER_RUN  = 25 // tope de consultas extra a GSC por run (latencia acotada)
 const VERIFY_CONCURRENCY  = 5
@@ -296,20 +301,35 @@ async function runCannibalizationAnalysis(reportId, projectId, workspaceId, date
     let liveConflicts   = conflicts
     let liveHreflang    = hreflangIssues
     let hreflangOkCount = 0
+    let hreflangGoneCount = 0
     try {
-      const targets = [
-        ...urlsToCheck(nonBrandConflicts, LIVE_CHECK_MAX_URLS),
-        ...hreflangIssues.flatMap(i => (i.urls ?? []).map(u => u.url)),
-      ]
-      const checks = await checkUrlsLive(targets, {
-        concurrency: LIVE_CHECK_CONCURRENCY,
-        limit:       LIVE_CHECK_MAX_URLS,
-        timeout:     LIVE_CHECK_TIMEOUT_MS,
+      const liveOpts = { concurrency: LIVE_CHECK_CONCURRENCY, timeout: LIVE_CHECK_TIMEOUT_MS }
+      const checks = await checkUrlsLive(urlsToCheck(nonBrandConflicts, LIVE_CHECK_MAX_URLS), {
+        ...liveOpts, limit: LIVE_CHECK_MAX_URLS,
       })
-      liveConflicts = annotateConflictsWithLive(conflicts, checks)
+
+      // hreflang: por idioma se pide la de más impresiones y, solo si esa ya redirige /
+      // no existe / está noindex, la siguiente. Con un reintento ante fallas pasajeras:
+      // un timeout no es un problema de hreflang.
+      // Lo que ya se pidió como URL de un conflicto y falló por algo pasajero se vuelve a
+      // pedir acá, con su reintento.
+      for (const url of hreflangIssues.flatMap(i => (i.urls ?? []).flatMap(u => u.candidates ?? [u.url]))) {
+        if (checks.has(url) && isTransientFailure(checks.get(url))) checks.delete(url)
+      }
+      let budget = HREFLANG_CHECK_MAX_URLS
+      for (let round = 0; round < HREFLANG_PICK_ROUNDS && budget > 0; round++) {
+        const next = nextHreflangUrls(hreflangIssues, checks).slice(0, budget)
+        if (next.length === 0) break
+        const got = await checkUrlsLive(next, { ...liveOpts, limit: next.length, retries: 1 })
+        for (const [url, result] of got) checks.set(url, result)
+        budget -= next.length
+      }
+
+      liveConflicts = annotateConflictsWithLive(conflicts, checks, { brandTerms })
       const verified = verifyHreflangIssues(hreflangIssues, checks)
-      liveHreflang    = verified.hreflangIssues
-      hreflangOkCount = verified.hreflangOkCount
+      liveHreflang      = verified.hreflangIssues
+      hreflangOkCount   = verified.hreflangOkCount
+      hreflangGoneCount = verified.hreflangGoneCount
     } catch (err) {
       console.error('[Cannibalization] Chequeo en vivo falló, se sigue sin él:', err.message)
     }
@@ -411,7 +431,7 @@ Reglas de contenido:
       },
     })
 
-    console.log(`[Cannibalization] Completado reportId=${reportId}: ${openConflicts.length} conflictos abiertos (${resolvedConflicts.length} resueltos a mano, ${fixedLive.length} ya arreglados en el sitio), ${liveHreflang.length} hreflang con problema real (${hreflangOkCount} revisados y OK), ${brandQueries.length} de marca, ${indexedByMistakeCount} indexadas por error`)
+    console.log(`[Cannibalization] Completado reportId=${reportId}: ${openConflicts.length} conflictos abiertos (${resolvedConflicts.length} resueltos a mano, ${fixedLive.length} ya arreglados en el sitio), ${liveHreflang.length} hreflang con problema real (${hreflangOkCount} revisados y OK, ${hreflangGoneCount} sin versión viva en algún idioma), ${brandQueries.length} de marca, ${indexedByMistakeCount} indexadas por error`)
   } catch (err) {
     console.error('[Cannibalization] Error fatal:', err.message)
     await prisma.cannibalReport.update({

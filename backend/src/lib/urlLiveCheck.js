@@ -162,15 +162,29 @@ async function checkUrlLive(url, { timeout = DEFAULT_TIMEOUT, readHtml = true } 
  *
  * @returns {Promise<Map<string, object>>} url → resultado
  */
-async function checkUrlsLive(urls, { concurrency = 5, limit = 40, ...opts } = {}) {
+async function checkUrlsLive(urls, { concurrency = 5, limit = 40, retries = 0, ...opts } = {}) {
   const unique = [...new Set((urls || []).filter(Boolean))].slice(0, limit)
   const out = new Map()
-  for (let i = 0; i < unique.length; i += concurrency) {
-    const batch = unique.slice(i, i + concurrency)
-    const results = await Promise.all(batch.map(u => checkUrlLive(u, opts)))
-    results.forEach(r => out.set(r.url, r))
+  const runBatch = async list => {
+    for (let i = 0; i < list.length; i += concurrency) {
+      const batch = list.slice(i, i + concurrency)
+      const results = await Promise.all(batch.map(u => checkUrlLive(u, opts)))
+      results.forEach(r => out.set(r.url, r))
+    }
+  }
+  await runBatch(unique)
+  // `retries`: vuelve a pedir lo que falló por algo pasajero (timeout, red, 5xx). Un
+  // 404 o un 301 son respuestas, no fallas: no se reintentan.
+  for (let r = 0; r < retries; r++) {
+    const failed = unique.filter(u => isTransientFailure(out.get(u)))
+    if (failed.length === 0) break
+    await runBatch(failed)
   }
   return out
+}
+
+function isTransientFailure(check) {
+  return !check || !!check.error || check.status == null || check.status >= 500
 }
 
 // ─── Veredictos (puros) ──────────────────────────────────────────────────────
@@ -351,6 +365,7 @@ module.exports = {
   parseHtmlSignals,
   checkUrlLive,
   checkUrlsLive,
+  isTransientFailure,
   sameTarget,
   selfDeclaredLang,
   liveVerdict,
