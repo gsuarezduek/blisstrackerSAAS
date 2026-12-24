@@ -7,8 +7,8 @@ const { ACTIVE_LEAD_STATUS_KEYS } = require('../lib/salesCatalog')
 const { logLeadEvent } = require('../controllers/ventas/_shared')
 const { buildKnowledgeBlock } = require('./whatsappBotDocument.service')
 const { notifyWhatsappConversation } = require('./whatsappNotify.service')
+const { botRequest, isBotModel, DEFAULT_BOT_MODEL, usageTokens, costUsd } = require('../lib/aiModels')
 
-const MODEL = 'claude-haiku-4-5-20251001' // costo bajo + rápido, mismo criterio que salesResearch/weeklyReport
 const HISTORY_LIMIT = 20 // últimos N mensajes como contexto — alcanza para una charla comercial sin inflar el prompt
 
 const DEFAULT_PROMPT = 'Sos un asistente comercial que responde por WhatsApp en nombre del equipo. Respondé de forma breve, cordial y directa, como en una charla real de WhatsApp (no un email). Si no sabés algo con certeza, decilo en vez de inventar.'
@@ -94,48 +94,109 @@ function buildTranscript(history) {
     .join('\n')
 }
 
-const JSON_INSTRUCTIONS = `Respondé en JSON válido (sin texto fuera del JSON, sin bloques de código), con exactamente este shape:
-{
-  "reply": "tu respuesta como Asistente al último mensaje del Cliente, lista para mandar tal cual por WhatsApp",
-  "escalate": true o false — ver instrucciones de confianza y reglas obligatorias más arriba,
-  "escalateReason": "motivo breve si escalate es true, o null",
-  "insights": {
-    "industry": "rubro/industria de la empresa si se mencionó en ESTE mensaje, o null",
-    "website": "sitio web si lo mencionó en ESTE mensaje, o null",
-    "contactEmail": "email si lo mencionó en ESTE mensaje, o null",
-    "summary": "una frase breve con lo más relevante que aprendiste en ESTE mensaje sobre el negocio/necesidad/situación del cliente, para que lo vea el equipo comercial, o null si no hay nada nuevo o relevante"
-  }
-}`
+// Qué va en cada campo de la respuesta. El formato lo garantiza la salida
+// estructurada (REPLY_SCHEMA): esto explica el contenido, no la sintaxis.
+const JSON_INSTRUCTIONS = `Tu respuesta tiene estos campos:
+- "reply": tu respuesta como Asistente al último mensaje del Cliente, lista para mandar tal cual por WhatsApp.
+- "escalate": true o false — ver instrucciones de confianza y reglas obligatorias más arriba.
+- "escalateReason": motivo breve si escalate es true, o null.
+- "insights": lo que aprendiste en ESTE mensaje, cada dato o null:
+  - "industry": rubro/industria de la empresa si se mencionó en ESTE mensaje.
+  - "website": sitio web si lo mencionó en ESTE mensaje.
+  - "contactEmail": email si lo mencionó en ESTE mensaje.
+  - "summary": una frase breve con lo más relevante que aprendiste en ESTE mensaje sobre el negocio/necesidad/situación del cliente, para que lo vea el equipo comercial, o null si no hay nada nuevo o relevante.`
 
-/** Una llamada a Claude → { replyText, insights, escalate, escalateReason, raw } | null. */
-async function callClaude({ workspaceId, system, messages }) {
+const NULLABLE_STRING = { anyOf: [{ type: 'string' }, { type: 'null' }] }
+const REPLY_SCHEMA = {
+  type: 'object',
+  properties: {
+    reply: { type: 'string' },
+    escalate: { type: 'boolean' },
+    escalateReason: NULLABLE_STRING,
+    insights: {
+      type: 'object',
+      properties: { industry: NULLABLE_STRING, website: NULLABLE_STRING, contactEmail: NULLABLE_STRING, summary: NULLABLE_STRING },
+      required: ['industry', 'website', 'contactEmail', 'summary'],
+      additionalProperties: false,
+    },
+  },
+  required: ['reply', 'escalate', 'escalateReason', 'insights'],
+  additionalProperties: false,
+}
+const REPLY_FORMAT = { type: 'json_schema', schema: REPLY_SCHEMA }
+
+/** Acumulador del consumo de una respuesta (puede llevar más de una llamada). */
+function newSpend() {
+  return { calls: 0, model: null, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 }
+}
+
+function addSpend(spend, msg) {
+  if (!spend) return
+  const tokens = usageTokens(msg.usage || {})
+  spend.calls++
+  spend.model = msg.model || spend.model
+  for (const k of Object.keys(tokens)) spend[k] += tokens[k]
+  spend.costUsd += costUsd(msg.model, tokens) || 0
+}
+
+/**
+ * Una respuesta del modelo. Devuelve
+ *  - `{ replyText, insights, escalate, escalateReason, raw }` si salió bien;
+ *  - `{ refused: true, category }` si el modelo se negó a responder;
+ *  - `{ incomplete: true }` si salió cortada (`max_tokens`) o fuera del formato
+ *    dos veces seguidas: una respuesta a medias no se manda nunca;
+ *  - null si la llamada falló (red, presupuesto agotado).
+ * Un corte por `max_tokens` se reintenta una vez con el doble de margen (el
+ * pensamiento de Sonnet/Opus consume `max_tokens`); un JSON fuera del formato,
+ * una vez igual.
+ */
+async function callClaude({ workspaceId, system, messages, model = DEFAULT_BOT_MODEL, source = 'whatsapp_bot', spend = null }) {
   try {
-    const msg = await createMessage({
-      model: MODEL,
-      max_tokens: 700,
-      system,
-      messages,
-    }, { workspaceId, source: 'whatsapp_bot', enforceBudget: true })
-    const text = msg.content.find(b => b.type === 'text')?.text?.trim()
-    if (!text) return null
-    const raw = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
-    try {
-      const parsed = JSON.parse(raw)
+    let maxTokens
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { params, requestOptions } = botRequest(model, { system, messages, format: REPLY_FORMAT }, { maxTokens })
+      const msg = await createMessage(params, { workspaceId, source, enforceBudget: true, requestOptions })
+      addSpend(spend, msg)
+
+      if (msg.stop_reason === 'refusal') {
+        return { refused: true, category: msg.stop_details?.category ?? null }
+      }
+      if (msg.stop_reason === 'max_tokens') {
+        maxTokens = params.max_tokens * 2
+        continue
+      }
+      // 'schema_enforcement_failed' (Sonnet/Opus 5.6) o un JSON que no parsea: otro intento.
+      const text = msg.content.find(b => b.type === 'text')?.text?.trim()
+      if (!text || msg.stop_reason === 'schema_enforcement_failed') continue
+      let parsed
+      try { parsed = JSON.parse(text) } catch { continue }
+      const replyText = typeof parsed.reply === 'string' ? parsed.reply.trim() : ''
+      if (!replyText) continue
       return {
-        replyText: parsed.reply?.trim() || null,
+        replyText,
         insights: parsed.insights || null,
         escalate: Boolean(parsed.escalate),
         escalateReason: parsed.escalateReason || null,
-        raw,
+        raw: text,
       }
-    } catch {
-      // Haiku no siempre respeta el JSON al 100% — el texto crudo sigue
-      // sirviendo como respuesta, solo se pierde escalate/insights de este mensaje.
-      return { replyText: text, insights: null, escalate: false, escalateReason: null, raw: text }
     }
+    return { incomplete: true }
   } catch (err) {
     console.error('[WhatsApp Bot] Error generando respuesta con Claude:', err.message)
     return null
+  }
+}
+
+/** El modelo no dio una respuesta usable: aviso neutro y a un humano. */
+function handoffFor(config, call) {
+  return {
+    replyText: config.handoffMessage?.trim() || DEFAULT_HANDOFF_MESSAGE,
+    insights: null,
+    escalate: true,
+    escalateReason: call.refused
+      ? `El modelo no quiso responder este mensaje${call.category ? ` (${call.category})` : ''}`
+      : 'La respuesta del modelo salió incompleta',
+    escalateTrigger: call.refused ? 'refusal' : 'incomplete',
   }
 }
 
@@ -153,17 +214,22 @@ async function callClaude({ workspaceId, system, messages }) {
  *     matchea, se reintenta una vez pidiendo reformular; si el reintento
  *     también falla (o la llamada de reintento falla), handoff.
  */
-async function generateBotReply({ workspaceId, config, transcript, contact, lastClientMessage }) {
+async function generateBotReply({ workspaceId, config, transcript, contact, lastClientMessage, source = 'whatsapp_bot' }) {
+  const spend = newSpend()
+  const withSpend = (result) => (result ? { ...result, usage: spend } : result)
+
   const escalationMatch = findMatch(lastClientMessage, config.escalationWords)
   if (escalationMatch) {
-    return {
+    return withSpend({
       replyText: config.handoffMessage?.trim() || DEFAULT_HANDOFF_MESSAGE,
       insights: null,
       escalate: true,
       escalateReason: `El cliente mencionó "${escalationMatch}"`,
       escalateTrigger: 'escalation_word',
-    }
+    })
   }
+  const model = isBotModel(config.model) ? config.model : DEFAULT_BOT_MODEL
+  const call = (msgs) => callClaude({ workspaceId, system, messages: msgs, model, source, spend })
 
   let contextLine = ''
   if (contact) {
@@ -188,24 +254,25 @@ async function generateBotReply({ workspaceId, config, transcript, contact, last
   const userContent = `Historial de la conversación de WhatsApp (más reciente al final):\n\n${transcript}\n\n${JSON_INSTRUCTIONS}`
   const messages = [{ role: 'user', content: userContent }]
 
-  let result = await callClaude({ workspaceId, system, messages })
-  if (!result?.replyText) return result
+  let result = await call(messages)
+  if (!result) return null
+  if (result.refused || result.incomplete) return withSpend(handoffFor(config, result))
 
   const blockedMatch = findMatch(result.replyText, config.blockedWords)
   if (blockedMatch) {
     messages.push({ role: 'assistant', content: result.raw })
-    messages.push({ role: 'user', content: `Tu respuesta anterior mencionó "${blockedMatch}", que está prohibida. Reformulá tu respuesta (mismo formato JSON) sin usarla ni sinónimos directos.` })
-    const retry = await callClaude({ workspaceId, system, messages })
+    messages.push({ role: 'user', content: `Tu respuesta anterior mencionó "${blockedMatch}", que está prohibida. Reformulá tu respuesta (mismos campos) sin usarla ni sinónimos directos.` })
+    const retry = await call(messages)
     if (retry?.replyText && !findMatch(retry.replyText, config.blockedWords)) {
       result = retry
     } else {
-      return {
+      return withSpend({
         replyText: config.handoffMessage?.trim() || DEFAULT_HANDOFF_MESSAGE,
         insights: null,
         escalate: true,
         escalateReason: `La respuesta generada mencionaba una palabra prohibida ("${blockedMatch}") incluso después de reintentar`,
         escalateTrigger: 'blocked_word',
-      }
+      })
     }
   }
 
@@ -213,7 +280,8 @@ async function generateBotReply({ workspaceId, config, transcript, contact, last
   // ver CONFIDENCE_INSTRUCTIONS) — a diferencia de los dos casos de arriba,
   // que fuerza el código sin pedirle nada al modelo.
   if (result.escalate) result.escalateTrigger = 'confidence'
-  return result
+  const { raw, ...clean } = result
+  return withSpend(clean)
 }
 
 // Nombre legible de cada campo autocompletable, para el log del timeline.
@@ -569,4 +637,4 @@ async function runDueBotReplies(now = new Date()) {
   return { due: due.length, responded }
 }
 
-module.exports = { maybeRespondWithBot, handleInboundForBot, runDueBotReplies, MAX_AGENT_WAIT_MINS, generateBotReply, findMatch, buildTranscript, buildExamplesBlock, listEscalations, DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE }
+module.exports = { maybeRespondWithBot, handleInboundForBot, runDueBotReplies, MAX_AGENT_WAIT_MINS, generateBotReply, findMatch, buildTranscript, buildExamplesBlock, listEscalations, DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE, REPLY_SCHEMA }

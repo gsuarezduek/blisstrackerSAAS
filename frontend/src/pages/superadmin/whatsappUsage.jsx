@@ -28,7 +28,8 @@ export function SectionWhatsappUsage() {
 
   useEffect(() => { load(month) }, [month])
 
-  const maxTemplates = data?.byWorkspace?.[0]?.templatesSent || 1
+  // El ranking viene ordenado por mensajes salientes (lo que cobra Meta y lo que responde el bot).
+  const maxOut = data?.byWorkspace?.[0]?.messagesOut || 1
 
   return (
     <div className="space-y-6">
@@ -71,13 +72,9 @@ export function SectionWhatsappUsage() {
             </div>
             <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4">
               <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Costo estimado</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white">
-                {data.costPerTemplate > 0 ? fmtCost(data.totals.estimatedCostUsd) : '—'}
-              </p>
+              <p className="text-2xl font-bold text-gray-900 dark:text-white">{fmtCost(data.totals.estimatedCostUsd)}</p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
-                {data.costPerTemplate > 0
-                  ? `${fmtCost(data.costPerTemplate)} / plantilla`
-                  : 'Sin configurar — Configuración → Comercial'}
+                IA {fmtCost(data.totals.aiCostUsd)} · Meta {data.metaRatesConfigured ? fmtCost(data.totals.metaCostUsd) : 'sin tarifas'}
               </p>
             </div>
           </div>
@@ -103,7 +100,7 @@ export function SectionWhatsappUsage() {
                       <p className="text-xs font-medium text-gray-800 dark:text-gray-200 truncate">{ws.name}</p>
                       <p className="text-[10px] text-gray-400 dark:text-gray-500">{ws.slug}</p>
                     </div>
-                    <TokenBar value={ws.templatesSent} max={maxTemplates} />
+                    <TokenBar value={ws.messagesOut} max={maxOut} />
                     <div className="text-right flex-shrink-0 w-24">
                       <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{fmtTokens(ws.templatesSent)}</p>
                       <p className="text-[10px] text-gray-400 dark:text-gray-500">plantillas</p>
@@ -116,17 +113,18 @@ export function SectionWhatsappUsage() {
                       <p className="text-xs text-gray-600 dark:text-gray-300">{ws.avgFirstResponseMins != null ? `${ws.avgFirstResponseMins}m` : '—'}</p>
                       <p className="text-[10px] text-gray-400 dark:text-gray-500">1ra resp.</p>
                     </div>
-                    <div className="text-right flex-shrink-0 w-20">
-                      <p className="text-xs font-medium text-primary-600 dark:text-primary-400">
-                        {data.costPerTemplate > 0 ? fmtCost(ws.estimatedCostUsd) : '—'}
-                      </p>
+                    <div className="text-right flex-shrink-0 w-24">
+                      <p className="text-xs font-medium text-primary-600 dark:text-primary-400">{fmtCost(ws.estimatedCostUsd)}</p>
+                      <p className="text-[10px] text-gray-400 dark:text-gray-500">IA {fmtCost(ws.aiCostUsd)} · Meta {fmtCost(ws.metaCostUsd)}</p>
                     </div>
                   </div>
                 ))}
               </div>
               <div className="px-5 py-2.5 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30">
                 <p className="text-[10px] text-gray-400 dark:text-gray-500">
-                  Meta cobra por conversación (no por mensaje) con precio variable por país/categoría — el costo de acá es una aproximación (costo fijo por plantilla × cantidad enviada), no un cálculo exacto de Meta.
+                  IA: lo que costaron las respuestas del bot, sus pruebas y el resumen de sus documentos, cada llamada a la tarifa de su modelo.
+                  Meta: estimación propia por mensaje entregado (servicio y plantillas por categoría, con los 1.000 mensajes de servicio gratis por número y la ventana de los anuncios),
+                  con las tarifas de Configuración → Comercial{data.metaRatesDate ? ` al ${data.metaRatesDate}` : ''}. La factura la hace Meta y puede diferir.
                 </p>
               </div>
             </div>

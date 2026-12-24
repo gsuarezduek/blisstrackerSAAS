@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma')
 const { DEFAULT_TZ } = require('../utils/dates')
 const { splitByResolution } = require('../lib/cannibalResolution')
-const { splitByLive } = require('../lib/cannibalLive')
+const { splitByLive, competingUrls } = require('../lib/cannibalLive')
 const { splitBrandConflicts } = require('../lib/cannibalBrand')
 const { keywordPushItem } = require('../lib/keywordPushAdvice')
 
@@ -146,7 +146,13 @@ async function computeSeoActionItems({ projectId, workspaceId }) {
       .forEach(c => push({
         source: 'cannibal', category: 'Canibalización',
         title:  `Resolver canibalización: "${c.query}"`,
-        detail: `${(c.urls?.length ?? 0)} URLs compiten por la misma query · ${c.totalImpressions ?? 0} impresiones en juego`,
+        // Solo las que siguen compitiendo: una URL que ya redirige no cuenta (QA de
+        // #34: "3 URLs compiten" incluía la redirigida).
+        detail: (() => {
+          const alive = competingUrls(c)
+          const imp = alive.reduce((sum, u) => sum + (u.impressions || 0), 0)
+          return `${alive.length} URLs compiten por la misma query · ${imp} impresiones en juego`
+        })(),
         priority: normSeverity(c.severity),
       }))
   }

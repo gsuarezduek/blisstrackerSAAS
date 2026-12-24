@@ -13,6 +13,9 @@ export const SERVICE_LABELS = {
   analyticsInsight:'Análisis Analytics',
   analyticsAsk:    'Preguntas a Analytics',
   pageSpeed:       'PageSpeed',
+  whatsapp_bot:          'Bot de WhatsApp',
+  whatsapp_bot_test:     'Pruebas del bot de WhatsApp',
+  whatsapp_bot_document: 'Documentos del bot de WhatsApp',
 }
 
 export function serviceLabel(key) {
@@ -64,7 +67,7 @@ export function SectionAiTokens() {
         <div>
           <h2 className="text-lg font-bold text-gray-900 dark:text-white">IA & Tokens</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-            Consumo de tokens de Claude Haiku por workspace y servicio.
+            Consumo de tokens de Claude por workspace y servicio.
           </p>
         </div>
 
@@ -106,7 +109,7 @@ export function SectionAiTokens() {
             <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4">
               <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Costo estimado</p>
               <p className="text-2xl font-bold text-primary-600 dark:text-primary-400">{fmtCost(data.estimatedCostUsd)}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">USD · Claude Haiku</p>
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">USD · todos los modelos</p>
             </div>
             <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4">
               <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Workspace top</p>
@@ -166,7 +169,9 @@ export function SectionAiTokens() {
                 {/* Pie de pricing */}
                 <div className="px-5 py-2.5 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30">
                   <p className="text-[10px] text-gray-400 dark:text-gray-500">
-                    Precios estimados: Claude Haiku — $0.80 / 1M tokens input · $4.00 / 1M tokens output
+                    Las llamadas que registran su modelo se cotizan con la tarifa de ese modelo al momento de la llamada.
+                    El resto, con la tarifa legacy de Configuración
+                    {data.legacyCosts ? ` (USD ${data.legacyCosts.haikuInputCostPer1M} / 1M de entrada · USD ${data.legacyCosts.haikuOutputCostPer1M} / 1M de salida)` : ''}.
                   </p>
                 </div>
               </div>

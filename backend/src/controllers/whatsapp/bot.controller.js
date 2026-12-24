@@ -1,6 +1,11 @@
 const prisma = require('../../lib/prisma')
 const { DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE, MAX_AGENT_WAIT_MINS, generateBotReply, buildTranscript, listEscalations } = require('../../services/whatsappBot.service')
 const botDocuments = require('../../services/whatsappBotDocument.service')
+const { isBotModel, botModelCatalog, DEFAULT_BOT_MODEL } = require('../../lib/aiModels')
+const { replyProfile, monthlyUsage } = require('../../services/whatsappBotUsage.service')
+const { estimateMetaCost } = require('../../services/whatsappMetaCost.service')
+const { todayString } = require('../../utils/dates')
+const { getTokenBudget } = require('../../lib/tokenBudget')
 
 /**
  * GET /api/whatsapp/bot
@@ -11,7 +16,7 @@ const botDocuments = require('../../services/whatsappBotDocument.service')
 async function getBotConfig(req, res, next) {
   try {
     const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id } })
-    res.json(config || { enabled: false, onlyNewConversations: false, agentWaitMins: 0, prompt: DEFAULT_PROMPT, blockedWords: [], escalationWords: [], examples: [], handoffMessage: DEFAULT_HANDOFF_MESSAGE })
+    res.json(config || { enabled: false, onlyNewConversations: false, agentWaitMins: 0, prompt: DEFAULT_PROMPT, blockedWords: [], escalationWords: [], examples: [], handoffMessage: DEFAULT_HANDOFF_MESSAGE, model: DEFAULT_BOT_MODEL })
   } catch (err) { next(err) }
 }
 
@@ -45,7 +50,9 @@ function sanitizeExamples(input) {
 }
 
 /**
- * PUT /api/whatsapp/bot  { enabled, onlyNewConversations?, agentWaitMins?, prompt, blockedWords?, escalationWords?, examples?, handoffMessage? }
+ * PUT /api/whatsapp/bot  { enabled, onlyNewConversations?, agentWaitMins?, prompt, blockedWords?, escalationWords?, examples?, handoffMessage?, model? }
+ * `model` es una clave de lib/aiModels.js BOT_MODELS; si no viene, queda el que
+ * estaba (así un cliente viejo que no lo manda no lo pisa).
  * Abierto a cualquier miembro del equipo comercial (ver whatsapp.routes.js,
  * salesGuard) — es un interruptor con costo operativo real (tokens de IA por
  * cada mensaje entrante mientras esté on), pero configurarlo es operativo del
@@ -53,7 +60,10 @@ function sanitizeExamples(input) {
  */
 async function saveBotConfig(req, res, next) {
   try {
-    const { enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage } = req.body
+    const { enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model } = req.body
+    if (model !== undefined && !isBotModel(model)) {
+      return res.status(400).json({ error: 'Modelo desconocido', code: 'INVALID_BOT_MODEL' })
+    }
     const data = {
       enabled: Boolean(enabled),
       onlyNewConversations: Boolean(onlyNewConversations),
@@ -64,6 +74,7 @@ async function saveBotConfig(req, res, next) {
       escalationWords: sanitizeWordList(escalationWords),
       examples: sanitizeExamples(examples),
       handoffMessage: handoffMessage?.trim().slice(0, 500) || null,
+      ...(model !== undefined ? { model } : {}),
     }
     const config = await prisma.whatsappBotConfig.upsert({
       where: { workspaceId: req.workspace.id },
@@ -75,7 +86,10 @@ async function saveBotConfig(req, res, next) {
 }
 
 /**
- * POST /api/whatsapp/bot/test  { config: {prompt, blockedWords?, escalationWords?, examples?, handoffMessage?}, messages: [{role, text}] }
+ * POST /api/whatsapp/bot/test  { config: {prompt, blockedWords?, escalationWords?, examples?, handoffMessage?, model?}, messages: [{role, text}] }
+ * Responde también `usage` (tokens y costo de esta prueba). Sin `model` en el
+ * formulario usa el guardado. Se registra como `whatsapp_bot_test`, aparte de
+ * las respuestas reales.
  * Playground de prueba: corre `generateBotReply` con la config del FORMULARIO
  * (no la guardada en DB) contra una transcripción armada en el frontend, sin
  * persistir nada ni mandar nada por WhatsApp real — para poder iterar el
@@ -88,7 +102,13 @@ async function testBotConfig(req, res, next) {
     if (!config || !Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'Falta config o messages' })
     }
+    let model = isBotModel(config.model) ? config.model : null
+    if (!model) {
+      const saved = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { model: true } })
+      model = saved?.model || DEFAULT_BOT_MODEL
+    }
     const safeConfig = {
+      model,
       prompt: config.prompt || null,
       blockedWords: sanitizeWordList(config.blockedWords),
       escalationWords: sanitizeWordList(config.escalationWords),
@@ -104,7 +124,7 @@ async function testBotConfig(req, res, next) {
     const lastClientMessage = [...history].reverse().find(m => m.direction === 'in')?.content || ''
 
     const result = await generateBotReply({
-      workspaceId: req.workspace.id, config: safeConfig, transcript, contact: null, lastClientMessage,
+      workspaceId: req.workspace.id, config: safeConfig, transcript, contact: null, lastClientMessage, source: 'whatsapp_bot_test',
     })
     if (!result?.replyText) return res.status(502).json({ error: 'No se pudo generar una respuesta de prueba (revisá el presupuesto de IA del workspace).' })
     res.json(result)
@@ -163,7 +183,51 @@ async function listBotEscalations(req, res, next) {
   } catch (err) { next(err) }
 }
 
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/
+
+function currentMonth(req) {
+  return todayString(req.workspace.timezone).slice(0, 7)
+}
+
+/**
+ * GET /api/whatsapp/bot/models
+ * Catálogo de modelos del bot con sus precios y el costo estimado cada 1.000
+ * respuestas, calculado con el promedio real de tokens de este bot (o de sus
+ * pruebas, o un perfil típico si todavía no hay datos). `current` es el
+ * modelo guardado.
+ */
+async function getBotModels(req, res, next) {
+  try {
+    const [config, { profile, source, sampleSize }] = await Promise.all([
+      prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { model: true } }),
+      replyProfile(req.workspace.id),
+    ])
+    res.json({ current: config?.model || DEFAULT_BOT_MODEL, models: botModelCatalog(profile), profile: { ...profile, source, sampleSize } })
+  } catch (err) { next(err) }
+}
+
+/**
+ * GET /api/whatsapp/bot/usage?month=YYYY-MM
+ * Consumo de IA del bot en el mes (tokens de entrada, salida y caché con su
+ * costo) y la estimación de lo que cobra Meta por los mensajes del número.
+ * `budget` es el tope mensual de tokens del workspace (lib/tokenBudget.js,
+ * todo el workspace y no solo el bot): solo para el mes en curso, null si no.
+ */
+async function getBotUsage(req, res, next) {
+  try {
+    const thisMonth = currentMonth(req)
+    const month = req.query.month || thisMonth
+    if (!MONTH_RE.test(month)) return res.status(400).json({ error: 'Mes inválido (YYYY-MM)' })
+    const [ai, meta, budget] = await Promise.all([
+      monthlyUsage(req.workspace.id, month),
+      estimateMetaCost(req.workspace.id, month),
+      month === thisMonth ? getTokenBudget(req.workspace.id) : null,
+    ])
+    res.json({ month, ai, meta, budget })
+  } catch (err) { next(err) }
+}
+
 module.exports = {
-  getBotConfig, saveBotConfig, testBotConfig,
+  getBotConfig, saveBotConfig, testBotConfig, getBotModels, getBotUsage,
   listBotDocuments, uploadBotDocument, deleteBotDocument, listBotEscalations,
 }

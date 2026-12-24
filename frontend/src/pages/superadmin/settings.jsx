@@ -121,7 +121,7 @@ export function SettingInput({ setting, draft, onChange }) {
       <div className="flex items-center gap-2">
         <input
           type="number"
-          step={setting.type === 'float' ? '0.01' : '1'}
+          step={setting.step ?? (setting.type === 'float' ? '0.01' : '1')}
           value={value ?? ''}
           min={setting.min ?? undefined}
           max={setting.max ?? undefined}

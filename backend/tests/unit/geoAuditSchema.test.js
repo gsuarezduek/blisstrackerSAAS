@@ -222,4 +222,32 @@ describe('buildPrompt / extractPageData — datos reales y lo que no se propone'
     expect(out.items[0].action).toBe('Publicá los horarios ({{HORARIO}}, {{HORARIO}}) y el tiempo de entrega ({{TIEMPO}}).')
     expect(out.items[1].action).toBe('Repetí el horario 9 a 20 hs en el hero.')
   })
+
+  // Auditoría #507: el prompt ya lo prohibía y la IA igual lo propuso.
+  it('en la home descarta los hallazgos que proponen Article o BreadcrumbList; en todas, los de reseñas', () => {
+    const home = { url: 'https://mdzrentacar.com/', pageData: extractPageData(HTML, 'https://mdzrentacar.com/'), extraPages: [], napRows: [] }
+    const out = guardAiFacts({
+      items: [
+        { title: 'Article schema y bylines ausentes en home', action: 'Agregá Article y BreadcrumbList en la home' },
+        { title: 'Migas de pan', action: 'Sumá BreadcrumbList' },
+        { title: 'Reseñas', action: 'Agregá AggregateRating con el promedio' },
+        { title: 'FAQ sin schema', action: 'Agregá FAQPage' },
+      ],
+      negativeSignals: [],
+    }, home)
+    expect(out.items.map(i => i.title)).toEqual(['FAQ sin schema'])
+    expect(out.dropped).toHaveLength(3)
+
+    const nota = { ...home, url: 'https://mdzrentacar.com/blog/una-nota/' }
+    const outNota = guardAiFacts({ items: [{ title: 'Article ausente', action: 'Agregá Article' }], negativeSignals: [] }, nota)
+    expect(outNota.items).toHaveLength(1)
+  })
+
+  it('prohíbe afirmar servicios, coberturas y requisitos que no están en el sitio', () => {
+    const page = extractPageData(HTML, 'https://mdzrentacar.com/')
+    const prompt = buildPrompt('https://mdzrentacar.com/', page, robotsData, llmsData, aiDiscovery)
+    expect(prompt).toMatch(/SERVICIOS, POLÍTICAS Y REQUISITOS/)
+    expect(prompt).toMatch(/BreadcrumbList para páginas internas/)
+  })
 })
+

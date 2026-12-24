@@ -93,10 +93,15 @@ function annotateConflictsWithLive(conflicts = [], checks = new Map(), { brandTe
 function reconcileRecommendation(conflict, { brandTerms = [] } = {}) {
   const urls = conflict.urls ?? []
   const fixed = urls.filter(u => u.live?.fixed)
-  if (conflict.live?.fixed || fixed.length === 0) return conflict
+  if (fixed.length === 0) return conflict
 
   const alive = urls.filter(u => !u.live?.fixed)
-  if (alive.length < 2) return conflict
+  // Conflicto ya resuelto en el sitio (queda una sola viva, o ninguna): no hay nada que
+  // hacer. Antes se devolvía tal cual y seguía mostrando los pasos de groupConflicts —
+  // "como último recurso: aplicar 301 de <la URL que ya redirige>" y una principal que
+  // ya no existe (QA del reporte #34: "mendoza en auto", "alquiler de autos mendoza
+  // aeropuerto").
+  if (conflict.live?.fixed || alive.length < 2) return settledRecommendation(conflict, alive, fixed)
 
   // buildRecommendation trabaja con la forma de groupConflicts: países como mapa
   // { ARG: 120 }. En el conflicto guardado vienen como top 3 [{code, impressions}].
@@ -116,7 +121,7 @@ function reconcileRecommendation(conflict, { brandTerms = [] } = {}) {
     // Reaplicado en lectura sobre un conflicto ya reconciliado, la principal anterior ya
     // es la viva: la nota se conserva en vez de perderse.
     : (conflict.recommendation?.mainUrlNote ?? null)
-  const fixedStep = `Ya resuelto en el sitio, no hace falta tocar${fixed.length > 1 ? 'las' : 'la'}: ${fixed.map(u => `${u.url} (${u.live.note ?? 'ya no compite'})`).join(' · ')}. Sus impresiones son de antes del arreglo y van a ir bajando a medida que Search Console se actualice.`
+  const fixedStep = fixedUrlsStep(fixed)
 
   // Reportes guardados con la versión anterior traen `live.warning` ("la principal
   // sugerida redirige"): con la principal elegida entre las vivas ya no aplica.
@@ -132,6 +137,42 @@ function reconcileRecommendation(conflict, { brandTerms = [] } = {}) {
       ...(mainUrlNote ? { mainUrlNote } : {}),
     },
   }
+}
+
+function fixedUrlsStep(fixed) {
+  return `Ya resuelto en el sitio, no hace falta tocar${fixed.length > 1 ? 'las' : 'la'}: ${fixed.map(u => `${u.url} (${u.live.note ?? 'ya no compite'})`).join(' · ')}. Sus impresiones son de antes del arreglo y van a ir bajando a medida que Search Console se actualice.`
+}
+
+// La recomendación de un conflicto que el sitio ya resolvió: la principal es la que
+// sigue viva (o, si no queda ninguna, hacia donde redirige la primera), y el único paso
+// es esperar a Search Console. Idempotente.
+function settledRecommendation(conflict, alive, fixed) {
+  const target = alive[0]?.url ?? fixed.find(u => u.live?.target)?.live.target ?? conflict.recommendation?.mainUrl ?? null
+  const { live: oldLive, ...base } = conflict
+  const keepLive = oldLive && !(oldLive.warning && !oldLive.fixed)
+  return {
+    ...base,
+    ...(keepLive ? { live: oldLive } : {}),
+    recommendation: {
+      ...(conflict.recommendation ?? {}),
+      mainUrl: target,
+      mainUrlReason: alive.length === 1 ? 'es la única que sigue viva' : 'es hacia donde redirige la que ya no está',
+      steps: [
+        fixedUrlsStep(fixed),
+        'No queda nada por hacer en el sitio: el conflicto desaparece solo cuando Search Console deje de mostrar los datos de antes del arreglo.',
+      ],
+      protectedUrls: conflict.recommendation?.protectedUrls ?? [],
+    },
+  }
+}
+
+/**
+ * Las URLs de un conflicto que siguen compitiendo: sin las que ya redirigen, no existen
+ * o están noindex. Para contar ("N URLs compiten") y sumar impresiones en juego sin
+ * incluir lo que ya se arregló.
+ */
+function competingUrls(conflict) {
+  return (conflict?.urls ?? []).filter(u => !u.live?.fixed)
 }
 
 /**
@@ -296,6 +337,6 @@ function verifyHreflangIssues(issues = [], checks = new Map(), verdictFn = requi
 }
 
 module.exports = {
-  annotateConflictsWithLive, reconcileRecommendation, splitByLive, urlsToCheck,
+  annotateConflictsWithLive, reconcileRecommendation, competingUrls, splitByLive, urlsToCheck,
   verifyHreflangIssues, nextHreflangUrls, pickHreflangPages,
 }

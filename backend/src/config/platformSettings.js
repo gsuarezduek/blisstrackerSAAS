@@ -10,6 +10,7 @@
  *   type     — 'integer' | 'float' | 'boolean' | 'string' | 'pricingTiers'
  *   default  — valor inicial (al crear el row por primera vez)
  *   min/max  — bounds opcionales (defensa en profundidad)
+ *   step     — paso del input numérico en el panel (opcional; float por defecto 0.01)
  *   group    — 'commercial' | 'operational' | 'scraping' | 'platform' (agrupa la UI)
  *   label    — nombre legible
  *   help     — descripción larga para el panel
@@ -77,29 +78,71 @@ const PLATFORM_SETTINGS = [
   {
     key:     'haikuInputCostPer1M',
     type:    'float',
-    default: 0.80,
+    default: 1.00,
     min:     0,
     group:   'commercial',
-    label:   'Costo Claude Haiku — input (USD / 1M tokens)',
-    help:    'Precio actual de Anthropic para tokens de entrada de Claude Haiku. Actualizá cuando Anthropic cambie sus tarifas.',
+    label:   'Costo IA legacy — input (USD / 1M tokens)',
+    help:    'Tarifa para cotizar en SuperAdmin → Tokens IA las llamadas que no registran el modelo (las anteriores a 2026-12-24 y las que llaman a Anthropic sin pasar por createMessage). Por defecto, Claude Haiku 4.5. Las que sí lo registran usan el precio de su modelo (lib/aiModels.js).',
   },
   {
     key:     'haikuOutputCostPer1M',
     type:    'float',
-    default: 4.00,
+    default: 5.00,
     min:     0,
     group:   'commercial',
-    label:   'Costo Claude Haiku — output (USD / 1M tokens)',
-    help:    'Precio actual de Anthropic para tokens de salida de Claude Haiku.',
+    label:   'Costo IA legacy — output (USD / 1M tokens)',
+    help:    'Tarifa de salida para las mismas llamadas sin modelo registrado. Por defecto, Claude Haiku 4.5.',
   },
+  // Tarifas de Meta por mensaje entregado, para el país principal (USD). Las
+  // usa services/whatsappMetaCost.service.js. En 0 = sin configurar: se
+  // muestra el volumen sin costo.
   {
-    key:     'whatsappTemplateCostUsd',
+    key:     'whatsappServiceRateUsd',
     type:    'float',
     default: 0,
     min:     0,
+    step:    0.0001,
     group:   'commercial',
-    label:   'Costo estimado por plantilla de WhatsApp (USD)',
-    help:    'Meta cobra por conversación (no por mensaje) y el precio varía por país/categoría — esto es una aproximación simple: costo fijo × cantidad de plantillas enviadas (manual + automáticas), no un cálculo exacto de Meta. 0 = no mostrar costo estimado, solo volumen.',
+    label:   'WhatsApp — tarifa de mensaje de servicio (USD)',
+    help:    'Lo que cobra Meta por cada mensaje libre dentro de la ventana de 24 h (incluidas las respuestas del bot), después de los 1.000 gratis por número y por mes. Tarifa del país principal, de la tabla de precios de Meta.',
+  },
+  {
+    key:     'whatsappMarketingRateUsd',
+    type:    'float',
+    default: 0,
+    min:     0,
+    step:    0.0001,
+    group:   'commercial',
+    label:   'WhatsApp — tarifa de plantilla de marketing (USD)',
+    help:    'Por plantilla de categoría MARKETING entregada. Las plantillas viejas sin categoría registrada se cotizan con esta tarifa.',
+  },
+  {
+    key:     'whatsappUtilityRateUsd',
+    type:    'float',
+    default: 0,
+    min:     0,
+    step:    0.0001,
+    group:   'commercial',
+    label:   'WhatsApp — tarifa de plantilla de utilidad (USD)',
+    help:    'Por plantilla de categoría UTILITY entregada fuera de la ventana de 24 h.',
+  },
+  {
+    key:     'whatsappAuthenticationRateUsd',
+    type:    'float',
+    default: 0,
+    min:     0,
+    step:    0.0001,
+    group:   'commercial',
+    label:   'WhatsApp — tarifa de plantilla de autenticación (USD)',
+    help:    'Por plantilla de categoría AUTHENTICATION entregada.',
+  },
+  {
+    key:     'whatsappRatesDate',
+    type:    'string',
+    default: '',
+    group:   'commercial',
+    label:   'WhatsApp — fecha de las tarifas',
+    help:    'Cuándo se tomaron las tarifas de arriba de la página de Meta (ej. 2026-12-24). Se muestra al lado de la estimación.',
   },
 
   // ─── Operativo ─────────────────────────────────────────────────────────────

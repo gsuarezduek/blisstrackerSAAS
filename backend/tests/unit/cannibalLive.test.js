@@ -1,6 +1,6 @@
 const {
   annotateConflictsWithLive, reconcileRecommendation, splitByLive, urlsToCheck, verifyHreflangIssues,
-  nextHreflangUrls,
+  nextHreflangUrls, competingUrls,
 } = require('../../src/lib/cannibalLive')
 
 const BASE = 'https://mdzrentacar.com'
@@ -158,12 +158,56 @@ describe('reconcileRecommendation — los pasos se arman con lo que se sabe en v
     expect(reconcileRecommendation(c).recommendation.geoNote).toMatch(/países distintos/)
   })
 
-  it('sin URLs resueltas, o con el conflicto entero resuelto, no toca nada', () => {
+  it('sin URLs resueltas no toca nada', () => {
     const c = stored()
     c.urls[2].live = { ...c.urls[2].live, fixed: false, state: 'live' }
     expect(reconcileRecommendation(c)).toBe(c)
-    const done = { ...stored(), live: { fixed: true, reason: 'x' } }
-    expect(reconcileRecommendation(done)).toBe(done)
+  })
+
+  // QA del reporte #34: los conflictos ya resueltos en el sitio seguían con los pasos de
+  // groupConflicts ("mendoza en auto": 301 sobre la que ya redirige; "alquiler de autos
+  // mendoza aeropuerto": la principal era la redirigida).
+  describe('conflicto ya resuelto en el sitio (queda una sola viva)', () => {
+    const OLD_ES = `${BASE}/alquiler-de-auto-en-aeropuerto/`
+    const NEW_ES = `${BASE}/alquiler-auto-mendoza-aeropuerto/`
+    const done = () => ({
+      query: 'alquiler de autos mendoza aeropuerto', language: 'default',
+      urls: [
+        { url: OLD_ES, clicks: 3, impressions: 200, live: { state: 'redirect_to_other', fixed: true, note: `Redirige (HTTP 301) a ${NEW_ES}`, target: NEW_ES, status: 301 } },
+        { url: NEW_ES, clicks: 0, impressions: 80,  live: { state: 'live', fixed: false, note: null, target: null, status: 200 } },
+      ],
+      live: { fixed: true, reason: 'Ya está resuelto en el sitio' },
+      recommendation: {
+        mainUrl: OLD_ES, mainUrlReason: 'más clics (3)', protectedUrls: [],
+        steps: ['a', 'b', 'c', `Como último recurso: aplicar 301 de ${NEW_ES} hacia la principal, o noindex si no se puede redirigir.`],
+      },
+    })
+
+    it('la principal es la que sigue viva', () => {
+      const out = reconcileRecommendation(done())
+      expect(out.recommendation.mainUrl).toBe(NEW_ES)
+      expect(out.recommendation.mainUrlReason).toMatch(/única que sigue viva/)
+    })
+
+    it('ningún paso propone 301 ni noindex: solo esperar a Search Console', () => {
+      const { steps } = reconcileRecommendation(done()).recommendation
+      expect(steps.join(' ')).not.toMatch(/301 de|noindex si/)
+      expect(steps[0]).toMatch(/^Ya resuelto en el sitio/)
+      expect(steps[1]).toMatch(/No queda nada por hacer/)
+    })
+
+    it('sigue marcado como resuelto en el sitio, y es idempotente', () => {
+      const once = reconcileRecommendation(done())
+      expect(once.live.fixed).toBe(true)
+      expect(reconcileRecommendation(once)).toEqual(once)
+    })
+  })
+})
+
+describe('competingUrls', () => {
+  it('no cuenta las que ya redirigen (QA: "3 URLs compiten" incluía la redirigida)', () => {
+    const c = { urls: [{ url: 'a', live: { fixed: true } }, { url: 'b' }, { url: 'c', live: { fixed: false } }] }
+    expect(competingUrls(c).map(u => u.url)).toEqual(['b', 'c'])
   })
 })
 

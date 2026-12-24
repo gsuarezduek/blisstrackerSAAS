@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import api from '../../api/client'
 import { X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
+import WhatsappBotModelPanel, { usageLine } from './WhatsappBotModelPanel'
 
 const TABS = [
   { id: 'personalidad', label: 'Personalidad' },
@@ -9,6 +10,7 @@ const TABS = [
   { id: 'ejemplos',     label: 'Ejemplos' },
   { id: 'documentos',   label: 'Documentos' },
   { id: 'calidad',      label: 'Calidad' },
+  { id: 'modelo',       label: 'Modelo y costo' },
   { id: 'probar',       label: 'Probar' },
 ]
 
@@ -27,6 +29,8 @@ const TRIGGER_LABEL = {
   confidence: 'Baja confianza del bot',
   escalation_word: 'Palabra del cliente',
   blocked_word: 'Palabra prohibida persistente',
+  refusal: 'El modelo se negó a responder',
+  incomplete: 'El modelo no pudo armar una respuesta',
 }
 
 // Input de "chips" de texto libre: escribir + Enter/botón agrega, click en la
@@ -185,8 +189,8 @@ function QualityPanel({ escalations, loading }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-gray-500 dark:text-gray-400">
-        Últimas conversaciones donde el bot pasó a un humano (baja confianza, palabra del cliente, o palabra prohibida
-        persistente) — revisá los casos reales para ajustar el prompt o las reglas de seguridad.
+        Últimas conversaciones donde el bot pasó a un humano (baja confianza, palabra del cliente, palabra prohibida
+        persistente, o el modelo no pudo responder) — revisá los casos reales para ajustar el prompt o las reglas de seguridad.
       </p>
       {loading ? (
         <p className="text-sm text-gray-400">Cargando…</p>
@@ -265,7 +269,7 @@ function TestPanel({ messages, input, setInput, loading, error, onSend, onCorrec
     <div className="flex flex-col h-full">
       <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">
         Probá el bot con la configuración actual del formulario (aunque no la hayas guardado todavía) — no se manda nada por
-        WhatsApp real ni se guarda en ninguna conversación. Si una respuesta no te gusta, marcala con y decile qué hubieras
+        WhatsApp real ni se guarda en ninguna conversación. Si una respuesta no te gusta, tocá «No me gusta» y decile qué hubieras
         respondido vos: se agrega como ejemplo en la pestaña Ejemplos.
       </p>
       <div className="flex-1 min-h-[320px] overflow-y-auto space-y-2 bg-gray-50 dark:bg-gray-900/30 rounded-xl p-3 mb-3">
@@ -279,6 +283,9 @@ function TestPanel({ messages, input, setInput, loading, error, onSend, onCorrec
                   <div className="mt-1 text-[11px] font-semibold text-amber-200" title={m.escalateReason}>Esto pasaría a un humano</div>
                 )}
               </div>
+              {m.role === 'bot' && m.usage && (
+                <span className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">{usageLine(m.usage)}</span>
+              )}
               {m.role === 'bot' && (
                 <CorrectionControl corrected={m.corrected} onSubmit={text => onCorrect(i, text)} />
               )}
@@ -319,6 +326,8 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
   const [escalationWords, setEscalationWords] = useState(config?.escalationWords || [])
   const [examples, setExamples] = useState(config?.examples || [])
   const [handoffMessage, setHandoffMessage] = useState(config?.handoffMessage || '')
+  // Clave de lib/aiModels.js (backend) BOT_MODELS; ver pestaña "Modelo y costo".
+  const [model, setModel] = useState(config?.model || 'haiku-5-5')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
@@ -361,7 +370,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
     setSaving(true)
     setError(null)
     try {
-      const { data } = await api.put('/whatsapp/bot', { enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage })
+      const { data } = await api.put('/whatsapp/bot', { enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model })
       onSaved(data)
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo guardar la configuración')
@@ -419,10 +428,10 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
     setTestError(null)
     try {
       const { data } = await api.post('/whatsapp/bot/test', {
-        config: { prompt, blockedWords, escalationWords, examples, handoffMessage },
+        config: { prompt, blockedWords, escalationWords, examples, handoffMessage, model },
         messages: nextMessages,
       })
-      setTestMessages(msgs => [...msgs, { role: 'bot', text: data.replyText, escalate: data.escalate, escalateReason: data.escalateReason }])
+      setTestMessages(msgs => [...msgs, { role: 'bot', text: data.replyText, escalate: data.escalate, escalateReason: data.escalateReason, usage: data.usage }])
     } catch (err) {
       setTestError(err.response?.data?.error || 'No se pudo generar una respuesta de prueba')
     } finally {
@@ -554,6 +563,10 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
 
           {tab === 'calidad' && (
             <QualityPanel escalations={escalations} loading={escalationsLoading} />
+          )}
+
+          {tab === 'modelo' && (
+            <WhatsappBotModelPanel model={model} savedModel={config?.model || 'haiku-5-5'} onChange={setModel} />
           )}
 
           {tab === 'probar' && (

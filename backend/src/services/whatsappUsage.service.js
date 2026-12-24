@@ -69,4 +69,4 @@ async function computeAllWorkspacesWhatsappUsage(month) {
   return [...byWorkspace.entries()].map(([workspaceId, msgs]) => ({ workspaceId, ...aggregateMessages(msgs) }))
 }
 
-module.exports = { computeWorkspaceWhatsappUsage, computeAllWorkspacesWhatsappUsage, aggregateMessages }
+module.exports = { computeWorkspaceWhatsappUsage, computeAllWorkspacesWhatsappUsage, aggregateMessages, monthRange }

@@ -199,13 +199,39 @@ describe('hreflangVerdict — falsos positivos reportados', () => {
     expect(v.notes.some(n => n.type === 'points_elsewhere')).toBe(true)
   })
 
-  it('un problema real sigue saliendo: no declara ninguna versión en ese idioma', () => {
+  it('no declarar un idioma es una nota, no un problema: puede no tener traducción', () => {
+    // QA del reporte #34: /en/book-a-car-mendoza/ no tiene versión en español.
     const v = hreflangVerdict([
       page(ES, 'default', TAGS),
       page(EN1, 'en', [{ lang: 'fr', href: `${BASE}/fr/` }]),
     ])
-    expect(v.ok).toBe(false)
-    expect(v.problems.map(p => p.type)).toContain('lang_not_declared')
+    expect(v.problems.map(p => p.type)).not.toContain('lang_not_declared')
+    expect(v.notes.map(n => n.type)).toContain('lang_not_declared')
+  })
+
+  it('el vínculo que no vuelve se anota en la página que declara, no en la otra', () => {
+    const v = hreflangVerdict([
+      page(ES, 'default', TAGS),
+      page(EN1, 'en', [{ lang: 'en', href: EN1 }]),
+    ])
+    const nr = v.problems.find(p => p.type === 'not_reciprocal')
+    expect(nr.url).toBe(ES)
+    expect(nr.detail).toMatch(new RegExp(`Declara ${EN1.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} como su versión en otro idioma`))
+  })
+
+  it('x-default hacia la home no exige reciprocidad (caso /en/book-a-car-mendoza/)', () => {
+    const HOME = `${BASE}/`
+    const BOOK = `${BASE}/en/book-a-car-mendoza/`
+    const v = hreflangVerdict([
+      page(HOME, 'default', [
+        { lang: 'es', href: HOME }, { lang: 'en', href: `${BASE}/en/car-rental-mendoza/` }, { lang: 'x-default', href: HOME },
+      ]),
+      page(BOOK, 'en', [
+        { lang: 'pt', href: `${BASE}/pt/reservar-carro-mendoza/` }, { lang: 'en', href: BOOK }, { lang: 'x-default', href: HOME },
+      ]),
+    ])
+    expect(v.problems).toEqual([])
+    expect(v.ok).toBe(true)
   })
 
   it('el idioma del grupo "default" se deduce de su propia autorreferencia', () => {

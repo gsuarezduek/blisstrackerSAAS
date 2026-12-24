@@ -400,12 +400,21 @@ async function buildPreviousRunContext(projectId, workspaceId, currentAuditId) {
   const prevAudit = await prisma.geoAudit.findFirst({
     where:   { projectId, workspaceId, status: 'completed', id: { not: currentAuditId } },
     orderBy: { createdAt: 'desc' },
-    select:  { id: true, createdAt: true, findings: true },
+    select:  { id: true, createdAt: true, findings: true, url: true },
   })
   if (!prevAudit) return ''
 
-  const prevItems = JSON.parse(prevAudit.findings || '[]')
-  if (!prevItems.length) return ''
+  // Las recomendaciones anteriores vuelven al prompt saneadas con las MISMAS reglas que
+  // una respuesta nueva. Iban tal cual, con la invitación a repetir las pendientes: así la
+  // auditoría #507 volvió a proponer Article en la home y un horario inventado, copiados
+  // de la #477, que es anterior a esas reglas. Contra fuentes vacías, todo dato duro pasa
+  // a placeholder — acá no hace falta el dato, solo saber qué se recomendó.
+  const dropRule = auditDropRule(prevAudit.url)
+  // null en lugar de sacarlo: el índice es el que vincula cada hallazgo con su tarea.
+  const prevItems = JSON.parse(prevAudit.findings || '[]').map(item => (
+    dropRule(item) ? null : guardAuditFacts({ items: [item] }, []).items[0]
+  ))
+  if (!prevItems.some(Boolean)) return ''
 
   const links = await prisma.geoFindingTask.findMany({
     where:   { auditId: prevAudit.id, kind: 'finding' },
@@ -414,9 +423,10 @@ async function buildPreviousRunContext(projectId, workspaceId, currentAuditId) {
   const statusByIndex = new Map(links.map(l => [l.itemIndex, l.task.status]))
 
   const lines = prevItems.map((item, idx) => {
+    if (!item) return null // descartado: viola una regla vigente (los índices de tarea se conservan)
     const label = STATUS_LABELS[statusByIndex.get(idx)] ?? '[PENDIENTE — sin tarea creada]'
     return `${label} ${item.title}${item.action ? ` — Acción sugerida entonces: ${item.action}` : ''}`
-  }).join('\n')
+  }).filter(Boolean).join('\n')
 
   const dateStr = prevAudit.createdAt.toISOString().slice(0, 10)
 
@@ -431,6 +441,9 @@ EN CURSO = hay una tarea en progreso/pausada/bloqueada, PENDIENTE = sin avance r
 ${lines}
 
 REGLAS para usar este contexto:
+- Las reglas de este prompt mandan sobre estas recomendaciones: algunas son de antes de
+  esas reglas. Nunca copies de acá un dato duro (horario, tiempo, precio, cantidad), un
+  schema que no corresponde a esta página ni una fuente externa.
 - Si un hallazgo marcado [RESUELTA] o [EN CURSO] sigue sin corregirse en el HTML actual,
   NO lo repitas como item nuevo igual a como estaba: reportalo como regresión o seguimiento
   dentro de su descripción, dejando explícito que ya hay (o hubo) una tarea asociada.
@@ -469,21 +482,41 @@ function importantSchemaTypesFor(url, list = IMPORTANT_SCHEMA_TYPES) {
   return isHomePage(url) ? list.filter(t => !HOME_EXCLUDED_SCHEMA_TYPES.includes(t)) : list
 }
 
+// Hallazgos que se descartan enteros, por código: lo que el prompt prohíbe y la IA igual
+// propuso (auditoría #507: "Article schema y bylines ausentes en home" y BreadcrumbList en
+// la home, aunque el prompt ya decía que no). Mira título y acción, que es lo que alguien
+// ejecuta; una descripción que solo menciona el tipo no alcanza para descartar.
+const HOME_ONLY_SCHEMA_RE = /\b(?:Article|BlogPosting|NewsArticle|BreadcrumbList)\b|<article>/i
+const REVIEW_SCHEMA_RE    = /\b(?:AggregateRating|reviewCount)\b|\bReview\s+schema\b|schema(?:\.org)?\s+(?:de\s+)?Review\b/i
+
+function auditDropRule(url) {
+  const home = isHomePage(url)
+  return item => {
+    const text = `${item?.title ?? ''} ${item?.action ?? ''}`
+    if (REVIEW_SCHEMA_RE.test(text)) return 'propone markup de reseñas (AggregateRating/Review), que la herramienta no recomienda'
+    if (home && HOME_ONLY_SCHEMA_RE.test(text)) return 'propone Article/BreadcrumbList en la home'
+    return null
+  }
+}
+
 /**
  * Pasa la respuesta de la IA por geoFactGuard: horarios, tiempos, precios y cantidades
  * que no figuran en el sitio (con su footer) ni en los datos del negocio se reemplazan
  * por un placeholder. Lo usan el diagnóstico propio y el de un competidor.
  */
 function guardAiFacts(result, site, { project = null, briefs = [] } = {}) {
-  const { pageData, extraPages = [], napRows = [] } = site
+  const { url, pageData, extraPages = [], napRows = [] } = site
   const sources = [
     pageData.fullText, pageData.title, pageData.description,
     ...extraPages.flatMap(p => [p.fullText, p.title, p.description]),
     formatBusinessFactsBlock(buildBusinessFacts({ project: project || {}, briefs, napRows })),
   ]
-  const guarded = guardAuditFacts(result, sources)
+  const guarded = guardAuditFacts(result, sources, { dropItem: auditDropRule(url) })
   if (guarded.replaced.length) {
     console.log(`[GeoAudit] ${guarded.replaced.length} dato(s) sin fuente reemplazado(s) por placeholder: ${guarded.replaced.map(r => `"${r.original}"`).join(', ')}`)
+  }
+  if (guarded.dropped.length) {
+    console.log(`[GeoAudit] ${guarded.dropped.length} hallazgo(s) descartado(s): ${guarded.dropped.map(d => `"${d.title}" (${d.reason})`).join(', ')}`)
   }
   return guarded
 }
@@ -620,7 +653,7 @@ ${pageData.footerText || '(la página no tiene <footer> o está vacío)'}
 SCHEMAS JSON-LD: ${pageData.schemas.length} detectados
 Tipos presentes: ${pageData.schemaTypes.join(', ') || 'ninguno'}
 Tipos GEO importantes ausentes EN ESTA PÁGINA: ${missingSchemaTypes(pageData.schemaTypes, importantSchemaTypesFor(url, ['Organization','WebSite','Article','FAQPage','BreadcrumbList'])).join(', ') || 'ninguno'}
-${isHomePage(url) ? 'TIPO DE PÁGINA: es la HOME del sitio (página comercial del negocio). NO propongas Article, BlogPosting ni NewsArticle, ni envolver su contenido en <article>: esos tipos son para las notas del blog, no para la página principal de un negocio.' : ''}
+${isHomePage(url) ? 'TIPO DE PÁGINA: es la HOME del sitio (página comercial del negocio). NO propongas Article, BlogPosting, NewsArticle ni BreadcrumbList, ni envolver su contenido en <article>: los primeros son para las notas del blog y BreadcrumbList para páginas internas — la home es la raíz, no tiene migas de pan. Un hallazgo que los proponga en la home se descarta automáticamente.' : ''}
 ${otherPagesSchemaNote}
 ${pageData.orgFields
   ? `Campos del schema Organization/LocalBusiness detectado (SOLO podés decir que un campo falta si acá dice "ausente" — no inventes otros campos faltantes, no tenés visibilidad de ningún otro):
@@ -673,6 +706,7 @@ En negativeSignals, detectá señales que REDUCEN citabilidad: lenguaje excesiva
 NUNCA reportes como señal negativa contenido que podría ser un widget dinámico (reseñas, mapas, chat). Si hay widgets de reseñas dinámicos detectados, reportalos como oportunidad de mejora GEO (mostrar reseñas reales como texto rastreable y enlazar al perfil donde viven), no como "sección vacía" o "ausencia de testimonios".
 REGLA DE RESEÑAS: NUNCA recomiendes agregar AggregateRating, Review ni reviewCount. Google no muestra estrellas para reseñas que un negocio publica sobre sí mismo (LocalBusiness/Organization), y markup de reseñas que no se corresponde con datos visibles y verificables expone al sitio a una acción manual. El generador de Schema.org de esta herramienta tampoco los arma. Si el sitio ya tiene ese markup, no lo cuestiones ni lo amplíes.
 DATOS DE LA PÁGINA: además del bloque DATOS DEL NEGOCIO, vale lo que la página publica textualmente (contenido principal y pie de página de arriba): podés citarlo tal cual, sin redondearlo ni completarlo. Un horario, un tiempo de entrega, un precio o una cantidad que no esté en ninguno de los dos va como placeholder ({{HORARIO}}, {{TIEMPO}}, {{PRECIO}}, {{CANTIDAD}}).
+SERVICIOS, POLÍTICAS Y REQUISITOS: no propongas contenido que afirme servicios, coberturas, seguros, requisitos (edad mínima, licencias, documentos), políticas o canales de atención que no figuren en la página o en DATOS DEL NEGOCIO (ej.: "asistencia 24/7", "responsabilidad civil ilimitada", "mapas impresos", "edad mínima de 21 para camionetas"). Si recomendás una sección nueva (requisitos, coberturas, preguntas frecuentes), describí QUÉ debería responder y dejá cada dato como placeholder para que lo complete el equipo. Tampoco uses nombres de seguros, trámites u organismos de otro país (ej. SOAT): el negocio opera en el país de su dirección.
 FUENTES EXTERNAS: no nombres organismos, instituciones, medios ni sitios externos concretos (ni sus siglas) como fuente a citar o enlazar, salvo que ya aparezcan en los links externos o en el contenido de la página. Elegir la fuente oficial correcta requiere verificarla, y una equivocada daña la credibilidad que se busca ganar: si corresponde citar una fuente, escribí {{FUENTE_OFICIAL}} y describí qué tipo de fuente hace falta (ej. "el organismo que emite el permiso").
 Si no detectás señales negativas, devolvé negativeSignals: [].`
 }
@@ -862,7 +896,7 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
     const previousRunContext = await buildPreviousRunContext(projectId, workspaceId, auditId)
     const prompt = buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousRunContext, project, extraPages, napRows, briefs)
     const { result: aiResult, totalTokens } = await analyzeWithAi(prompt, { workspaceId, userId, logTag: `audit ${auditId}` })
-    const { replaced: factGuardReplaced, ...result } = guardAiFacts(aiResult, site, { project, briefs })
+    const { replaced: factGuardReplaced, dropped: factGuardDropped, ...result } = guardAiFacts(aiResult, site, { project, briefs })
 
     const { score, components, items, negativeSignals } = result
 
@@ -908,6 +942,9 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
       // Lo que geoFactGuard reemplazó por placeholder (dato duro sin fuente): queda a la
       // vista para auditar si el filtro se pasa o se queda corto.
       factGuardReplaced,
+      // Hallazgos enteros descartados por proponer algo que las reglas prohíben (Article/
+      // BreadcrumbList en la home, markup de reseñas), con el motivo.
+      factGuardDropped,
     })
 
     // 7. Save completed result

@@ -74,3 +74,35 @@ describe('guardAuditFacts', () => {
     expect(out.items[0].action).toBe('Publicá 7-22 h')
   })
 })
+
+// Auditoría #507: lo que se escapó del primer filtro.
+describe('scrubText — formatos que se escapaban', () => {
+  it('horarios con a.m./p.m.', () => {
+    const { text } = scrubText("Indicá horarios de retiro (ej. '7 a.m. a 10 p.m.').", idx)
+    expect(text).not.toMatch(/7 a\.m\.|10 p\.m\./)
+    expect(text).toContain('{{HORARIO}}')
+    expect(scrubText('Abierto de 9am a 8pm', idx).text).toBe('Abierto de {{HORARIO}}')
+  })
+
+  it('no confunde palabras que empiezan con "am"/"pm"', () => {
+    const t = 'Se rastrearon 3 ambientes'
+    expect(scrubText(t, idx).text).toBe(t)
+  })
+
+  it('24x7 y 24/7/365', () => {
+    expect(scrubText('Soporte 24x7', idx).text).toBe('Soporte {{HORARIO}}')
+    expect(scrubText('Atención 24/7/365', idx).text).toBe('Atención {{HORARIO}}')
+  })
+})
+
+describe('guardAuditFacts — dropItem', () => {
+  it('descarta el hallazgo entero cuando la regla lo dice, y deja constancia', () => {
+    const out = guardAuditFacts({
+      items: [{ title: 'Article schema y bylines ausentes en home', action: 'Agregá Article' }, { title: 'FAQ', action: 'Sumá FAQ' }],
+      negativeSignals: [],
+    }, [PAGE], { dropItem: i => (/Article/.test(i.title) ? 'Article en la home' : null) })
+    expect(out.items.map(i => i.title)).toEqual(['FAQ'])
+    expect(out.dropped).toEqual([{ title: 'Article schema y bylines ausentes en home', reason: 'Article en la home' }])
+  })
+})
+

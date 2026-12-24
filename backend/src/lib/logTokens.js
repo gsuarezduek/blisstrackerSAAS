@@ -1,21 +1,31 @@
 const prisma = require('./prisma')
+const { usageTokens, costUsd } = require('./aiModels')
 
 /**
- * Persists token usage for an AI call (non-blocking — never throws).
- * @param {'insight'|'weeklyReport'|'insightMemory'} service
+ * Persiste el uso de tokens de una llamada a Claude (no bloquea, nunca lanza).
+ * Con `model` guarda también los tokens de caché y el costo en USD con la
+ * tarifa del día (lib/aiModels.js); sin modelo, o con uno que no está en la
+ * tabla, `costUsd` queda null y SuperAdmin lo cotiza con la tarifa legacy.
+ *
+ * @param {string} service  etiqueta del servicio (ej. 'insight', 'whatsapp_bot')
  * @param {number|null} userId
- * @param {{ input_tokens: number, output_tokens: number }} usage  — Anthropic usage object
+ * @param {object} usage  el `usage` de Anthropic
  * @param {number|null} [workspaceId]
+ * @param {{ model?: string|null, projectId?: number|null }} [meta]
  */
-async function logTokens(service, userId, usage, workspaceId) {
+async function logTokens(service, userId, usage, workspaceId, { model = null, projectId = null } = {}) {
   try {
+    const tokens = usageTokens(usage || {})
+    const cost = model ? costUsd(model, tokens) : null
     await prisma.aiTokenLog.create({
       data: {
         service,
         userId:      userId      ?? null,
         workspaceId: workspaceId ?? null,
-        inputTokens:  usage.input_tokens  ?? 0,
-        outputTokens: usage.output_tokens ?? 0,
+        projectId:   projectId   ?? null,
+        model:       model       ?? null,
+        ...tokens,
+        costUsd:     cost == null ? null : cost.toFixed(6),
       },
     })
   } catch (err) {

@@ -127,7 +127,7 @@ async function sendTemplateToConversation({ workspaceId, conversation, account, 
     data: {
       workspaceId, conversationId: conversation.id, direction: 'out', content,
       waMessageId: waMessageId || `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      senderType, senderUserId, status: 'sent', viaTemplate: true,
+      senderType, senderUserId, status: 'sent', viaTemplate: true, templateCategory: template.category || null,
     },
     include: { senderUser: { select: { id: true, name: true, avatar: true } } },
   })

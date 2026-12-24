@@ -71,6 +71,9 @@ router.post('/conversations/:id/reopen',     templates.reopenConversation)
 router.get('/bot',  bot.getBotConfig)
 router.put('/bot',  bot.saveBotConfig)
 router.post('/bot/test', bot.testBotConfig)
+// Modelo y costo: catálogo con precios y consumo del mes (IA + estimación de Meta).
+router.get('/bot/models', bot.getBotModels)
+router.get('/bot/usage',  bot.getBotUsage)
 
 // Base de conocimiento del bot (documentos de contexto) — mismo criterio que
 // el resto de la config del bot: abierto al equipo comercial.

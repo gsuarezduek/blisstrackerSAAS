@@ -11,9 +11,9 @@ const {
 } = require('../lib/cannibalResolution')
 const { checkUrlsLive, isTransientFailure } = require('../lib/urlLiveCheck')
 const {
-  annotateConflictsWithLive, splitByLive, urlsToCheck, verifyHreflangIssues, nextHreflangUrls,
+  annotateConflictsWithLive, splitByLive, urlsToCheck, verifyHreflangIssues, nextHreflangUrls, competingUrls,
 } = require('../lib/cannibalLive')
-const { splitBrandConflicts } = require('../lib/cannibalBrand')
+const { splitBrandConflicts, isBrandQuery } = require('../lib/cannibalBrand')
 
 const { anthropic, assertTokenBudget } = require('../lib/claude')
 
@@ -298,8 +298,13 @@ async function runCannibalizationAnalysis(reportId, projectId, workspaceId, date
     // Search Console mira hacia atrás, así que un 301 de hace 40 días sigue produciendo
     // el conflicto. Se piden las URLs de los conflictos (y las de los hallazgos de
     // hreflang, para leer sus etiquetas de verdad) y se anota qué respondió cada una.
+    // Las búsquedas de marca tampoco son hallazgo de hreflang (mismo criterio que con la
+    // canibalización): no gastan chequeos y se guardan sin verificar, marcadas. La lectura
+    // las vuelve a separar con los términos vigentes (getReport).
+    const brandHreflang    = hreflangIssues.filter(i => isBrandQuery(i.query, brandTerms))
+    const nonBrandHreflang = hreflangIssues.filter(i => !isBrandQuery(i.query, brandTerms))
     let liveConflicts   = conflicts
-    let liveHreflang    = hreflangIssues
+    let liveHreflang    = nonBrandHreflang
     let hreflangOkCount = 0
     let hreflangGoneCount = 0
     try {
@@ -313,12 +318,12 @@ async function runCannibalizationAnalysis(reportId, projectId, workspaceId, date
       // un timeout no es un problema de hreflang.
       // Lo que ya se pidió como URL de un conflicto y falló por algo pasajero se vuelve a
       // pedir acá, con su reintento.
-      for (const url of hreflangIssues.flatMap(i => (i.urls ?? []).flatMap(u => u.candidates ?? [u.url]))) {
+      for (const url of nonBrandHreflang.flatMap(i => (i.urls ?? []).flatMap(u => u.candidates ?? [u.url]))) {
         if (checks.has(url) && isTransientFailure(checks.get(url))) checks.delete(url)
       }
       let budget = HREFLANG_CHECK_MAX_URLS
       for (let round = 0; round < HREFLANG_PICK_ROUNDS && budget > 0; round++) {
-        const next = nextHreflangUrls(hreflangIssues, checks).slice(0, budget)
+        const next = nextHreflangUrls(nonBrandHreflang, checks).slice(0, budget)
         if (next.length === 0) break
         const got = await checkUrlsLive(next, { ...liveOpts, limit: next.length, retries: 1 })
         for (const [url, result] of got) checks.set(url, result)
@@ -326,7 +331,7 @@ async function runCannibalizationAnalysis(reportId, projectId, workspaceId, date
       }
 
       liveConflicts = annotateConflictsWithLive(conflicts, checks, { brandTerms })
-      const verified = verifyHreflangIssues(hreflangIssues, checks)
+      const verified = verifyHreflangIssues(nonBrandHreflang, checks)
       liveHreflang      = verified.hreflangIssues
       hreflangOkCount   = verified.hreflangOkCount
       hreflangGoneCount = verified.hreflangGoneCount
@@ -366,8 +371,8 @@ async function runCannibalizationAnalysis(reportId, projectId, workspaceId, date
       // si lo hay) para que el resumen coincida con las recomendaciones de abajo en vez
       // de improvisar su propio plan.
       const top5 = openConflicts.slice(0, 5).map(c => (
-        `- "${c.query}": ${c.urls.length} URLs compitiendo, ` +
-        `impresiones=${c.totalImpressions}, spread posiciones=${c.positionSpread}, ` +
+        `- "${c.query}": ${competingUrls(c).length} URLs compitiendo, ` +
+        `impresiones=${competingUrls(c).reduce((sum, u) => sum + (u.impressions || 0), 0)}, spread posiciones=${c.positionSpread}, ` +
         `severidad=${c.severity}, URL principal sugerida=${c.recommendation?.mainUrl ?? 's/d'}` +
         `${c.countries?.length ? `, país principal=${c.countries[0].code} (${Math.round(c.countries[0].share * 100)}%)` : ''}` +
         `${c.recommendation?.geoNote ? ', OJO: las URLs ganan en países distintos, puede ser segmentación geográfica' : ''}`
@@ -421,7 +426,9 @@ Reglas de contenido:
         trafficAtRisk,
         languageFilter:        language || 'all',
         conflicts:             JSON.stringify(liveConflicts),
-        hreflangIssues:        JSON.stringify(liveHreflang),
+        // Las de marca se guardan aparte de lo verificado (sin chequear, marcadas): si
+        // alguien borra el término, vuelven a verse en la lectura.
+        hreflangIssues:        JSON.stringify([...liveHreflang, ...brandHreflang.map(i => ({ ...i, brandQuery: true, verified: null }))]),
         indexedByMistake:      JSON.stringify(indexedByMistake),
         hreflangCount:         liveHreflang.length,
         indexedByMistakeCount,

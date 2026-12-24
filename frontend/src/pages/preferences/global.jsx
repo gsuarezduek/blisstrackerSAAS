@@ -197,6 +197,9 @@ export default function GlobalTab({ loaded }) {
           pageSpeed:        'PageSpeed',
           orgAssessment:    'Evaluación EOS',
           keywordAnalysis:  'Análisis keyword',
+          whatsapp_bot:          'Bot de WhatsApp',
+          whatsapp_bot_test:     'Pruebas del bot de WhatsApp',
+          whatsapp_bot_document: 'Documentos del bot de WhatsApp',
         }
         const svcLabel = k => SERVICE_LABELS[k] || k
         const limit = aiUsage?.monthlyTokenLimit ?? 1000000

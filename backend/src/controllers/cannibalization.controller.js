@@ -4,7 +4,7 @@ const { canWrite } = require('../lib/projectAccess')
 const { summarizeConflicts } = require('../lib/cannibalAnalysis')
 const { ACTIONS, splitByResolution, publicResolution } = require('../lib/cannibalResolution')
 const { splitByLive, reconcileRecommendation } = require('../lib/cannibalLive')
-const { splitBrandConflicts, suggestBrandTerms } = require('../lib/cannibalBrand')
+const { splitBrandConflicts, suggestBrandTerms, isBrandQuery } = require('../lib/cannibalBrand')
 const { requestAgentId, requestAgentName } = require('./tasks/_shared')
 
 const VALID_RANGES = ['30d', '90d', '180d']
@@ -130,6 +130,10 @@ async function getReport(req, res, next) {
       brandTerms, brandUrl: brandProject?.cannibalBrandUrl ?? null,
     })
 
+    // hreflang: las búsquedas de marca tampoco son hallazgo (QA del reporte #34: los dos
+    // que quedaban eran "mdz rent a car" y "mdzrentacar"). Con los términos vigentes.
+    hreflangIssues = hreflangIssues.filter(i => !isBrandQuery(i.query, brandTerms))
+
     const { open, resolved } = splitByResolution(nonBrand, resolutions)
     // Lo que el propio sitio ya resolvió (301, canonical, noindex, 404 verificados en
     // vivo durante el run) sale de los pendientes igual que una resolución manual, y por
@@ -149,6 +153,7 @@ async function getReport(req, res, next) {
       fixedLiveConflicts: fixedLive,
       brandQueries,
       hreflangIssues,
+      hreflangCount:      hreflangIssues.length,
       indexedByMistake,
     })
   } catch (err) { next(err) }

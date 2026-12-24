@@ -32,14 +32,22 @@ const anthropic = new Anthropic({
  * @param {string}      opts.source       etiqueta del servicio (columna AiTokenLog.service)
  * @param {number|null} [opts.userId]     usuario que originó la llamada (si aplica)
  * @param {boolean}     [opts.enforceBudget=true]  poné false sólo si el caller ya validó el budget
+ * @param {number|null} [opts.projectId]  proyecto al que se le imputa el consumo (si aplica)
+ * @param {object}      [opts.requestOptions]  opciones del request del SDK (ej. headers beta)
  * @returns el objeto message de Anthropic
+ *
+ * El costo se registra con el modelo que respondió (`msg.model`, que con un
+ * fallback del servidor puede no ser el pedido), ver lib/aiModels.js.
  */
-async function createMessage(params, { workspaceId = null, source = 'ai', userId = null, enforceBudget = true } = {}) {
+async function createMessage(params, { workspaceId = null, source = 'ai', userId = null, enforceBudget = true, projectId = null, requestOptions } = {}) {
   if (enforceBudget && workspaceId != null) {
     await assertTokenBudget(workspaceId) // 429 TOKEN_BUDGET_EXCEEDED si excedido
   }
-  const msg = await anthropic.messages.create(params)
-  logTokens(source, userId, msg.usage, workspaceId).catch(() => {}) // fire-and-forget
+  const msg = requestOptions
+    ? await anthropic.messages.create(params, requestOptions)
+    : await anthropic.messages.create(params)
+  const model = msg.model || params.model || null
+  logTokens(source, userId, msg.usage, workspaceId, { model, projectId }).catch(() => {}) // fire-and-forget
   return msg
 }
 

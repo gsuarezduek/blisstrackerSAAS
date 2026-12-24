@@ -325,13 +325,20 @@ function hreflangVerdict(pages = []) {
     for (const other of reps) {
       if (other.url === page.url) continue
 
-      if (tags.some(t => sameTarget(t.href, other.url))) {
+      // `x-default` no es un idioma, es el fallback: apuntarlo a la home es lo normal y
+      // no exige que la home devuelva el vínculo. Contarlo como "la declara" daba un
+      // not_reciprocal falso (QA del reporte #34: /en/book-a-car-mendoza/ tiene
+      // x-default → / y ninguna versión en español).
+      if (tags.some(t => t.lang !== 'x-default' && sameTarget(t.href, other.url))) {
         // La declara: lo único que queda por chequear es que el vínculo vuelva.
-        const otherTags = other.check.hreflang ?? []
+        const otherTags = (other.check.hreflang ?? []).filter(t => t.lang !== 'x-default')
         if (otherTags.length && !otherTags.some(t => sameTarget(t.href, page.url))) {
+          // El problema es de `page` (declara a `other` y no le vuelve). Antes el hallazgo
+          // quedaba anotado en `other` con este mismo texto, y se leía al revés: "la
+          // home declara X" cuando era X la que declaraba a la home.
           problems.push({
-            type: 'not_reciprocal', url: other.url,
-            detail: `Declara ${page.url} sin que esa página lo devuelva`,
+            type: 'not_reciprocal', url: page.url,
+            detail: `Declara ${other.url} como su versión en otro idioma, pero esa página no la devuelve`,
           })
         }
         continue
@@ -339,9 +346,13 @@ function hreflangVerdict(pages = []) {
 
       const declaresLang = declaresLanguageOf(tags, other)
       if (declaresLang === false) {
-        problems.push({
+        // No declarar un idioma no es un error de la especificación: es lo que pasa
+        // cuando la página no tiene traducción a ese idioma (el caso de
+        // /en/book-a-car-mendoza/, sin versión en español). Solo es un error si la
+        // traducción existe, y eso no se puede saber desde acá.
+        notes.push({
           type: 'lang_not_declared', url: page.url,
-          detail: `No declara ninguna versión en el idioma de ${other.url}`,
+          detail: `No declara versión en el idioma de ${other.url}: si esa página es su traducción, falta vincularlas; si no tiene traducción a ese idioma, está bien así`,
         })
       } else {
         // (3) declara ese idioma pero hacia otra URL — o no se puede saber qué código le

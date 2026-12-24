@@ -31,7 +31,13 @@ const PATTERNS = [
   },
   {
     placeholder: '{{HORARIO}}',
-    re: /\b24\s*\/\s*7\b|\b365\s*d[ií]as\b|\b24\s*(?:hs?|horas)\b/gi,
+    // 7 a.m. a 10 p.m. · 9am-8pm · 10 p.m. — la auditoría #507 esquivó el patrón de
+    // arriba escribiendo el horario así
+    re: /\b\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])(?:\s*(?:-|–|—|a|to|al)\s*\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z]))?/gi,
+  },
+  {
+    placeholder: '{{HORARIO}}',
+    re: /\b24\s*[\/x]\s*7(?:\s*\/\s*365)?\b|\b365\s*d[ií]as\b|\b24\s*(?:hs?|horas)\b/gi,
   },
   {
     placeholder: '{{TIEMPO}}',
@@ -89,9 +95,10 @@ function scrubText(text, sourceIndex) {
  * @param {string[]} sources — textos contra los que se valida (página completa, footer,
  *   bloque de datos del negocio...)
  */
-function guardAuditFacts(result, sources = []) {
+function guardAuditFacts(result, sources = [], { dropItem = () => null } = {}) {
   const sourceIndex = looseNormalize(sources.filter(Boolean).join(' \n '))
   const replaced = []
+  const dropped = []
   const scrubObject = (obj, fields) => {
     if (!obj || typeof obj !== 'object') return obj
     const copy = { ...obj }
@@ -102,11 +109,21 @@ function guardAuditFacts(result, sources = []) {
     }
     return copy
   }
+  // `dropItem(item)` devuelve el motivo para descartar un hallazgo entero (null = se
+  // queda): para lo que la regla del prompt prohíbe y no tiene arreglo con un
+  // placeholder — proponer un schema que no corresponde a la página, por ejemplo.
+  const items = []
+  for (const item of result?.items ?? []) {
+    const reason = dropItem(item)
+    if (reason) { dropped.push({ title: item?.title ?? null, reason }); continue }
+    items.push(scrubObject(item, ['title', 'description', 'action', 'impact']))
+  }
   return {
     ...result,
-    items:           (result?.items ?? []).map(i => scrubObject(i, ['title', 'description', 'action', 'impact'])),
+    items,
     negativeSignals: (result?.negativeSignals ?? []).map(n => scrubObject(n, ['title', 'description'])),
     replaced,
+    dropped,
   }
 }
 

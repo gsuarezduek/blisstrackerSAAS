@@ -233,6 +233,43 @@ describe('GET /cannibal/:rid — las resoluciones se aplican en la lectura', () 
     expect(res.body.resolvedCount).toBe(1)
   })
 
+  // QA del reporte #34: los dos hallazgos de hreflang que quedaban eran búsquedas de
+  // marca. Y los conflictos ya resueltos en el sitio seguían proponiendo 301.
+  it('saca de hreflang las búsquedas de marca y rearma los pasos de lo ya resuelto', async () => {
+    mockWorkspace()
+    prisma.project.findFirst.mockResolvedValue({ id: PROJECT_ID, cannibalBrandTerms: '["mdzrentacar"]', cannibalBrandUrl: null })
+    const OLD = 'https://mdzrentacar.com/recomendaciones-viajar-mendoza-en-auto/'
+    const NEW = 'https://mdzrentacar.com/guia-recorrer-mendoza-en-auto/'
+    mockReport([conflict({
+      query: 'mendoza en auto',
+      urls: [
+        { url: OLD, clicks: 2, impressions: 300, live: { state: 'redirect_to_other', fixed: true, note: `Redirige (HTTP 301) a ${NEW}`, target: NEW, status: 301 } },
+        { url: NEW, clicks: 0, impressions: 90,  live: { state: 'live', fixed: false, note: null, target: null, status: 200 } },
+      ],
+      live: { fixed: true, reason: 'Ya está resuelto en el sitio' },
+      recommendation: { mainUrl: OLD, mainUrlReason: 'más clics (2)', steps: [`Como último recurso: aplicar 301 de ${NEW} hacia la principal, o noindex si no se puede redirigir.`] },
+    })])
+    prisma.cannibalReport.findFirst.mockResolvedValue({
+      ...(await prisma.cannibalReport.findFirst()),
+      hreflangIssues: JSON.stringify([
+        { query: 'mdz rent a car', urls: [], verified: true, problems: [{ type: 'not_reciprocal' }] },
+        { query: 'alquiler de autos mendoza', urls: [], verified: true, problems: [{ type: 'missing' }] },
+      ]),
+      hreflangCount: 2,
+    })
+    prisma.cannibalResolution.findMany.mockResolvedValue([])
+
+    const res = await request(app).get(`${BASE}/3`)
+      .set('Authorization', authHeader()).set('X-Workspace', WORKSPACE_SLUG)
+
+    expect(res.status).toBe(200)
+    expect(res.body.hreflangIssues.map(i => i.query)).toEqual(['alquiler de autos mendoza'])
+    expect(res.body.hreflangCount).toBe(1)
+    const [fixed] = res.body.fixedLiveConflicts
+    expect(fixed.recommendation.mainUrl).toBe(NEW)
+    expect(fixed.recommendation.steps.join(' ')).not.toMatch(/301 de/)
+  })
+
   it('un conflicto reabierto vuelve a la lista, con el historial del arreglo anterior', async () => {
     mockWorkspace()
     mockReport([conflict()])

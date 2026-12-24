@@ -104,6 +104,7 @@ async function getAllSettings() {
     default:     meta.default,
     min:         meta.min ?? null,
     max:         meta.max ?? null,
+    step:        meta.step ?? null,
     value:       unwrap(rowMap[meta.key], meta),
     updatedAt:   rowMap[meta.key]?.updatedAt ?? null,
   }))
