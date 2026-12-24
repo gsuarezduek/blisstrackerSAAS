@@ -9,6 +9,7 @@ const { notifyWhatsappConversation } = require('../services/whatsappNotify.servi
 const { normalizePhone } = require('../lib/phone')
 const { markWebhookAlive, markBadSignature } = require('../services/whatsappWebhookHealth.service')
 const { attributeInboundMessage } = require('../services/whatsappAttribution.service')
+const { clearReactions } = require('../lib/whatsappReactions')
 
 /**
  * Matchea contra un Contact existente. `Contact.phone` ya se normaliza al
@@ -29,13 +30,30 @@ async function findMatchingContact(workspaceId, phoneE164) {
   return prisma.contact.findFirst({ where: { workspaceId, phone: { contains: last8 } } })
 }
 
+/**
+ * El contacto (direction 'in') o nuestro número desde la app nativa ('out')
+ * sacó una reacción que había puesto: llega como una reacción con emoji vacío.
+ * No genera fila ni aviso, solo saca la anterior de ese lado del hilo (ver
+ * lib/whatsappReactions.js). Sin mensaje reaccionado en nuestro historial no
+ * hay nada que sacar.
+ */
+async function removeReaction(account, event, direction) {
+  if (!event.reactionToWaMessageId) return
+  const target = await prisma.whatsappMessage.findFirst({
+    where: { waMessageId: event.reactionToWaMessageId, workspaceId: account.workspaceId },
+    select: { id: true, conversationId: true },
+  })
+  if (!target) return
+  await clearReactions({ workspaceId: account.workspaceId, conversationId: target.conversationId, targetId: target.id, direction })
+}
+
 async function handleInboundMessage(account, event) {
   if (!event.waMessageId || !event.from) return
 
   const isReaction = event.type === 'reaction'
-  // Sacar una reacción que había puesto (emoji vacío) no tiene nada que
-  // mostrar — se ignora en silencio, no genera fila ni notificación.
-  if (isReaction && !event.reactionEmoji) return
+  // Sacar una reacción que había puesto (emoji vacío): se borra la que tenía,
+  // sin fila nueva ni notificación.
+  if (isReaction && !event.reactionEmoji) return removeReaction(account, event, 'in')
 
   // Dedup: Meta/Chakra reintentan el webhook agresivamente si no hay 200 rápido.
   const existing = await prisma.whatsappMessage.findUnique({ where: { waMessageId: event.waMessageId } })
@@ -140,6 +158,11 @@ async function handleInboundMessage(account, event) {
   // acceso (ver docs/claude/chat.md, "Qué viaja por el socket").
   emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
 
+  // Una reacción nueva del contacto reemplaza la que tenía sobre ese mensaje.
+  if (isReaction && reactionTarget) {
+    await clearReactions({ workspaceId: account.workspaceId, conversationId: conversation.id, targetId: reactionTarget.id, direction: 'in', keepId: message.id })
+  }
+
   // Conversación marcada como spam (ver toggleBlock en conversations.controller.js):
   // el mensaje se sigue guardando como evidencia, pero no genera ruido — ni
   // notificación al lead ni respuesta del bot. `botEnabled` ya queda en false
@@ -231,9 +254,9 @@ async function handleOutboundEcho(account, event) {
   if (event.type === 'revoke' || event.type === 'edit') return
 
   const isReaction = event.type === 'reaction'
-  // Sacar una reacción que había puesto (emoji vacío) no tiene nada que
-  // mostrar — se ignora en silencio, igual que en handleInboundMessage.
-  if (isReaction && !event.reactionEmoji) return
+  // Sacar una reacción que había puesto (emoji vacío): igual que en
+  // handleInboundMessage, del lado nuestro.
+  if (isReaction && !event.reactionEmoji) return removeReaction(account, event, 'out')
 
   const existing = await prisma.whatsappMessage.findUnique({ where: { waMessageId: event.waMessageId } })
   if (existing) return
@@ -305,6 +328,12 @@ async function handleOutboundEcho(account, event) {
   }
 
   emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+
+  // Nuestro número tiene una sola reacción por mensaje: la de la app reemplaza
+  // a la que se haya puesto desde BlissTracker, y al revés.
+  if (isReaction && reactionTarget) {
+    await clearReactions({ workspaceId: account.workspaceId, conversationId: conversation.id, targetId: reactionTarget.id, direction: 'out', keepId: message.id })
+  }
 }
 
 async function handleStatusUpdate(account, event) {

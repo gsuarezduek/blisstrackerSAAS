@@ -23,3 +23,22 @@ export function mergeMessages(prev, incoming) {
   if (!added.length) return prev
   return [...prev, ...added].sort((a, b) => a.id - b.id)
 }
+
+// `whatsapp:messages-removed`: filas que salieron del hilo (hoy, solo reacciones
+// reemplazadas o sacadas, ver backend/src/lib/whatsappReactions.js).
+export function removeMessages(prev, ids) {
+  if (!ids?.length) return prev
+  const gone = new Set(ids)
+  return prev.some(m => gone.has(m.id)) ? prev.filter(m => !gone.has(m.id)) : prev
+}
+
+// Respuesta de POST .../messages/:id/reaction: suma la reacción nueva (si la
+// hay) y saca las que reemplazó. El socket avisa lo mismo, pero quien reaccionó
+// no espera a que llegue.
+export function applyReactionResult(prev, { reaction, removedIds } = {}) {
+  return removeMessages(reaction ? mergeMessages(prev, [reaction]) : prev, removedIds)
+}
+
+export function postReaction(conversationId, messageId, emoji) {
+  return api.post(`/whatsapp/conversations/${conversationId}/messages/${messageId}/reaction`, { emoji })
+}

@@ -6,6 +6,7 @@
  *
  * Cada adaptador expone:
  *   sendSessionMessage({ account, to, text })                        → { waMessageId }
+ *   sendReaction({ account, to, waMessageId, emoji })                → { waMessageId } (emoji '' = sacarla)
  *   sendTemplateMessage({ account, to, templateName, mapping, ... }) → { waMessageId }
  *   verifyWebhookSignature(rawBody, signatureHeader, secret)         → boolean
  *   parseInboundEvent(payload)                                       → evento normalizado | null

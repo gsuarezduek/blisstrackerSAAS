@@ -47,6 +47,24 @@ async function sendSessionMessage({ account, to, text }) {
   return { waMessageId: extractMessageId(data) }
 }
 
+/**
+ * Reacción con emoji a un mensaje (`waMessageId` = wamid del mensaje
+ * reaccionado). Formato nativo de la Cloud API — mismo endpoint que el texto,
+ * diferenciado por `type`. `emoji: ''` saca la reacción que ya habíamos puesto.
+ * Es un mensaje libre: necesita la ventana de 24hs abierta, y Meta no la
+ * entrega si el mensaje reaccionado tiene más de 30 días.
+ */
+async function sendReaction({ account, to, waMessageId, emoji }) {
+  const { data } = await client(account).post(messagesUrl(account), {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to,
+    type: 'reaction',
+    reaction: { message_id: waMessageId, emoji },
+  })
+  return { waMessageId: extractMessageId(data) }
+}
+
 const MEDIA_TYPES = ['image', 'audio', 'video', 'document', 'sticker']
 
 // Base separada de BASE_URL (/v1/ext) — el endpoint de descarga de media de
@@ -388,6 +406,6 @@ function parseInboundEvent(payload) {
 }
 
 module.exports = {
-  sendSessionMessage, sendTemplateMessage, verifyWebhookSignature, parseInboundEvent,
+  sendSessionMessage, sendReaction, sendTemplateMessage, verifyWebhookSignature, parseInboundEvent,
   downloadMedia, uploadMedia, sendMediaMessage, listTemplates, createTemplate, deleteTemplate,
 }

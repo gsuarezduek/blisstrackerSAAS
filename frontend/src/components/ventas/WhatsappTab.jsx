@@ -4,7 +4,7 @@ import api from '../../api/client'
 import { notifyNavCountsChanged } from '../../hooks/useNavCounts'
 import { useAuth } from '../../context/AuthContext'
 import { connectSocket } from '../../lib/socket'
-import { fetchLatestMessages, mergeMessages } from '../../lib/whatsappRealtime'
+import { fetchLatestMessages, mergeMessages, removeMessages, applyReactionResult, postReaction } from '../../lib/whatsappRealtime'
 import LoadingSpinner from '../LoadingSpinner'
 import WhatsappConnectForm from './WhatsappConnectForm'
 import WhatsappConversationList, { CONVERSATION_FILTERS } from './WhatsappConversationList'
@@ -176,6 +176,14 @@ export default function WhatsappTab({ onOpenLead }) {
     loadConversations()
   }, [activeId, loadConversations])
 
+  // Reaccionar a un mensaje (emoji '' = sacar la nuestra). Si falla, el error
+  // lo muestra la lista debajo del mensaje.
+  const handleReact = useCallback(async (message, emoji) => {
+    const { data } = await postReaction(activeId, message.id, emoji)
+    setMessages(prev => applyReactionResult(prev, data))
+    loadConversations()
+  }, [activeId, loadConversations])
+
   // Pin compartido (cualquiera con acceso a Ventas lo ve) — la conversación
   // se refleja en el orden en cuanto recarga la lista (backend ya ordena
   // fijados primero, ver listConversations).
@@ -261,6 +269,11 @@ export default function WhatsappTab({ onOpenLead }) {
       }
       loadConversations()
     }
+    // Reacciones reemplazadas o sacadas (ver lib/whatsappReactions.js).
+    function onRemoved({ conversationId, messageIds }) {
+      if (conversationId === activeIdRef.current) setMessages(prev => removeMessages(prev, messageIds))
+      loadConversations()
+    }
     // Otra persona del equipo leyó o marcó como no leído un chat.
     function onRead() { loadConversations() }
     function onStatus({ waMessageId, status }) {
@@ -274,6 +287,7 @@ export default function WhatsappTab({ onOpenLead }) {
     }
 
     socket.on('whatsapp:message', onMessage)
+    socket.on('whatsapp:messages-removed', onRemoved)
     socket.on('whatsapp:status', onStatus)
     socket.on('whatsapp:bot', onBot)
     socket.on('whatsapp:read', onRead)
@@ -283,6 +297,7 @@ export default function WhatsappTab({ onOpenLead }) {
     return () => {
       socket.off('whatsapp:health', onHealth)
       socket.off('whatsapp:message', onMessage)
+      socket.off('whatsapp:messages-removed', onRemoved)
       socket.off('whatsapp:status', onStatus)
       socket.off('whatsapp:bot', onBot)
       socket.off('whatsapp:read', onRead)
@@ -528,7 +543,10 @@ export default function WhatsappTab({ onOpenLead }) {
                   )}
                 </div>
               </div>
-              <WhatsappMessageList messages={messages} loading={loadingMessages} loadingMore={loadingMore} hasMore={hasMore} onLoadMore={loadMoreMessages} />
+              <WhatsappMessageList
+                messages={messages} loading={loadingMessages} loadingMore={loadingMore} hasMore={hasMore} onLoadMore={loadMoreMessages}
+                onReact={handleReact} canReact={!isWindowExpired(activeConversation)}
+              />
               <WhatsappMessageInput onSend={handleSend} onSendMedia={handleSendMedia} onReopen={handleReopen} windowExpired={isWindowExpired(activeConversation)} />
             </>
           ) : (

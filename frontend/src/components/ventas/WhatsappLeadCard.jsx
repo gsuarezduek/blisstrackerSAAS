@@ -3,7 +3,7 @@ import api from '../../api/client'
 import { useFeatureFlag } from '../../hooks/useFeatureFlag'
 import useMembers from '../../hooks/useMembers'
 import { connectSocket } from '../../lib/socket'
-import { fetchLatestMessages, mergeMessages } from '../../lib/whatsappRealtime'
+import { fetchLatestMessages, mergeMessages, removeMessages, applyReactionResult, postReaction } from '../../lib/whatsappRealtime'
 import WhatsappMessageList from './WhatsappMessageList'
 import WhatsappMessageInput from './WhatsappMessageInput'
 import WhatsappBotToggle from './WhatsappBotToggle'
@@ -102,6 +102,12 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
     onChanged?.()
   }, [conversation?.id, onChanged])
 
+  // Reaccionar a un mensaje (emoji '' = sacar la nuestra) — mismo criterio que WhatsappTab.
+  const handleReact = useCallback(async (message, emoji) => {
+    const { data } = await postReaction(conversation.id, message.id, emoji)
+    setMessages(prev => applyReactionResult(prev, data))
+  }, [conversation?.id])
+
   // Reabrir con plantilla (Fase 5 del plan) — único envío posible con la
   // ventana de 24hs vencida.
   const handleReopen = useCallback(async (templateId, variables) => {
@@ -153,16 +159,22 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
     function onStatus({ waMessageId, status }) {
       setMessages(prev => prev.map(m => (m.waMessageId === waMessageId ? { ...m, status } : m)))
     }
+    // Reacciones reemplazadas o sacadas (ver lib/whatsappReactions.js).
+    function onRemoved({ conversationId, messageIds }) {
+      if (conversationId === conversationIdRef.current) setMessages(prev => removeMessages(prev, messageIds))
+    }
     function onBot({ conversationId, botEnabled, agentControl, agentControlName }) {
       if (conversationId !== conversationIdRef.current) return
       setConversation(c => (c ? { ...c, botEnabled, agentControl: agentControl ?? null, agentControlName: agentControlName ?? null } : c))
     }
 
     socket.on('whatsapp:message', onMessage)
+    socket.on('whatsapp:messages-removed', onRemoved)
     socket.on('whatsapp:status', onStatus)
     socket.on('whatsapp:bot', onBot)
     return () => {
       socket.off('whatsapp:message', onMessage)
+      socket.off('whatsapp:messages-removed', onRemoved)
       socket.off('whatsapp:status', onStatus)
       socket.off('whatsapp:bot', onBot)
     }
@@ -221,7 +233,10 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
         </p>
       ) : (
         <div className="flex flex-col h-96">
-          <WhatsappMessageList messages={messages} loading={loadingMessages} loadingMore={loadingMore} hasMore={hasMore} onLoadMore={loadMoreMessages} />
+          <WhatsappMessageList
+            messages={messages} loading={loadingMessages} loadingMore={loadingMore} hasMore={hasMore} onLoadMore={loadMoreMessages}
+            onReact={handleReact} canReact={!isWindowExpired(conversation)}
+          />
           <WhatsappMessageInput onSend={handleSend} onSendMedia={handleSendMedia} onReopen={handleReopen} windowExpired={isWindowExpired(conversation)} />
         </div>
       )}

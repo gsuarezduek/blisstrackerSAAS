@@ -77,6 +77,7 @@ En el frontend, `MessageList.jsx` detecta `m.systemType` y renderiza una fila **
 | `workspace` | `content:comment:new/deleted` | `{ projectId, pieceId, id }` | solo ids | el modal de la pieza vuelve a pedir el hilo (`refreshComments`) o saca el borrado |
 | `workspace` | `whatsapp:message` | `{ conversationId, messageId }` | solo ids | con el chat abierto, `lib/whatsappRealtime.js` pide la última página y la mezcla por id; la lista y el contador de la barra recargan |
 | `workspace` | `whatsapp:read` | `{ conversationId, unread }` | id y un booleano | recargan lista y contador |
+| `workspace` | `whatsapp:messages-removed` | `{ conversationId, messageIds }` | solo ids | saca esas filas del hilo abierto (reacciones reemplazadas o sacadas, `lib/whatsappReactions.js`) y la lista recarga |
 | `workspace` | `whatsapp:status` | `{ waMessageId, status }` | id de Meta y la tilde | actualiza la tilde del mensaje si está en pantalla |
 | `workspace` | `whatsapp:bot` | `{ conversationId, botEnabled, agentControl, agentControlName }` | quién atiende el chat (bot, persona o agente del mismo workspace); sin contenido | actualiza el selector bot/humano |
 | `workspace` | `whatsapp:health` | `{ accountId, webhookHealth, webhookHealthSince, lastWebhookAt }` | estado técnico de la cuenta | banner de salud del webhook |

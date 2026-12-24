@@ -381,6 +381,7 @@ PATCH  /api/ventas/leads/:id/proposals/:pid        # { content?, title?, status?
 DELETE /api/ventas/leads/:id/proposals/:pid
 
 # WhatsApp — motor de reglas de reactivación automática (admin-only, ver concepto homónimo)
+POST   /api/whatsapp/conversations/:id/messages/:messageId/reaction  # { emoji } reacciona a un mensaje ('' = saca la nuestra); 24 hs y ≤30 días (ver "Reacciones" en whatsapp.md)
 # Bot de WhatsApp — entrenamiento (ver concepto "WhatsApp Bot — entrenamiento")
 POST   /api/whatsapp/bot/test                       # playground: corre generateBotReply con la config del formulario, sin persistir/mandar nada real
 GET    /api/whatsapp/bot/documents                  # lista la base de conocimiento (metadata, sin extractedText/fileData)

@@ -15,6 +15,7 @@ const { requestAgentId, requestAgentName, assertOwnAgent } = require('../tasks/_
 const { formatAgentName } = require('../../lib/agentTasks')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
 const { isConversationUnread, lastUnreadableMessageIds, markConversationRead } = require('../../lib/whatsappRead')
+const { clearReactions } = require('../../lib/whatsappReactions')
 
 const MESSAGE_PAGE_SIZE = 50
 const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -323,6 +324,124 @@ async function sendMessage(req, res, next) {
     }
 
     res.status(201).json(message)
+  } catch (err) { next(err) }
+}
+
+// Meta no entrega una reacción a un mensaje de más de 30 días.
+const REACTION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
+// Un solo emoji (con sus modificadores: tono de piel, ZWJ, banderas). No es un
+// parser de grafemas: alcanza con que sea corto, sin espacios y con algo
+// pictográfico, para no mandarle a WhatsApp texto disfrazado de reacción.
+function isValidReactionEmoji(emoji) {
+  return typeof emoji === 'string'
+    && emoji.length > 0 && emoji.length <= 32
+    && !/\s/.test(emoji)
+    && !/[\p{L}\p{N}]/u.test(emoji.replace(/[#*0-9]\uFE0F?\u20E3/gu, ''))
+    && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(emoji)
+}
+
+/**
+ * POST /api/whatsapp/conversations/:id/messages/:messageId/reaction  { emoji }
+ * Reacciona a un mensaje con un emoji, a nombre del número del negocio — como
+ * en WhatsApp, nuestro lado tiene UNA reacción por mensaje (la comparte todo el
+ * equipo y la app nativa del número, ver lib/whatsappReactions.js): la nueva
+ * reemplaza a la anterior y `emoji` vacío/null la saca.
+ *
+ * Es un mensaje libre para Meta: mismo guardrail de 24hs que sendMessage, y no
+ * se aceptan mensajes de más de 30 días (Meta no los entrega). No toma la
+ * conversación ni cancela la respuesta en espera del bot: una reacción no es
+ * una respuesta. Sí la marca leída: reaccionar es haber visto el mensaje.
+ */
+async function reactToMessage(req, res, next) {
+  try {
+    const raw = req.body?.emoji
+    const emoji = typeof raw === 'string' ? raw.trim() : ''
+    if (emoji && !isValidReactionEmoji(emoji)) return res.status(400).json({ error: 'La reacción tiene que ser un emoji' })
+
+    const conversation = await assertConversation(req)
+    const target = await prisma.whatsappMessage.findFirst({
+      where: { id: Number(req.params.messageId), conversationId: conversation.id, workspaceId: req.workspace.id },
+      select: { id: true, waMessageId: true, reactionEmoji: true, createdAt: true },
+    })
+    if (!target) return res.status(404).json({ error: 'Mensaje no encontrado' })
+    if (target.reactionEmoji) return res.status(400).json({ error: 'No se puede reaccionar a una reacción' })
+    // Mensajes que no llegaron a tener id de WhatsApp (el BSP no lo devolvió):
+    // no hay a qué apuntar la reacción.
+    if (!target.waMessageId || target.waMessageId.startsWith('local-')) {
+      return res.status(400).json({ error: 'Este mensaje no se puede reaccionar' })
+    }
+    if (Date.now() - target.createdAt.getTime() > REACTION_MAX_AGE_MS) {
+      return res.status(400).json({ error: 'WhatsApp no permite reaccionar a mensajes de más de 30 días', code: 'REACTION_TOO_OLD' })
+    }
+
+    const current = await prisma.whatsappMessage.findFirst({
+      where: { workspaceId: req.workspace.id, reactionToId: target.id, direction: 'out', reactionEmoji: { not: null } },
+      orderBy: { id: 'desc' },
+      select: { id: true, reactionEmoji: true },
+    })
+    // Nada que cambiar: no se le manda a WhatsApp una reacción repetida.
+    if (!emoji && !current) return res.json({ reaction: null, removedIds: [] })
+    if (emoji && current?.reactionEmoji === emoji) return res.json({ reaction: current, removedIds: [] })
+
+    if (!conversation.lastInboundAt || Date.now() - conversation.lastInboundAt.getTime() > SESSION_WINDOW_MS) {
+      return res.status(400).json({
+        error: 'Pasaron más de 24hs desde el último mensaje del contacto — WhatsApp no deja reaccionar hasta que vuelva a escribir.',
+        code: 'SESSION_WINDOW_EXPIRED',
+      })
+    }
+
+    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
+    if (!account.pluginId) {
+      return res.status(400).json({ error: 'A la cuenta le falta el Plugin ID — completalo desde "Editar" antes de responder.', code: 'WHATSAPP_MISSING_PLUGIN_ID' })
+    }
+
+    const provider = getProvider(account.provider)
+    let waMessageId
+    try {
+      ;({ waMessageId } = await provider.sendReaction({
+        account: decryptAccount(account), to: conversation.phoneE164, waMessageId: target.waMessageId, emoji,
+      }))
+    } catch (err) {
+      const detail = err.response?.data ? JSON.stringify(err.response.data).slice(0, 300) : err.message
+      console.error('[WhatsApp] Error enviando reacción vía', account.provider, ':', detail)
+      return res.status(502).json({ error: `No se pudo enviar la reacción por WhatsApp: ${detail}`, code: 'WHATSAPP_SEND_FAILED' })
+    }
+
+    let reaction = null
+    if (emoji) {
+      reaction = await prisma.whatsappMessage.create({
+        data: {
+          workspaceId: req.workspace.id,
+          conversationId: conversation.id,
+          direction: 'out',
+          content: null,
+          waMessageId: waMessageId || `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          senderType: 'user',
+          senderUserId: req.user.userId,
+          senderAgentId: requestAgentId(req),
+          senderAgentName: requestAgentName(req),
+          status: 'sent',
+          reactionEmoji: emoji,
+          reactionToId: target.id,
+        },
+        include: {
+          senderUser: { select: { id: true, name: true, avatar: true } },
+          senderAgent: AGENT_SELECT,
+          reactionTo: { select: { id: true, content: true, direction: true } },
+        },
+      })
+      await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
+      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: reaction.id })
+    }
+    const removedIds = await clearReactions({
+      workspaceId: req.workspace.id, conversationId: conversation.id, targetId: target.id, direction: 'out', keepId: reaction?.id ?? null,
+    })
+
+    if (!requestAgentId(req)) await markConversationRead(conversation.id, reaction?.id ?? null)
+
+    res.status(emoji ? 201 : 200).json({ reaction, removedIds })
   } catch (err) { next(err) }
 }
 
@@ -731,6 +850,6 @@ async function updateAttribution(req, res, next) {
 
 module.exports = {
   updateAttribution,
-  listConversations, getMessages, sendMessage, sendMedia, linkContact,
+  listConversations, getMessages, sendMessage, sendMedia, reactToMessage, linkContact,
   createContactFromConversation, assignConversation, markRead, markUnread, toggleConversationBot, togglePin, toggleBlock,
 }

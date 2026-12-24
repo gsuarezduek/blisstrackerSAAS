@@ -27,3 +27,19 @@ describe('mergeMessages', () => {
     expect(mergeMessages(prev, [{ id: 1, status: 'sent' }])).toBe(prev)
   })
 })
+
+describe('reacciones: removeMessages / applyReactionResult', () => {
+  test('saca las filas que el backend borró', async () => {
+    const { removeMessages } = await import('../../lib/whatsappRealtime')
+    const prev = [{ id: 1 }, { id: 2 }]
+    expect(removeMessages(prev, [2]).map(m => m.id)).toEqual([1])
+    expect(removeMessages(prev, [9])).toBe(prev)
+  })
+
+  test('suma la reacción nueva y saca la que reemplazó', async () => {
+    const { applyReactionResult } = await import('../../lib/whatsappRealtime')
+    const prev = [{ id: 1 }, { id: 5, reactionEmoji: '👍' }]
+    expect(applyReactionResult(prev, { reaction: { id: 7, reactionEmoji: '❤️' }, removedIds: [5] }).map(m => m.id)).toEqual([1, 7])
+    expect(applyReactionResult(prev, { reaction: null, removedIds: [5] }).map(m => m.id)).toEqual([1])
+  })
+})

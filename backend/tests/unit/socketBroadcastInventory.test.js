@@ -29,6 +29,7 @@ const ALLOWED = {
   'content:comment:new':     'ids de proyecto, pieza y comentario',
   'content:comment:deleted': 'ids de proyecto, pieza y comentario',
   'whatsapp:message':        'ids de conversación y mensaje',
+  'whatsapp:messages-removed': 'ids de conversación y de los mensajes que salieron del hilo (reacciones reemplazadas o sacadas)',
   'whatsapp:status':         'id del mensaje en Meta y estado de entrega',
   'whatsapp:read':           'id de conversación y si quedó leída',
   'whatsapp:bot':            'id de conversación y quién la atiende (bot, persona o agente)',
