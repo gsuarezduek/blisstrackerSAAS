@@ -392,6 +392,22 @@ function parseMetaRawFormat(payload) {
     }
   }
 
+  // Avisos de Meta sobre la cuenta (field:"account_update"): entre otros, que cortó
+  // o restableció la conexión del número con la API. Chakra los reenvía por este
+  // mismo webhook (visto en producción el 2026-12-22). En un PARTNER_REMOVED,
+  // `entry.id` es el negocio del partner y el WABA viene en `waba_info`; en
+  // ACCOUNT_OFFBOARDED/RECONNECTED, `entry.id` ya es el WABA. Doc:
+  // developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update/
+  if (change?.field === 'account_update' && value.event) {
+    return {
+      kind: 'account_update',
+      wabaId: value.waba_info?.waba_id || entry.id,
+      event: value.event,
+      reason: value.disconnection_info?.reason || null,
+      initiatedBy: value.disconnection_info?.initiated_by || null,
+    }
+  }
+
   return null
 }
 

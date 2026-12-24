@@ -1,11 +1,14 @@
 import { TriangleAlert } from 'lucide-react'
 import { Icon } from '../ui/Icon'
+import { describeDisconnect } from './whatsappDisconnectCatalog'
 
 // Cartel de "el WhatsApp dejó de recibir mensajes". El estado lo calcula el
 // backend (services/whatsappWebhookHealth.service.js): `status` de la cuenta dice
 // que se conectó, no que lleguen mensajes, y cuando Chakra deja de mandar el
 // webhook nada lo avisa. Llega en GET /whatsapp/account y en vivo por
 // `whatsapp:health`; desaparece solo cuando el webhook vuelve a recibir algo.
+// 'disconnected' es distinto de los demás: no es una sospecha, Meta avisó que cortó
+// la conexión y por qué (`disconnectReason`), así que se muestran los pasos.
 
 function sinceLabel(date) {
   if (!date) return null
@@ -24,6 +27,24 @@ export default function WhatsappHealthBanner({ account }) {
 
   const since = sinceLabel(account.lastWebhookAt)
   const lastSeen = since ? `No llega nada de WhatsApp desde ${since}.` : 'Todavía no llegó ningún mensaje de WhatsApp.'
+
+  if (health === 'disconnected') {
+    const { cause, steps } = describeDisconnect(account.disconnectReason)
+    return (
+      <div role="alert" className="flex items-start gap-2 px-4 py-2.5 border-b text-sm bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200">
+        <Icon as={TriangleAlert} size={16} className="flex-shrink-0 mt-0.5" />
+        <div>
+          <p className="font-medium">El WhatsApp se desconectó</p>
+          <p className="text-xs mt-0.5 opacity-90">
+            Meta avisó que lo desconectó de BlissTracker porque {cause}. Mientras siga así, los mensajes nuevos no llegan acá.
+          </p>
+          <ol className="text-xs mt-1 opacity-90 list-decimal pl-4 space-y-0.5">
+            {steps.map(step => <li key={step}>{step}</li>)}
+          </ol>
+        </div>
+      </div>
+    )
+  }
 
   const { tone, title, body } = health === 'bad_signature'
     ? {

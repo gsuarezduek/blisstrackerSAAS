@@ -45,6 +45,7 @@ router.get('/account',    account.getAccount)
 router.post('/account',   workspaceAdminOnly, account.connectAccount)
 router.delete('/account', workspaceAdminOnly, account.disconnectAccount)
 router.patch('/account/click-to-chat', workspaceAdminOnly, account.updateClickToChat)
+router.post('/account/app-opened', account.markAppOpened)
 
 router.get('/conversations',                 conversations.listConversations)
 router.get('/conversations/:id/messages',    conversations.getMessages)

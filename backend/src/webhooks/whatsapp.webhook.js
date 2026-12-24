@@ -7,7 +7,8 @@ const { downloadInboundMedia } = require('../services/whatsappMedia.service')
 const { handleInboundForBot } = require('../services/whatsappBot.service')
 const { notifyWhatsappConversation } = require('../services/whatsappNotify.service')
 const { normalizePhone } = require('../lib/phone')
-const { markWebhookAlive, markBadSignature } = require('../services/whatsappWebhookHealth.service')
+const { markWebhookAlive, markBadSignature, handleAccountUpdate } = require('../services/whatsappWebhookHealth.service')
+const { markAppActivity } = require('../services/whatsappAppActivity.service')
 const { attributeInboundMessage } = require('../services/whatsappAttribution.service')
 const { clearReactions } = require('../lib/whatsappReactions')
 
@@ -248,6 +249,11 @@ async function notifyInboundMessage({ workspaceId, contact, conversation, event 
  * propio equipo mandó) ni al bot (no es un mensaje que requiera respuesta).
  */
 async function handleOutboundEcho(account, event) {
+  // Un eco prueba que alguien usó la app del celular: aleja el corte de Meta por
+  // inactivity (~14 días) y marca el número como Coexistence si no lo estaba.
+  // Va primero porque también vale un eco que después se ignora (edit/revoke).
+  await markAppActivity(account, new Date(), { detected: true })
+
   if (!event.waMessageId || !event.to) return
   // "revoke"/"edit" (el remitente borró o editó un mensaje ya ecoado) — no
   // soportado en v1, se ignora en silencio; el mensaje original queda como está.
@@ -413,11 +419,21 @@ async function handleChakraWebhook(req, res) {
       console.warn('[WhatsApp Webhook] Cuenta sin Webhook Secret configurado — no se puede verificar la firma del evento entrante.')
     }
 
+    // Aviso de Meta sobre la cuenta (lib/whatsappDisconnect.js): cortó o restableció
+    // la conexión del número. No pasa por markWebhookAlive: que llegue un aviso de
+    // desconexión no prueba que los mensajes estén entrando.
+    if (event.kind === 'account_update') {
+      const outcome = await handleAccountUpdate(account, event)
+      // Reconectar un número con Coexistence pasa por la app del celular.
+      if (outcome === 'reconnected') await markAppActivity(account)
+      return res.json({ received: true })
+    }
+
     // Cualquier evento válido (mensaje, eco o confirmación de entrega, incluso uno
     // que después se ignora) prueba que el webhook anda — ver
     // services/whatsappWebhookHealth.service.js. Antes de procesarlo, así un error
     // más abajo no se lee como "no llegó nada".
-    await markWebhookAlive(account)
+    await markWebhookAlive(account, new Date(), { kind: event.kind })
 
     if (event.kind === 'message') {
       await handleInboundMessage(account, event)

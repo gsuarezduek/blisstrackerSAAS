@@ -5,14 +5,17 @@ jest.mock('../../src/lib/prisma', () => ({
   whatsappAccount: { update: jest.fn(), findMany: jest.fn() },
   whatsappMessage: { findMany: jest.fn(), count: jest.fn() },
   workspaceMember: { findMany: jest.fn() },
+  workspace:       { findUnique: jest.fn() },
   notification:    { createMany: jest.fn(), updateMany: jest.fn() },
 }))
 jest.mock('../../src/lib/socket', () => ({ emitTo: jest.fn() }))
+jest.mock('../../src/services/email.service', () => ({ sendWhatsappAccountAlertEmail: jest.fn() }))
 
 const prisma = require('../../src/lib/prisma')
 const { emitTo } = require('../../src/lib/socket')
+const { sendWhatsappAccountAlertEmail } = require('../../src/services/email.service')
 const {
-  markWebhookAlive, markBadSignature, evaluateAccount, checkAccount,
+  markWebhookAlive, markBadSignature, evaluateAccount, checkAccount, handleAccountUpdate,
 } = require('../../src/services/whatsappWebhookHealth.service')
 
 const MIN = 60 * 1000
@@ -34,6 +37,7 @@ beforeEach(() => {
   prisma.whatsappMessage.count.mockResolvedValue(0)
   prisma.whatsappAccount.update.mockImplementation(({ data }) => Promise.resolve({ ...account(), ...data }))
   prisma.workspaceMember.findMany.mockResolvedValue([{ userId: 1 }, { userId: 2 }])
+  prisma.workspace.findUnique.mockResolvedValue({ name: 'Bliss', slug: 'bliss' })
 })
 
 describe('evaluateAccount', () => {
@@ -83,6 +87,11 @@ describe('evaluateAccount', () => {
 
   it('bad_signature la decide el webhook: el cron la respeta', async () => {
     expect(await evaluateAccount(account({ webhookHealth: 'bad_signature' }), NOW)).toBe('bad_signature')
+    expect(prisma.whatsappMessage.findMany).not.toHaveBeenCalled()
+  })
+
+  it('disconnected también la decide el webhook (aviso de Meta)', async () => {
+    expect(await evaluateAccount(account({ webhookHealth: 'disconnected' }), NOW)).toBe('disconnected')
     expect(prisma.whatsappMessage.findMany).not.toHaveBeenCalled()
   })
 })
@@ -154,7 +163,7 @@ describe('markWebhookAlive', () => {
 
   it('cuenta caída: vuelve a ok, emite y apaga los avisos de la campana', async () => {
     await markWebhookAlive(account({ webhookHealth: 'unconfirmed', webhookHealthSince: new Date(NOW - DAY), lastWebhookAt: new Date(NOW - 2 * DAY) }), NOW)
-    expect(prisma.whatsappAccount.update.mock.calls[0][0].data).toEqual({ lastWebhookAt: NOW, webhookHealth: 'ok', webhookHealthSince: null })
+    expect(prisma.whatsappAccount.update.mock.calls[0][0].data).toEqual({ lastWebhookAt: NOW, webhookHealth: 'ok', webhookHealthSince: null, disconnectReason: null })
     expect(emitTo).toHaveBeenCalledWith('workspace:9', 'whatsapp:health', expect.objectContaining({ webhookHealth: 'ok' }))
     expect(prisma.notification.updateMany.mock.calls[0][0]).toEqual({
       where: { workspaceId: 9, type: 'WHATSAPP_CONNECTION', read: false },
@@ -179,5 +188,96 @@ describe('markBadSignature', () => {
     jest.clearAllMocks()
     await markBadSignature(account({ webhookHealth: 'bad_signature' }), NOW)
     expect(prisma.whatsappAccount.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('handleAccountUpdate (aviso de Meta sobre la conexión)', () => {
+  const admins = [
+    { userId: 1, user: { email: 'ana@x.com', name: 'Ana' } },
+    { userId: 2, user: { email: null, name: 'Sin mail' } },
+  ]
+
+  it('PARTNER_REMOVED por inactividad: marca desconectado, avisa en la campana y por mail', async () => {
+    prisma.workspaceMember.findMany.mockResolvedValue(admins)
+    const outcome = await handleAccountUpdate(account(), { kind: 'account_update', event: 'PARTNER_REMOVED', reason: 'PRIMARY_INACTIVITY' }, NOW)
+    expect(outcome).toBe('disconnected')
+
+    expect(prisma.whatsappAccount.update.mock.calls[0][0].data).toEqual({
+      webhookHealth: 'disconnected', disconnectReason: 'PRIMARY_INACTIVITY',
+      webhookHealthSince: NOW, webhookHealthNotifiedAt: NOW,
+    })
+    expect(emitTo).toHaveBeenCalledWith('workspace:9', 'whatsapp:health', expect.objectContaining({
+      webhookHealth: 'disconnected', disconnectReason: 'PRIMARY_INACTIVITY',
+    }))
+
+    const { data } = prisma.notification.createMany.mock.calls[0][0]
+    expect(data.map(n => n.userId)).toEqual([1, 2])
+    expect(data[0].type).toBe('WHATSAPP_CONNECTION')
+    expect(data[0].message).toContain('14 días')
+    expect(data[0].message).toContain('Chakra')
+
+    // Un mail por admin con dirección, con el link a la bandeja del workspace.
+    expect(sendWhatsappAccountAlertEmail).toHaveBeenCalledTimes(1)
+    const [to, payload, workspaceId] = sendWhatsappAccountAlertEmail.mock.calls[0]
+    expect(to).toBe('ana@x.com')
+    expect(workspaceId).toBe(9)
+    expect(payload.url).toContain('bliss')
+    expect(payload.url).toContain('/admin/ventas?tab=whatsapp')
+    expect(payload.subject).toContain('+54 11 5555-0000')
+    expect(payload.steps.join(' ')).toContain('Abrí la app')
+  })
+
+  it('el mismo aviso dos veces (Meta reintenta) no vuelve a avisar', async () => {
+    await handleAccountUpdate(
+      account({ webhookHealth: 'disconnected', disconnectReason: 'PRIMARY_INACTIVITY' }),
+      { event: 'PARTNER_REMOVED', reason: 'PRIMARY_INACTIVITY' }, NOW,
+    )
+    expect(prisma.whatsappAccount.update).not.toHaveBeenCalled()
+    expect(prisma.notification.createMany).not.toHaveBeenCalled()
+  })
+
+  it('sin disconnection_info usa el nombre del evento como motivo', async () => {
+    await handleAccountUpdate(account(), { event: 'ACCOUNT_OFFBOARDED', reason: null }, NOW)
+    expect(prisma.whatsappAccount.update.mock.calls[0][0].data.disconnectReason).toBe('ACCOUNT_OFFBOARDED')
+    expect(prisma.notification.createMany.mock.calls[0][0].data[0].message).toContain('reconectarlo solo')
+  })
+
+  it('ACCOUNT_RECONNECTED: vuelve a ok y apaga los avisos', async () => {
+    const outcome = await handleAccountUpdate(
+      account({ webhookHealth: 'disconnected', disconnectReason: 'ACCOUNT_OFFBOARDED' }),
+      { event: 'ACCOUNT_RECONNECTED' }, NOW,
+    )
+    expect(outcome).toBe('reconnected')
+    expect(prisma.whatsappAccount.update.mock.calls[0][0].data).toEqual({ webhookHealth: 'ok', webhookHealthSince: null, disconnectReason: null })
+    expect(prisma.notification.updateMany.mock.calls[0][0].where).toEqual({ workspaceId: 9, type: 'WHATSAPP_CONNECTION', read: false })
+  })
+
+  it('un aviso que no manejamos queda en el log y no toca la cuenta', async () => {
+    const spy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await handleAccountUpdate(account(), { event: 'PMA_DELETED' }, NOW)).toBeNull()
+    expect(prisma.whatsappAccount.update).not.toHaveBeenCalled()
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it('el cron no re-avisa una desconexión que ya avisó el webhook', async () => {
+    await checkAccount(account({ webhookHealth: 'disconnected', webhookHealthSince: new Date(NOW - HOUR), webhookHealthNotifiedAt: new Date(NOW - HOUR) }), NOW)
+    expect(prisma.notification.createMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('markWebhookAlive con la cuenta desconectada', () => {
+  const disconnected = () => account({ webhookHealth: 'disconnected', disconnectReason: 'PRIMARY_INACTIVITY', webhookHealthSince: new Date(NOW - HOUR), lastWebhookAt: new Date(NOW - HOUR) })
+
+  it('una confirmación de entrega no la saca (puede ser de un envío viejo)', async () => {
+    await markWebhookAlive(disconnected(), NOW, { kind: 'status' })
+    expect(prisma.whatsappAccount.update.mock.calls[0][0].data).toEqual({ lastWebhookAt: NOW })
+    expect(emitTo).not.toHaveBeenCalled()
+  })
+
+  it('un mensaje entrante sí: vuelve a ok', async () => {
+    await markWebhookAlive(disconnected(), NOW, { kind: 'message' })
+    expect(prisma.whatsappAccount.update.mock.calls[0][0].data).toEqual({ lastWebhookAt: NOW, webhookHealth: 'ok', webhookHealthSince: null, disconnectReason: null })
+    expect(emitTo).toHaveBeenCalledWith('workspace:9', 'whatsapp:health', expect.objectContaining({ webhookHealth: 'ok' }))
   })
 })

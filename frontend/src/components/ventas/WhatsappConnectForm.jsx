@@ -12,6 +12,12 @@ import api from '../../api/client'
 // prellena los campos no sensibles (nunca los secretos, el backend no los
 // devuelve) y accessToken/webhookSecret quedan opcionales: dejarlos vacíos
 // conserva lo ya guardado en vez de pisarlo.
+//
+// "Coexistence": el número también se usa desde la app de WhatsApp Business del
+// celular. Prende el recordatorio de abrir la app (Meta corta la conexión con la
+// API si pasa ~14 días sin abrirse; services/whatsappAppActivity.service.js). Se
+// prende solo con el primer mensaje mandado desde el celular, pero si la app casi
+// no se usa ese mensaje puede no llegar nunca: por eso se puede marcar acá.
 export default function WhatsappConnectForm({ onClose, onConnected, initialAccount }) {
   const isEdit = Boolean(initialAccount)
   const [form, setForm] = useState({
@@ -22,6 +28,7 @@ export default function WhatsappConnectForm({ onClose, onConnected, initialAccou
     pluginId: initialAccount?.pluginId || '',
     accessToken: '',
     webhookSecret: '',
+    coexistence: Boolean(initialAccount?.coexistence),
   })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -78,6 +85,21 @@ export default function WhatsappConnectForm({ onClose, onConnected, initialAccou
           <Field label="Plugin ID *" value={form.pluginId} onChange={set('pluginId')} placeholder="UUID del plugin de WhatsApp en Chakra" />
           <Field label={isEdit ? 'Access Token (dejar vacío para no cambiar)' : 'Access Token *'} value={form.accessToken} onChange={set('accessToken')} placeholder="token permanente" secret />
           <Field label={isEdit ? 'Webhook Secret (dejar vacío para no cambiar)' : 'Webhook Secret'} value={form.webhookSecret} onChange={set('webhookSecret')} placeholder="para verificar la firma del webhook" secret />
+
+          <label className="flex items-start gap-2 pt-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.coexistence}
+              onChange={e => setForm(f => ({ ...f, coexistence: e.target.checked }))}
+              className="mt-0.5 rounded border-gray-300 dark:border-gray-600 text-primary-600 focus:ring-primary-400"
+            />
+            <span className="text-sm text-gray-700 dark:text-gray-300">
+              El número también se usa desde la app de WhatsApp Business (Coexistence)
+              <span className="block text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">
+                Meta lo desconecta si el celular pasa unos 14 días sin abrir la app. Te avisamos a los 10 y a los 12 días, en la campana y por mail.
+              </span>
+            </span>
+          </label>
 
           {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 

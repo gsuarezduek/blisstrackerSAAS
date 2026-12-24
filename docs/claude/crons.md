@@ -31,6 +31,7 @@
 | `* * * * *` (cada minuto) | — | Envío de campañas de Mailing (`mailingDispatch`): lanza las programadas vencidas y manda el próximo lote de cada proyecto respetando su ventana horaria y su tope diario (ver `docs/claude/mailing.md`) |
 | `* * * * *` (cada minuto) | — | Respuestas del bot de WhatsApp en espera (`runDueBotReplies`: prioridad a los agentes de IA, `WhatsappBotConfig.agentWaitMins`, ver `docs/claude/whatsapp.md`) |
 | `*/15 * * * *` (cada 15 min) | ART | Salud del webhook de WhatsApp (`checkAllWebhookHealth`): marca la cuenta `silent`/`unconfirmed` si Chakra dejó de mandar eventos y avisa a admins/owners una vez por episodio. Solo empeora el estado; volver a `ok` lo hace el webhook (ver `docs/claude/whatsapp.md`) |
+| `0 9,17 * * *` (09:00 y 17:00) | ART | Recordatorio de abrir la app de WhatsApp Business en números con Coexistence (`checkAllAppActivity`): avisa a admins/owners en la campana y por mail a los 10 y a los 12 días calendario sin actividad desde la app (Meta corta la conexión a los ~14). Un aviso por etapa (ver `docs/claude/whatsapp.md`) |
 
 Los jobs con lógica pesada usan in-memory locks (`let jobRunning = false`) para evitar solapamiento del mismo job consigo mismo. Los **11 jobs mensuales del día 1°** ya **no son crons sueltos**: corren en una **única cadena secuencial** (`MONTHLY_CHAIN`, un solo cron + un solo lock `monthlyChainRunning`), así que no se pisan entre sí (resuelve el problema de PageSpeed solapando a los siguientes).
 

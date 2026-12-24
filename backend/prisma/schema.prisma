@@ -1499,6 +1499,7 @@ enum NotificationType {
   TASK_DUE // resumen diario de vencimientos (services/taskDueDigest.service.js)
   TASK_DUE_CHANGED // alguien cambió el vencimiento de una tarea delegada (lib/taskDueDate.js)
   CONTENT_RETENTION // limpieza anual de los archivos de Contenido (services/contentRetention.service.js)
+  WHATSAPP_APP_INACTIVE // el celular de un número en Coexistence lleva días sin abrir la app (services/whatsappAppActivity.service.js)
 }
 
 model Notification {
@@ -2380,6 +2381,12 @@ model KeywordRanking {
   impressions      Int      @default(0)
   ctr              Float    @default(0)
   position         Float    @default(0)
+  // La URL del sitio que más impresiones se llevó para esta búsqueda en el mes, y en
+  // cuántas URLs distintas apareció (Search Console, dimensiones query+page). Sin esto
+  // el plan de acción no podía decir EN QUÉ página actuar y daba un consejo genérico
+  // ("mejorá el contenido de la página que rankea"). Null = todavía no se sincronizó.
+  topPage          String?
+  pageCount        Int?
   createdAt        DateTime @default(now())
 
   trackedKeyword TrackedKeyword @relation(fields: [trackedKeywordId], references: [id], onDelete: Cascade)
@@ -5090,11 +5097,23 @@ model WhatsappAccount {
   // el webhook, nada lo cambia. Esto sí: último evento válido recibido y estado
   // detectado — ok | silent (silencio raro para el tráfico habitual) |
   // unconfirmed (lo que mandamos no recibe confirmación de entrega) |
-  // bad_signature (llegan eventos pero con firma inválida y se rechazan).
+  // bad_signature (llegan eventos pero con firma inválida y se rechazan) |
+  // disconnected (Meta avisó por `account_update` que cortó la conexión; el
+  // motivo queda en `disconnectReason`, ver lib/whatsappDisconnect.js).
   lastWebhookAt           DateTime?
   webhookHealth           String    @default("ok")
   webhookHealthSince      DateTime?
   webhookHealthNotifiedAt DateTime?
+  disconnectReason        String?
+  // Coexistence (services/whatsappAppActivity.service.js): el número también se
+  // usa desde la app de WhatsApp Business del celular, y Meta corta la conexión
+  // con la API si el celular pasa ~14 días sin abrir la app. BlissTracker no ve
+  // cuándo se abre: la única señal es un mensaje mandado desde la app (eco) o el
+  // botón "Ya abrí la app". `coexistence` se prende solo con el primer eco.
+  // `appReminderStage`: 0 sin aviso, 1 aviso de 10 días, 2 aviso de 12 días.
+  coexistence             Boolean   @default(false)
+  lastAppActivityAt       DateTime?
+  appReminderStage        Int       @default(0)
   // Link de seguimiento (GET /api/public/wa/:slug): número al que redirige
   // (solo dígitos; null = se deriva de displayPhoneNumber) y mensaje que deja
   // escrito, al que se le suma "(ref: CÓDIGO)". Ver whatsappAttribution.service.js.

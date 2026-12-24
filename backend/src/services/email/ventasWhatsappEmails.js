@@ -45,6 +45,39 @@ async function sendSalesReminderEmail(email, { name, workspaceName, today = [], 
   }
 }
 
+// Aviso sobre la conexión del número de WhatsApp a los admins del workspace: Meta lo
+// desconectó, o el celular de un número con Coexistence lleva días sin abrir la app
+// (services/whatsappWebhookHealth.service.js y services/whatsappAppActivity.service.js).
+// `paragraphs` y `steps` son texto plano: se escapan acá.
+async function sendWhatsappAccountAlertEmail(email, { name, workspaceName, subject, title, paragraphs = [], steps = [], url, ctaLabel = 'Ir a WhatsApp', tone = 'red' }, workspaceId) {
+  const from = await getEmailFrom(workspaceId)
+  const accent = tone === 'amber' ? '#d97706' : '#dc2626'
+  const stepsHtml = steps.length ? `
+      <p style="color:#1e293b;font-size:14px;font-weight:600;margin:18px 0 6px;">Qué hacer</p>
+      <ol style="color:#475569;font-size:14px;margin:0;padding-left:20px;">
+        ${steps.map(s => `<li style="margin:0 0 6px;">${escHtml(s)}</li>`).join('')}
+      </ol>` : ''
+
+  const inner = `
+    <div style="background:#ffffff;border:1px solid #e2e8f0;border-top:3px solid ${accent};border-radius:12px;padding:28px 32px;margin-top:8px;">
+      <h2 style="color:#1e293b;margin:0 0 12px;font-size:20px;">${escHtml(title)}</h2>
+      <p style="color:#475569;margin:0 0 12px;font-size:14px;">Hola ${escHtml(name || '')}, te escribimos por el WhatsApp de <strong>${escHtml(workspaceName)}</strong>.</p>
+      ${paragraphs.map(p => `<p style="color:#475569;margin:0 0 12px;font-size:14px;">${escHtml(p)}</p>`).join('')}
+      ${stepsHtml}
+      <div style="text-align:center;margin-top:24px;">
+        <a href="${url}" style="display:inline-block;background:#F7931A;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 22px;border-radius:8px;">${escHtml(ctaLabel)}</a>
+      </div>
+    </div>`
+
+  try {
+    const { error } = await resend.emails.send({ from, to: email, subject, html: emailShell(inner) })
+    if (error) throw new Error(error.message)
+    await logEmail({ workspaceId, to: email, subject, type: 'whatsappAccount', status: 'sent' })
+  } catch (err) {
+    await logEmail({ workspaceId, to: email, subject, type: 'whatsappAccount', status: 'failed', errorMsg: err.message })
+  }
+}
+
 // Aviso de "juego de Gamification finalizado" a todo el equipo (con el ganador).
 async function sendGameFinishedEmail(emails, workspaceName, game, winner, appUrl, workspaceId) {
   const from = await getEmailFrom(workspaceId)
@@ -86,4 +119,4 @@ async function sendGameFinishedEmail(emails, workspaceName, game, winner, appUrl
   }
 }
 
-module.exports = { sendSalesReminderEmail, sendGameFinishedEmail }
+module.exports = { sendSalesReminderEmail, sendGameFinishedEmail, sendWhatsappAccountAlertEmail }

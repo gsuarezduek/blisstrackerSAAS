@@ -106,3 +106,6 @@ Columnas `ChatChannel.lastMessageId` (INTEGER, sin FK) y `lastMessageAt`, con ba
 
 ### `20261221140000_situation_entry_ydoc`
 Columna `ProjectSituationEntry.contentYdoc` (BYTEA, nullable): estado Yjs de la hoja de la Situación de la cuenta, que pasó a ser colaborativa. Sin backfill: cada hoja se convierte desde su HTML la primera vez que alguien la abre (`onLoadDocument`), sin marcarla como editada.
+
+### `20261224120000_whatsapp_app_inactive_notification_type` + `20261224120100_whatsapp_app_activity`
+Valor `WHATSAPP_APP_INACTIVE` de `NotificationType` (va solo, por el ADD VALUE). Columnas de `WhatsappAccount`: `disconnectReason` (motivo del `account_update` de Meta cuando `webhookHealth = 'disconnected'`), `coexistence`, `lastAppActivityAt` y `appReminderStage` (recordatorio de abrir la app del celular). Backfill: las cuentas con algún eco (`senderType = 'app_echo'`) quedan con `coexistence = true` y `lastAppActivityAt` = el último eco. Ver "salud del webhook" y "recordatorio de abrir la app" en `whatsapp.md`.

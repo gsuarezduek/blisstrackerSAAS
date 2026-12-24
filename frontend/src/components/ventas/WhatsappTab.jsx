@@ -16,6 +16,7 @@ import WhatsappBotConfigModal from './WhatsappBotConfigModal'
 import WhatsappTemplateManager from './WhatsappTemplateManager'
 import WhatsappAutomationManager from './WhatsappAutomationManager'
 import WhatsappHealthBanner from './WhatsappHealthBanner'
+import WhatsappAppActivityBanner from './WhatsappAppActivityBanner'
 import WhatsappAttributionBadge from './WhatsappAttributionBadge'
 import WhatsappClickToChatModal from './WhatsappClickToChatModal'
 import HowToButton from '../HowToButton'
@@ -36,8 +37,9 @@ export default function WhatsappTab({ onOpenLead }) {
   const { user } = useAuth()
   const [loadingAccount, setLoadingAccount] = useState(true)
   const [account, setAccount] = useState(null)
-  // Salud del webhook aparte de `account`: varios efectos dependen de `account` y
-  // actualizarlo con cada `whatsapp:health` recargaría las conversaciones.
+  // Salud del webhook (y seguimiento de la app del celular, Coexistence) aparte de
+  // `account`: varios efectos dependen de `account` y actualizarlo con cada
+  // `whatsapp:health` recargaría las conversaciones.
   const [health, setHealth] = useState(null)
   const [showConnectForm, setShowConnectForm] = useState(false)
   const [botConfig, setBotConfig] = useState(null)
@@ -80,7 +82,7 @@ export default function WhatsappTab({ onOpenLead }) {
     try {
       const { data } = await api.get('/whatsapp/account')
       setAccount(data)
-      setHealth(data ? { webhookHealth: data.webhookHealth, lastWebhookAt: data.lastWebhookAt } : null)
+      setHealth(data ? pickHealth(data) : null)
     } finally {
       setLoadingAccount(false)
     }
@@ -291,8 +293,9 @@ export default function WhatsappTab({ onOpenLead }) {
     socket.on('whatsapp:status', onStatus)
     socket.on('whatsapp:bot', onBot)
     socket.on('whatsapp:read', onRead)
-    // El backend detectó que el webhook se cayó o volvió (services/whatsappWebhookHealth.service.js).
-    function onHealth({ webhookHealth, lastWebhookAt }) { setHealth({ webhookHealth, lastWebhookAt }) }
+    // El backend detectó que el webhook se cayó o volvió, o cambió el seguimiento de
+    // la app del celular (services/whatsappWebhookHealth.service.js y whatsappAppActivity.service.js).
+    function onHealth(payload) { setHealth(pickHealth(payload)) }
     socket.on('whatsapp:health', onHealth)
     return () => {
       socket.off('whatsapp:health', onHealth)
@@ -390,6 +393,7 @@ export default function WhatsappTab({ onOpenLead }) {
         </div>
       </div>
       <WhatsappHealthBanner account={health} />
+      <WhatsappAppActivityBanner account={health} onConfirmed={(data) => setHealth(pickHealth(data))} />
       {showConnectForm && (
         <WhatsappConnectForm
           initialAccount={account}
@@ -566,4 +570,16 @@ export default function WhatsappTab({ onOpenLead }) {
       )}
     </div>
   )
+}
+
+// Lo que usan los banners de la bandeja: viene igual en GET /whatsapp/account y en
+// el evento `whatsapp:health` (healthPayload en whatsappWebhookHealth.service.js).
+function pickHealth(src) {
+  return {
+    webhookHealth: src.webhookHealth,
+    lastWebhookAt: src.lastWebhookAt,
+    disconnectReason: src.disconnectReason ?? null,
+    coexistence: Boolean(src.coexistence),
+    lastAppActivityAt: src.lastAppActivityAt ?? null,
+  }
 }

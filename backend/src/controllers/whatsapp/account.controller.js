@@ -3,6 +3,7 @@ const { encrypt } = require('../../lib/encryption')
 const {
   DEFAULT_CLICK_MESSAGE, clickToChatPhone, clickToChatMessage,
 } = require('../../services/whatsappAttribution.service')
+const { markAppActivity } = require('../../services/whatsappAppActivity.service')
 
 function publicAccount(account) {
   if (!account) return null
@@ -10,6 +11,20 @@ function publicAccount(account) {
   // ProjectIntegration (nunca expone el token, solo estado/metadata).
   const { accessToken, webhookSecret, ...rest } = account
   return { ...rest, hasAccessToken: Boolean(accessToken), hasWebhookSecret: Boolean(webhookSecret) }
+}
+
+/**
+ * Coexistence (services/whatsappAppActivity.service.js): el número también se usa
+ * desde la app de WhatsApp Business del celular. Se prende solo con el primer eco;
+ * esto es para marcarlo (o desmarcarlo) a mano al conectar o editar. Prenderlo
+ * cuenta como uso de la app: se acaba de configurar.
+ */
+function coexistenceData(existing, value) {
+  if (value === undefined) return {}
+  const on = Boolean(value)
+  if (on && existing?.coexistence) return {}
+  if (!on) return { coexistence: false, appReminderStage: 0 }
+  return { coexistence: true, lastAppActivityAt: new Date(), appReminderStage: 0 }
 }
 
 /**
@@ -57,6 +72,7 @@ async function connectAccount(req, res, next) {
       status: 'active',
       connectedById: req.user.userId,
       connectedAt: new Date(),
+      ...coexistenceData(existing, req.body.coexistence),
     }
 
     const account = existing
@@ -150,6 +166,22 @@ async function updateClickToChat(req, res, next) {
   } catch (err) { next(err) }
 }
 
+/**
+ * POST /api/whatsapp/account/app-opened
+ * "Ya abrí la app": quien tiene el celular abrió la app de WhatsApp Business sin
+ * mandar nada (BlissTracker no lo puede ver solo). Reinicia la cuenta de días del
+ * recordatorio y apaga los avisos que ya salieron. Cualquiera con acceso a Ventas:
+ * el celular no tiene por qué estar en manos de un admin.
+ */
+async function markAppOpened(req, res, next) {
+  try {
+    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    if (!account) return res.status(404).json({ error: 'No hay ninguna cuenta conectada' })
+    const updated = await markAppActivity(account, new Date(), { detected: true, force: true })
+    res.json(publicAccount(updated))
+  } catch (err) { next(err) }
+}
+
 /** DELETE /api/whatsapp/account */
 async function disconnectAccount(req, res, next) {
   try {
@@ -160,4 +192,4 @@ async function disconnectAccount(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { connectAccount, getAccount, disconnectAccount, updateClickToChat }
+module.exports = { connectAccount, getAccount, disconnectAccount, updateClickToChat, markAppOpened }

@@ -455,6 +455,17 @@ cron.schedule('*/15 * * * *', () => runCron('whatsappWebhookHealth', 10 * 60 * 1
   catch (err) { console.error('[WhatsApp Health] Error en cron:', err.message) }
 }), { timezone: DEFAULT_TZ })
 
+// Cron: recordatorio de abrir la app de WhatsApp Business en los números con
+// Coexistence — 09:00 y 17:00 ART. Meta corta la conexión si el celular pasa ~14
+// días sin abrir la app; se avisa a los 10 y a los 12 días (campana y mail). La
+// segunda corrida solo cubre que la primera no haya corrido (un deploy): cada
+// aviso sale una sola vez. Ver services/whatsappAppActivity.service.js.
+cron.schedule('0 9,17 * * *', () => runCron('whatsappAppActivity', 10 * 60 * 1000, async () => {
+  const { checkAllAppActivity } = require('./services/whatsappAppActivity.service')
+  try { await checkAllAppActivity() }
+  catch (err) { console.error('[WhatsApp App] Error en cron:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
 // Cron: envío de campañas de Mailing (Marketing → Mailing) — cada minuto. Lanza
 // las programadas que vencieron y manda el próximo lote de cada proyecto
 // respetando su ventana horaria y su tope diario. Sin campañas en curso son dos
