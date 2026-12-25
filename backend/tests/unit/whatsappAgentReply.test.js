@@ -67,7 +67,7 @@ describe('sendMessage vía agente', () => {
     expect(res.status).toHaveBeenCalledWith(201)
     expect(prisma.whatsappMessage.create.mock.calls[0][0].data).toMatchObject({ senderType: 'user', senderUserId: 2, senderAgentId: AGENT.id })
     expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toMatchObject({ botEnabled: false, agentControlId: AGENT.id, botReplyDueAt: null })
-    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:bot', { conversationId: 3, botEnabled: false, agentControl: AGENT, agentControlName: null })
+    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:bot', { conversationId: 3, botEnabled: false, agentControl: AGENT, agentControlName: null, botStoppedReason: 'agent', botNote: null })
     // El mensaje no viaja por el socket (la sala es de todo el workspace, no solo
     // de quien tiene Ventas): solo los ids, y el cliente lo pide por HTTP.
     expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:message', { conversationId: 3, messageId: 50 })
@@ -115,19 +115,19 @@ describe('toggleConversationBot', () => {
 
   it('el agente que toma el control queda a su nombre', async () => {
     await toggleConversationBot(makeReq({ agentId: AGENT.id, body: { botEnabled: false } }), makeRes(), jest.fn())
-    expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toEqual({ botEnabled: false, agentControlId: AGENT.id, agentControlName: null, botReplyDueAt: null })
+    expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toEqual({ botEnabled: false, agentControlId: AGENT.id, agentControlName: null, botReplyDueAt: null, botNote: null, botStoppedReason: 'agent' })
   })
 
   it('una persona que toma el control limpia la marca del agente', async () => {
     await toggleConversationBot(makeReq({ body: { botEnabled: false } }), makeRes(), jest.fn())
-    expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toEqual({ botEnabled: false, agentControlId: null, agentControlName: null, botReplyDueAt: null })
+    expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toEqual({ botEnabled: false, agentControlId: null, agentControlName: null, botReplyDueAt: null, botNote: null, botStoppedReason: 'manual' })
   })
 
   it('desde la app se le asigna la conversación a un agente propio', async () => {
     prisma.mcpToken.findFirst.mockResolvedValue({ id: AGENT.id })
     await toggleConversationBot(makeReq({ body: { botEnabled: false, agentId: AGENT.id } }), makeRes(), jest.fn())
     expect(prisma.mcpToken.findFirst.mock.calls[0][0].where).toMatchObject({ id: AGENT.id, userId: 2, workspaceId: 1, revokedAt: null })
-    expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toEqual({ botEnabled: false, agentControlId: AGENT.id, agentControlName: null, botReplyDueAt: null })
+    expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toEqual({ botEnabled: false, agentControlId: AGENT.id, agentControlName: null, botReplyDueAt: null, botNote: null, botStoppedReason: 'agent' })
   })
 
   it('no deja asignarle la conversación al agente de otra persona', async () => {
@@ -141,7 +141,9 @@ describe('toggleConversationBot', () => {
   it('devolver al bot (aunque lo pida el agente) limpia la marca', async () => {
     const res = makeRes()
     await toggleConversationBot(makeReq({ agentId: AGENT.id, body: { botEnabled: true } }), res, jest.fn())
-    expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toEqual({ botEnabled: true, agentControlId: null, agentControlName: null })
-    expect(res.json).toHaveBeenCalledWith({ id: 3, botEnabled: true, agentControl: null, agentControlName: undefined })
+    const data = prisma.whatsappConversation.update.mock.calls[0][0].data
+    expect(data).toMatchObject({ botEnabled: true, agentControlId: null, agentControlName: null, botNote: null, botStoppedReason: null })
+    expect(data.botDelegatedAt).toBeInstanceOf(Date)
+    expect(res.json).toHaveBeenCalledWith({ id: 3, botEnabled: true, agentControl: null, agentControlName: undefined, botStoppedReason: undefined, botNote: undefined, replying: false })
   })
 })

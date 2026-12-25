@@ -163,9 +163,12 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
     function onRemoved({ conversationId, messageIds }) {
       if (conversationId === conversationIdRef.current) setMessages(prev => removeMessages(prev, messageIds))
     }
-    function onBot({ conversationId, botEnabled, agentControl, agentControlName }) {
+    function onBot({ conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote }) {
       if (conversationId !== conversationIdRef.current) return
-      setConversation(c => (c ? { ...c, botEnabled, agentControl: agentControl ?? null, agentControlName: agentControlName ?? null } : c))
+      setConversation(c => (c ? {
+        ...c, botEnabled, agentControl: agentControl ?? null, agentControlName: agentControlName ?? null,
+        botStoppedReason: botStoppedReason ?? null, botNote: botNote ?? null,
+      } : c))
     }
 
     socket.on('whatsapp:message', onMessage)
@@ -197,8 +200,10 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
                 botEnabled={conversation.botEnabled}
                 agentControl={conversation.agentControl}
                 agentControlName={conversation.agentControlName}
+                botStoppedReason={conversation.botStoppedReason}
+                botNote={conversation.botNote}
                 workspaceBotEnabled={botConfig?.enabled}
-                onChanged={(botEnabled, agentControl, agentControlName) => setConversation(c => ({ ...c, botEnabled, agentControl, agentControlName }))}
+                onChanged={(botEnabled, agentControl, agentControlName, extra) => setConversation(c => ({ ...c, botEnabled, agentControl, agentControlName, ...extra }))}
               />
             )}
             <button

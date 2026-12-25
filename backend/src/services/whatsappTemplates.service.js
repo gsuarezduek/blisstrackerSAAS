@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const { markConversationRead } = require('../lib/whatsappRead')
 const { getProvider, decryptAccount } = require('../lib/whatsappProvider')
 const { emitTo } = require('../lib/socket')
+const { stopBotOnHumanReply } = require('./whatsappBotRules.service')
 
 /** Reemplaza {{1}}, {{2}}… por los valores dados, en orden — para mostrar el
  * texto legible en nuestro propio hilo (Meta solo ve los `parameters`, no el
@@ -138,6 +139,11 @@ async function sendTemplateToConversation({ workspaceId, conversation, account, 
   if (senderUserId) await markConversationRead(conversation.id, message.id)
 
   emitTo(`workspace:${workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+  // Una persona que reabre con plantilla respondió: con "retirarse cuando
+  // responde una persona", el bot deja la conversación. El motor de reglas no.
+  if (senderType === 'user' && senderUserId) {
+    await stopBotOnHumanReply({ workspaceId, conversationId: conversation.id, reason: 'human_reply' })
+  }
   return { message, content }
 }
 

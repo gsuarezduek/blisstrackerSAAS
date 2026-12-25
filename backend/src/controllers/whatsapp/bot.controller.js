@@ -6,6 +6,7 @@ const { replyProfile, monthlyUsage } = require('../../services/whatsappBotUsage.
 const { estimateMetaCost } = require('../../services/whatsappMetaCost.service')
 const { todayString } = require('../../utils/dates')
 const { getTokenBudget } = require('../../lib/tokenBudget')
+const rules = require('../../services/whatsappBotRules.service')
 
 /**
  * GET /api/whatsapp/bot
@@ -16,7 +17,11 @@ const { getTokenBudget } = require('../../lib/tokenBudget')
 async function getBotConfig(req, res, next) {
   try {
     const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id } })
-    res.json(config || { enabled: false, onlyNewConversations: false, agentWaitMins: 0, prompt: DEFAULT_PROMPT, blockedWords: [], escalationWords: [], examples: [], handoffMessage: DEFAULT_HANDOFF_MESSAGE, model: DEFAULT_BOT_MODEL })
+    res.json(config || {
+      enabled: false, onlyNewConversations: false, agentWaitMins: 0, prompt: DEFAULT_PROMPT, blockedWords: [], escalationWords: [], examples: [],
+      handoffMessage: DEFAULT_HANDOFF_MESSAGE, model: DEFAULT_BOT_MODEL,
+      scheduleMode: 'always', schedule: [], outOfHoursMessage: null, stopOnHumanReply: false, monthlyCostCapUsd: null,
+    })
   } catch (err) { next(err) }
 }
 
@@ -50,9 +55,13 @@ function sanitizeExamples(input) {
 }
 
 /**
- * PUT /api/whatsapp/bot  { enabled, onlyNewConversations?, agentWaitMins?, prompt, blockedWords?, escalationWords?, examples?, handoffMessage?, model? }
- * `model` es una clave de lib/aiModels.js BOT_MODELS; si no viene, queda el que
- * estaba (así un cliente viejo que no lo manda no lo pisa).
+ * PUT /api/whatsapp/bot  { enabled, onlyNewConversations?, agentWaitMins?, prompt, blockedWords?, escalationWords?, examples?, handoffMessage?, model?,
+ *                         scheduleMode?, schedule?, outOfHoursMessage?, stopOnHumanReply?, monthlyCostCapUsd? }
+ * `model` es una clave de lib/aiModels.js BOT_MODELS. Lo agregado después de la
+ * primera versión (modelo, horario, regla de retiro y tope) es opcional: si no
+ * viene, queda lo que estaba (así un cliente viejo que no lo manda no lo pisa).
+ * Validación del horario y del tope en services/whatsappBotRules.service.js;
+ * en modo 'hours' hace falta al menos una franja.
  * Abierto a cualquier miembro del equipo comercial (ver whatsapp.routes.js,
  * salesGuard) — es un interruptor con costo operativo real (tokens de IA por
  * cada mensaje entrante mientras esté on), pero configurarlo es operativo del
@@ -61,8 +70,32 @@ function sanitizeExamples(input) {
 async function saveBotConfig(req, res, next) {
   try {
     const { enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model } = req.body
+    const { scheduleMode, schedule, outOfHoursMessage, stopOnHumanReply, monthlyCostCapUsd } = req.body
     if (model !== undefined && !isBotModel(model)) {
       return res.status(400).json({ error: 'Modelo desconocido', code: 'INVALID_BOT_MODEL' })
+    }
+    const rulesData = {}
+    if (scheduleMode !== undefined) {
+      if (!rules.SCHEDULE_MODES.includes(scheduleMode)) return res.status(400).json({ error: 'Modo de horario inválido', code: 'INVALID_SCHEDULE' })
+      rulesData.scheduleMode = scheduleMode
+    }
+    if (schedule !== undefined) {
+      const parsed = rules.sanitizeSchedule(schedule)
+      if (!parsed.ok) return res.status(400).json({ error: parsed.error, code: 'INVALID_SCHEDULE' })
+      rulesData.schedule = parsed.schedule
+    }
+    if (rulesData.scheduleMode === 'hours') {
+      const ranges = rulesData.schedule ?? (await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { schedule: true } }))?.schedule
+      if (!Array.isArray(ranges) || ranges.length === 0) {
+        return res.status(400).json({ error: 'Para atender solo en horario, cargá al menos una franja', code: 'INVALID_SCHEDULE' })
+      }
+    }
+    if (outOfHoursMessage !== undefined) rulesData.outOfHoursMessage = String(outOfHoursMessage || '').trim().slice(0, 500) || null
+    if (stopOnHumanReply !== undefined) rulesData.stopOnHumanReply = Boolean(stopOnHumanReply)
+    if (monthlyCostCapUsd !== undefined) {
+      const cap = rules.sanitizeCostCap(monthlyCostCapUsd)
+      if (!cap.ok) return res.status(400).json({ error: cap.error, code: 'INVALID_COST_CAP' })
+      rulesData.monthlyCostCapUsd = cap.value
     }
     const data = {
       enabled: Boolean(enabled),
@@ -75,6 +108,7 @@ async function saveBotConfig(req, res, next) {
       examples: sanitizeExamples(examples),
       handoffMessage: handoffMessage?.trim().slice(0, 500) || null,
       ...(model !== undefined ? { model } : {}),
+      ...rulesData,
     }
     const config = await prisma.whatsappBotConfig.upsert({
       where: { workspaceId: req.workspace.id },
@@ -102,11 +136,13 @@ async function testBotConfig(req, res, next) {
     if (!config || !Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'Falta config o messages' })
     }
-    let model = isBotModel(config.model) ? config.model : null
-    if (!model) {
-      const saved = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { model: true } })
-      model = saved?.model || DEFAULT_BOT_MODEL
+    const saved = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { model: true, monthlyCostCapUsd: true } })
+    // Las pruebas son plata real: cuentan para el tope y se frenan al llegar.
+    const cap = await rules.capStatus(saved, req.workspace.id, { tz: req.workspace.timezone })
+    if (cap.reached) {
+      return res.status(429).json({ error: `El bot llegó a su tope mensual de USD ${cap.capUsd}: subilo en "Horario y reglas" para seguir probando.`, code: 'BOT_COST_CAP_REACHED' })
     }
+    const model = isBotModel(config.model) ? config.model : (saved?.model || DEFAULT_BOT_MODEL)
     const safeConfig = {
       model,
       prompt: config.prompt || null,

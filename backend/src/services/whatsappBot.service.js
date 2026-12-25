@@ -8,6 +8,7 @@ const { logLeadEvent } = require('../controllers/ventas/_shared')
 const { buildKnowledgeBlock } = require('./whatsappBotDocument.service')
 const { notifyWhatsappConversation } = require('./whatsappNotify.service')
 const { botRequest, isBotModel, DEFAULT_BOT_MODEL, usageTokens, costUsd } = require('../lib/aiModels')
+const rules = require('./whatsappBotRules.service')
 
 const HISTORY_LIMIT = 20 // últimos N mensajes como contexto — alcanza para una charla comercial sin inflar el prompt
 
@@ -214,7 +215,7 @@ function handoffFor(config, call) {
  *     matchea, se reintenta una vez pidiendo reformular; si el reintento
  *     también falla (o la llamada de reintento falla), handoff.
  */
-async function generateBotReply({ workspaceId, config, transcript, contact, lastClientMessage, source = 'whatsapp_bot' }) {
+async function generateBotReply({ workspaceId, config, transcript, contact, lastClientMessage, conversationNote = null, source = 'whatsapp_bot' }) {
   const spend = newSpend()
   const withSpend = (result) => (result ? { ...result, usage: spend } : result)
 
@@ -249,7 +250,11 @@ async function generateBotReply({ workspaceId, config, transcript, contact, last
   // entrante. `contextLine` (el contacto puntual) va aparte, sin cache.
   const staticSystem = (config.prompt?.trim() || DEFAULT_PROMPT) + '\n\n' + CONFIDENCE_INSTRUCTIONS + securityBlock + examplesBlock + servicesBlock + knowledgeBlock
   const system = [{ type: 'text', text: staticSystem, cache_control: { type: 'ephemeral' } }]
-  if (contextLine) system.push({ type: 'text', text: contextLine })
+  // La indicación que dejó el equipo al devolverle la conversación al bot
+  // (WhatsappConversation.botNote): es de esta charla, así que va fuera de caché.
+  const note = conversationNote?.trim()
+  const dynamic = [contextLine, note ? `Indicación del equipo para esta conversación (seguila si no contradice tus reglas): ${note}` : ''].filter(Boolean).join('\n')
+  if (dynamic) system.push({ type: 'text', text: dynamic })
 
   const userContent = `Historial de la conversación de WhatsApp (más reciente al final):\n\n${transcript}\n\n${JSON_INSTRUCTIONS}`
   const messages = [{ role: 'user', content: userContent }]
@@ -394,13 +399,55 @@ async function notifyEscalation({ workspaceId, contact, conversation, reason }) 
   }
 }
 
-// true si algún miembro del equipo (senderType:'user', no el bot) ya mandó
-// un mensaje en esta conversación — humano intervino, no historial completo.
-async function humanAlreadyReplied(conversationId) {
+// true si alguien del equipo ya mandó un mensaje en esta conversación: desde la
+// app (`user`, incluidos los agentes) o desde el celular (`app_echo`). Ni el bot
+// ni el motor de reglas (`system`) cuentan. Si la conversación se le devolvió
+// al bot (`botDelegatedAt`), solo cuenta lo posterior: lo anterior ya lo vio
+// quien se la delegó.
+async function humanAlreadyReplied(conversationId, since = null) {
   const count = await prisma.whatsappMessage.count({
-    where: { conversationId, senderType: 'user' },
+    where: {
+      conversationId, senderType: { in: ['user', 'app_echo'] }, reactionEmoji: null,
+      ...(since ? { createdAt: { gt: since } } : {}),
+    },
   })
   return count > 0
+}
+
+/**
+ * Manda un texto del bot por la API y lo deja registrado (mensaje, última
+ * actividad y tiempo real). Devuelve el mensaje, o null si el proveedor falló.
+ */
+async function sendBotText({ account, conversationId, phoneE164, text }) {
+  const provider = getProvider(account.provider)
+  const decrypted = decryptAccount(account)
+  let waMessageId
+  try {
+    ;({ waMessageId } = await provider.sendSessionMessage({ account: decrypted, to: phoneE164, text }))
+  } catch (err) {
+    // Mismo criterio que sendMessage/sendMedia en whatsapp.controller.js: el
+    // mensaje crudo de axios ("Request failed with status code 400") no dice
+    // nada — el detalle real que devuelve Chakra es lo único que sirve para
+    // diagnosticar sin adivinar.
+    const detail = err.response?.data ? JSON.stringify(err.response.data).slice(0, 500) : err.message
+    console.error('[WhatsApp Bot] Error enviando respuesta vía', account.provider, ':', detail, '| texto:', text)
+    return null
+  }
+
+  const message = await prisma.whatsappMessage.create({
+    data: {
+      workspaceId: account.workspaceId,
+      conversationId,
+      direction: 'out',
+      content: text,
+      waMessageId: waMessageId || `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      senderType: 'bot',
+      status: 'sent',
+    },
+  })
+  await prisma.whatsappConversation.update({ where: { id: conversationId }, data: { lastMessageAt: new Date() } })
+  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId, messageId: message.id })
+  return message
 }
 
 /**
@@ -411,15 +458,19 @@ async function humanAlreadyReplied(conversationId) {
  * Condiciones para responder (todas):
  *  - El workspace tiene WhatsappBotConfig.enabled = true (interruptor maestro).
  *  - La conversación puntual no fue tomada por un humano (botEnabled = true).
- *  - Si WhatsappBotConfig.onlyNewConversations = true, ningún humano del
- *    equipo (senderType:'user') mandó nunca un mensaje en esa conversación —
+ *  - Si WhatsappBotConfig.onlyNewConversations = true, nadie del equipo
+ *    (desde la app o desde el celular, ver humanAlreadyReplied) mandó un
+ *    mensaje en esa conversación desde que se le devolvió al bot —
  *    los mensajes del bot mismo NO cuentan, así puede seguir respondiendo
  *    tantas idas y vueltas como haga falta mientras nadie del equipo
- *    intervino; apenas un humano manda uno, deja de responder ahí para
- *    siempre (se re-evalúa en cada mensaje entrante, no hace falta apagar
+ *    intervino (se re-evalúa en cada mensaje entrante, no hace falta apagar
  *    botEnabled a mano).
+ *  - El gasto de IA del mes no llegó al tope del bot (monthlyCostCapUsd).
  *  - Hay presupuesto de tokens de IA disponible (createMessage lo valida y
  *    lanza si no — se captura acá, el bot simplemente no responde ese mensaje).
+ * El horario NO se mira acá: lo resuelven quienes la llaman
+ * (handleInboundForBot, runDueBotReplies); "responder ahora" al devolverle la
+ * conversación al bot es un pedido explícito de una persona y lo saltea.
  *
  * Si `generateBotReply` devuelve `escalate:true` (baja confianza del modelo,
  * escalationWords del cliente, o blockedWords persistentes en la respuesta),
@@ -433,14 +484,23 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
 
   const fresh = await prisma.whatsappConversation.findUnique({
     where: { id: conversation.id },
-    select: { botEnabled: true, phoneE164: true, assignedToId: true, isBlocked: true },
+    select: { botEnabled: true, phoneE164: true, assignedToId: true, isBlocked: true, botDelegatedAt: true, botNote: true, botReplyDueAt: true },
   })
   // isBlocked ya implica botEnabled=false (ver toggleBlock), pero se chequea
   // explícito acá como segunda capa — no depender de que nadie haya tocado
   // ese campo después de bloquear la conversación.
   if (!fresh?.botEnabled || fresh.isBlocked) return
 
-  if (config.onlyNewConversations && await humanAlreadyReplied(conversation.id)) return
+  if (config.onlyNewConversations && await humanAlreadyReplied(conversation.id, fresh.botDelegatedAt)) return
+
+  // Tope mensual en USD: llegado, el bot no responde (los mensajes quedan para
+  // el equipo, que igual recibe el aviso de cada mensaje entrante) y se avisa
+  // una vez por mes.
+  const cap = await rules.capStatus(config, account.workspaceId)
+  if (cap.reached) {
+    await rules.notifyCapReached({ workspaceId: account.workspaceId, configId: config.id, capUsd: cap.capUsd, month: cap.month })
+    return
+  }
 
   const history = await prisma.whatsappMessage.findMany({
     where: { conversationId: conversation.id },
@@ -454,7 +514,7 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
   const transcript = buildTranscript(history)
   const lastClientMessage = [...history].reverse().find(m => m.direction === 'in')?.content || ''
 
-  const result = await generateBotReply({ workspaceId: account.workspaceId, config, transcript, contact, lastClientMessage })
+  const result = await generateBotReply({ workspaceId: account.workspaceId, config, transcript, contact, lastClientMessage, conversationNote: fresh.botNote })
   if (!result?.replyText) return
 
   // Re-chequeo justo antes de mandar (la generación tarda unos segundos) —
@@ -462,40 +522,25 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
   // se generaba esta respuesta.
   const stillHandled = await prisma.whatsappConversation.findUnique({ where: { id: conversation.id }, select: { botEnabled: true } })
   if (!stillHandled?.botEnabled) return
-  if (config.onlyNewConversations && await humanAlreadyReplied(conversation.id)) return
+  if (config.onlyNewConversations && await humanAlreadyReplied(conversation.id, fresh.botDelegatedAt)) return
 
-  const provider = getProvider(account.provider)
-  const decrypted = decryptAccount(account)
-  let waMessageId
-  try {
-    ;({ waMessageId } = await provider.sendSessionMessage({ account: decrypted, to: fresh.phoneE164, text: result.replyText }))
-  } catch (err) {
-    // Mismo criterio que sendMessage/sendMedia en whatsapp.controller.js: el
-    // mensaje crudo de axios ("Request failed with status code 400") no dice
-    // nada — el detalle real que devuelve Chakra es lo único que sirve para
-    // diagnosticar sin adivinar.
-    const detail = err.response?.data ? JSON.stringify(err.response.data).slice(0, 500) : err.message
-    console.error('[WhatsApp Bot] Error enviando respuesta vía', account.provider, ':', detail, '| texto:', result.replyText)
-    return
+  const message = await sendBotText({ account, conversationId: conversation.id, phoneE164: fresh.phoneE164, text: result.replyText })
+  if (!message) return
+
+  // Si había una respuesta agendada (fuera de horario, o esperando a un agente)
+  // y esta ya la cubre —p. ej. "responder ahora" al devolvérsela—, se cancela.
+  // Solo si sigue siendo la misma: un mensaje nuevo que llegó mientras se
+  // generaba esta respuesta la corrió y merece la suya.
+  if (fresh.botReplyDueAt) {
+    await prisma.whatsappConversation.updateMany({
+      where: { id: conversation.id, botReplyDueAt: fresh.botReplyDueAt },
+      data: { botReplyDueAt: null },
+    })
   }
 
-  const message = await prisma.whatsappMessage.create({
-    data: {
-      workspaceId: account.workspaceId,
-      conversationId: conversation.id,
-      direction: 'out',
-      content: result.replyText,
-      waMessageId: waMessageId || `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      senderType: 'bot',
-      status: 'sent',
-    },
-  })
-
-  await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
-  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
-
   if (result.escalate) {
-    await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { botEnabled: false } })
+    await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { botEnabled: false, botStoppedReason: 'escalation', botNote: null } })
+    emitTo(`workspace:${account.workspaceId}`, 'whatsapp:bot', { conversationId: conversation.id, botEnabled: false, agentControl: null, agentControlName: null, botStoppedReason: 'escalation', botNote: null })
     await notifyEscalation({ workspaceId: account.workspaceId, contact, conversation: { ...fresh, id: conversation.id, contactName: conversation.contactName }, reason: result.escalateReason })
     // Log independiente de si hay Lead asociado — fuente de verdad del panel
     // de calidad (revisar casos reales de escalamiento, no solo lo que quedó
@@ -559,6 +604,42 @@ const MAX_AGENT_WAIT_MINS = 60
 const DUE_BATCH_SIZE = 50
 
 /**
+ * Mensaje entrante fuera del horario del bot: no se responde ahora. Se agenda
+ * la respuesta para la próxima apertura (`botReplyDueAt`, el mismo mecanismo
+ * que la espera a los agentes: un mensaje nuevo la vuelve a fijar) y, si hay
+ * mensaje de ausencia, se manda como mucho uno cada 12 h por conversación. Las
+ * mismas condiciones que para responder: el bot tiene que seguir a cargo.
+ */
+async function handleOutOfHours({ account, conversation, config, tz, now }) {
+  const fresh = await prisma.whatsappConversation.findUnique({
+    where: { id: conversation.id },
+    select: { botEnabled: true, isBlocked: true, phoneE164: true, outOfHoursNotifiedAt: true, botDelegatedAt: true },
+  })
+  if (!fresh?.botEnabled || fresh.isBlocked) return
+  if (config.onlyNewConversations && await humanAlreadyReplied(conversation.id, fresh.botDelegatedAt)) return
+
+  const opensAt = rules.nextOpening(config, now, tz)
+  if (opensAt) {
+    await prisma.whatsappConversation.updateMany({
+      where: { id: conversation.id, botEnabled: true, isBlocked: false },
+      data: { botReplyDueAt: opensAt },
+    })
+  }
+
+  if (!rules.shouldSendOutOfHours(config, fresh, now)) return
+  // Reclamo condicionado: dos mensajes seguidos no mandan dos avisos.
+  const claimed = await prisma.whatsappConversation.updateMany({
+    where: {
+      id: conversation.id,
+      OR: [{ outOfHoursNotifiedAt: null }, { outOfHoursNotifiedAt: { lte: new Date(now - rules.OUT_OF_HOURS_EVERY_MS) } }],
+    },
+    data: { outOfHoursNotifiedAt: now },
+  })
+  if (claimed.count !== 1) return
+  await sendBotText({ account, conversationId: conversation.id, phoneE164: fresh.phoneE164, text: config.outOfHoursMessage.trim() })
+}
+
+/**
  * Punto de entrada del webhook para un mensaje entrante (no reacción).
  *
  * Prioridad a los agentes de IA (MCP): si el workspace configuró
@@ -573,6 +654,12 @@ const DUE_BATCH_SIZE = 50
 async function handleInboundForBot({ account, conversation, contact }) {
   const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: account.workspaceId } })
   if (!config?.enabled) return
+
+  if (config.scheduleMode === 'hours') {
+    const now = new Date()
+    const tz = await rules.workspaceTimezone(account.workspaceId)
+    if (!rules.isWithinSchedule(config, now, tz)) return handleOutOfHours({ account, conversation, config, tz, now })
+  }
 
   const waitMins = Math.min(Math.max(Number(config.agentWaitMins) || 0, 0), MAX_AGENT_WAIT_MINS)
   if (waitMins > 0) {
@@ -589,14 +676,23 @@ async function handleInboundForBot({ account, conversation, contact }) {
   return maybeRespondWithBot({ account, conversation, contact })
 }
 
+const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
+
 /**
- * Cron (cada minuto): responde las conversaciones cuya espera venció.
- * Cada una se "reclama" con un updateMany condicionado al mismo
- * `botReplyDueAt` leído — si entró otro mensaje y corrió la hora, o la tomó
- * otra corrida, no se procesa dos veces. Se saltea si el último mensaje ya es
- * nuestro (alguien contestó mientras el bot esperaba, aunque no haya tomado el
- * control); `maybeRespondWithBot` además re-chequea `botEnabled` (un agente o
- * una persona que tomó el control lo apagó) y el resto de sus condiciones.
+ * Cron (cada minuto): responde las conversaciones cuya espera venció (la de
+ * los agentes, o la próxima apertura del horario). Cada una se "reclama" con
+ * un updateMany condicionado al mismo `botReplyDueAt` leído — si entró otro
+ * mensaje y corrió la hora, o la tomó otra corrida, no se procesa dos veces.
+ * Se saltea si:
+ *  - el bot del workspace se apagó;
+ *  - el horario está cerrado (una espera de agentes que venció fuera de
+ *    horario): se vuelve a agendar para la próxima apertura;
+ *  - pasaron las 24 h de la ventana de Meta: ya no se puede mandar texto libre;
+ *  - el último mensaje ya es nuestro (alguien contestó mientras el bot
+ *    esperaba, aunque no haya tomado el control). El mensaje de fuera de
+ *    horario del propio bot no cuenta como respuesta.
+ * `maybeRespondWithBot` además re-chequea `botEnabled` (un agente o una
+ * persona que tomó el control lo apagó) y el resto de sus condiciones.
  */
 async function runDueBotReplies(now = new Date()) {
   const due = await prisma.whatsappConversation.findMany({
@@ -607,6 +703,15 @@ async function runDueBotReplies(now = new Date()) {
   })
 
   let responded = 0
+  const configs = new Map()
+  const configFor = async (workspaceId) => {
+    if (!configs.has(workspaceId)) {
+      const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId } })
+      const tz = config?.scheduleMode === 'hours' ? await rules.workspaceTimezone(workspaceId) : null
+      configs.set(workspaceId, { config, tz })
+    }
+    return configs.get(workspaceId)
+  }
   for (const { id, botReplyDueAt } of due) {
     try {
       const claimed = await prisma.whatsappConversation.updateMany({
@@ -621,8 +726,17 @@ async function runDueBotReplies(now = new Date()) {
       })
       if (!conversation?.account || !conversation.botEnabled || conversation.isBlocked) continue
 
+      const { config, tz } = await configFor(conversation.account.workspaceId)
+      if (!config?.enabled) continue
+      if (!rules.isWithinSchedule(config, now, tz)) {
+        const opensAt = rules.nextOpening(config, now, tz)
+        if (opensAt) await prisma.whatsappConversation.updateMany({ where: { id, botReplyDueAt: null }, data: { botReplyDueAt: opensAt } })
+        continue
+      }
+      if (!conversation.lastInboundAt || now - new Date(conversation.lastInboundAt) > SESSION_WINDOW_MS) continue
+
       const last = await prisma.whatsappMessage.findFirst({
-        where: { conversationId: id, reactionEmoji: null },
+        where: { conversationId: id, reactionEmoji: null, senderType: { not: 'bot' } },
         orderBy: { id: 'desc' },
         select: { direction: true },
       })
@@ -637,4 +751,4 @@ async function runDueBotReplies(now = new Date()) {
   return { due: due.length, responded }
 }
 
-module.exports = { maybeRespondWithBot, handleInboundForBot, runDueBotReplies, MAX_AGENT_WAIT_MINS, generateBotReply, findMatch, buildTranscript, buildExamplesBlock, listEscalations, DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE, REPLY_SCHEMA }
+module.exports = { maybeRespondWithBot, handleInboundForBot, runDueBotReplies, humanAlreadyReplied, MAX_AGENT_WAIT_MINS, generateBotReply, findMatch, buildTranscript, buildExamplesBlock, listEscalations, DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE, REPLY_SCHEMA }

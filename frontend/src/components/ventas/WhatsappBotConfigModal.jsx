@@ -3,9 +3,11 @@ import api from '../../api/client'
 import { X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 import WhatsappBotModelPanel, { usageLine } from './WhatsappBotModelPanel'
+import WhatsappBotRulesPanel, { invalidRange } from './WhatsappBotRulesPanel'
 
 const TABS = [
   { id: 'personalidad', label: 'Personalidad' },
+  { id: 'reglas',       label: 'Horario y reglas' },
   { id: 'seguridad',    label: 'Reglas de seguridad' },
   { id: 'ejemplos',     label: 'Ejemplos' },
   { id: 'documentos',   label: 'Documentos' },
@@ -328,6 +330,12 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
   const [handoffMessage, setHandoffMessage] = useState(config?.handoffMessage || '')
   // Clave de lib/aiModels.js (backend) BOT_MODELS; ver pestaña "Modelo y costo".
   const [model, setModel] = useState(config?.model || 'haiku-5-5')
+  // Pestaña "Horario y reglas" (services/whatsappBotRules.service.js en el backend).
+  const [scheduleMode, setScheduleMode] = useState(config?.scheduleMode || 'always')
+  const [schedule, setSchedule] = useState(Array.isArray(config?.schedule) ? config.schedule : [])
+  const [outOfHoursMessage, setOutOfHoursMessage] = useState(config?.outOfHoursMessage || '')
+  const [stopOnHumanReply, setStopOnHumanReply] = useState(Boolean(config?.stopOnHumanReply))
+  const [monthlyCostCapUsd, setMonthlyCostCapUsd] = useState(config?.monthlyCostCapUsd != null ? String(Number(config.monthlyCostCapUsd)) : '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
@@ -367,10 +375,18 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (scheduleMode === 'hours' && (schedule.length === 0 || invalidRange(schedule))) {
+      setTab('reglas')
+      setError(schedule.length === 0 ? 'Para atender solo en horario, marcá al menos un día.' : 'Revisá el horario: en cada franja, la hora de inicio tiene que ser anterior a la de cierre.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
-      const { data } = await api.put('/whatsapp/bot', { enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model })
+      const { data } = await api.put('/whatsapp/bot', {
+        enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model,
+        scheduleMode, schedule, outOfHoursMessage, stopOnHumanReply, monthlyCostCapUsd: monthlyCostCapUsd === '' ? null : monthlyCostCapUsd,
+      })
       onSaved(data)
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo guardar la configuración')
@@ -527,6 +543,16 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
                 no sabe algo, avisa que en un momento lo contacta el equipo (ver pestaña Probar).
               </span>
             </div>
+          )}
+
+          {tab === 'reglas' && (
+            <WhatsappBotRulesPanel
+              scheduleMode={scheduleMode} setScheduleMode={setScheduleMode}
+              schedule={schedule} setSchedule={setSchedule}
+              outOfHoursMessage={outOfHoursMessage} setOutOfHoursMessage={setOutOfHoursMessage}
+              stopOnHumanReply={stopOnHumanReply} setStopOnHumanReply={setStopOnHumanReply}
+              monthlyCostCapUsd={monthlyCostCapUsd} setMonthlyCostCapUsd={setMonthlyCostCapUsd}
+            />
           )}
 
           {tab === 'seguridad' && (

@@ -283,9 +283,12 @@ export default function WhatsappTab({ onOpenLead }) {
     }
     // Cambio del toggle bot/humano/agente hecho desde otro lado (otra persona
     // o un agente de IA por MCP).
-    function onBot({ conversationId, botEnabled, agentControl, agentControlName }) {
+    function onBot({ conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote }) {
       if (conversationId !== activeIdRef.current) return
-      setActiveConversation(c => (c ? { ...c, botEnabled, agentControl: agentControl ?? null, agentControlName: agentControlName ?? null } : c))
+      setActiveConversation(c => (c ? {
+        ...c, botEnabled, agentControl: agentControl ?? null, agentControlName: agentControlName ?? null,
+        botStoppedReason: botStoppedReason ?? null, botNote: botNote ?? null,
+      } : c))
     }
 
     socket.on('whatsapp:message', onMessage)
@@ -512,8 +515,10 @@ export default function WhatsappTab({ onOpenLead }) {
                       botEnabled={activeConversation?.botEnabled}
                       agentControl={activeConversation?.agentControl}
                       agentControlName={activeConversation?.agentControlName}
+                      botStoppedReason={activeConversation?.botStoppedReason}
+                      botNote={activeConversation?.botNote}
                       workspaceBotEnabled={botConfig?.enabled}
-                      onChanged={(botEnabled, agentControl, agentControlName) => setActiveConversation(c => ({ ...c, botEnabled, agentControl, agentControlName }))}
+                      onChanged={(botEnabled, agentControl, agentControlName, extra) => setActiveConversation(c => ({ ...c, botEnabled, agentControl, agentControlName, ...extra }))}
                     />
                   )}
                   {activeConversation && !activeConversation.isBlocked && (

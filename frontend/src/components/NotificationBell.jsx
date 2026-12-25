@@ -27,7 +27,7 @@ const FILTERS = [
   { key: 'TASK_MENTION', icon: AtSign, title: 'Asignaciones y menciones',  match: n => n.type === 'TASK_MENTION' || n.type === 'LEAD_ASSIGNED' || n.type === 'CHAT_MENTION' || n.type === 'CONTENT_MENTION' || n.type === 'WHATSAPP_MESSAGE' || n.type === 'CALENDAR_INVITE' },
   { key: 'TASK_COMMENT', icon: MessageSquare, title: 'Comentarios',               match: n => n.type === 'TASK_COMMENT' },
   { key: 'FOLLOWED',     icon: Eye, title: 'Seguidas y delegadas',      match: n => isFollowedCompleted(n) || n.type === 'STARTED' || n.type === 'TASK_DELETED' },
-  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'WHATSAPP_APP_INACTIVE', 'CALENDAR_CONNECTION', 'YOUTUBE_DATA', 'CONTENT_RETENTION', 'MAILING_LAUNCHED'].includes(n.type) },
+  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'WHATSAPP_APP_INACTIVE', 'WHATSAPP_BOT_CAP', 'CALENDAR_CONNECTION', 'YOUTUBE_DATA', 'CONTENT_RETENTION', 'MAILING_LAUNCHED'].includes(n.type) },
   { key: 'COMPLETED',    icon: Check, title: 'Completadas',               match: n => n.type === 'COMPLETED' && !isFollowedCompleted(n), muted: true },
 ]
 
@@ -258,8 +258,9 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 const isTaskDue        = n.type === 'TASK_DUE'
                 // Alguien cambió la fecha límite de una tarea delegada (lib/taskDueDate.js).
                 const isDueChanged     = n.type === 'TASK_DUE_CHANGED'
-                // El WhatsApp del workspace dejó de recibir mensajes (services/whatsappWebhookHealth.service.js).
-                const isWhatsappConnection = n.type === 'WHATSAPP_CONNECTION' || n.type === 'WHATSAPP_APP_INACTIVE'
+                // El WhatsApp del workspace dejó de recibir mensajes (services/whatsappWebhookHealth.service.js),
+                // o el bot llegó a su tope mensual de gasto (services/whatsappBotRules.service.js).
+                const isWhatsappConnection = n.type === 'WHATSAPP_CONNECTION' || n.type === 'WHATSAPP_APP_INACTIVE' || n.type === 'WHATSAPP_BOT_CAP'
                 // Tu Google Calendar se desconectó (services/googleCalendarToken.service.js#markNeedsReconnect).
                 const isCalendarConnection = n.type === 'CALENDAR_CONNECTION'
                 // Los datos de YouTube de un proyecto tienen fecha de borrado (services/youtubeRetention.service.js).

@@ -16,6 +16,8 @@ const { formatAgentName } = require('../../lib/agentTasks')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
 const { isConversationUnread, lastUnreadableMessageIds, markConversationRead } = require('../../lib/whatsappRead')
 const { clearReactions } = require('../../lib/whatsappReactions')
+const { stopBotOnHumanReply } = require('../../services/whatsappBotRules.service')
+const { maybeRespondWithBot } = require('../../services/whatsappBot.service')
 
 const MESSAGE_PAGE_SIZE = 50
 const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -139,6 +141,8 @@ async function listConversations(req, res, next) {
         botEnabled: c.botEnabled,
         agentControl: c.agentControl,
         agentControlName: c.agentControlName,
+        botStoppedReason: c.botStoppedReason,
+        botNote: c.botNote,
         sessionExpiresAt: sessionExpiresAt(c),
         // El último mensaje es del contacto (sin contar reacciones): espera respuesta.
         awaitingReply: Boolean(lastMessage && lastMessage.direction === 'in' && !lastMessage.reactionEmoji),
@@ -295,7 +299,7 @@ async function sendMessage(req, res, next) {
       where: { id: conversation.id },
       data: {
         lastMessageAt: new Date(), botReplyDueAt: null,
-        ...(agentId ? { botEnabled: false, agentControlId: agentId, agentControlName: message.senderAgentName } : {}),
+        ...(agentId ? { botEnabled: false, agentControlId: agentId, agentControlName: message.senderAgentName, botStoppedReason: 'agent', botNote: null } : {}),
       },
     })
     // Responder es haberla visto, para todo el equipo. Un agente no: que el
@@ -304,7 +308,10 @@ async function sendMessage(req, res, next) {
 
     emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
     if (agentId) {
-      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: conversation.id, botEnabled: false, agentControl: message.senderAgent, agentControlName: message.senderAgentName })
+      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: conversation.id, botEnabled: false, agentControl: message.senderAgent, agentControlName: message.senderAgentName, botStoppedReason: 'agent', botNote: null })
+    } else {
+      // Con "retirarse cuando responde una persona", el bot deja la conversación.
+      await stopBotOnHumanReply({ workspaceId: req.workspace.id, conversationId: conversation.id, reason: 'human_reply' })
     }
 
     // Entrada liviana en el timeline del lead (best-effort, ver notifyInboundMessage
@@ -554,6 +561,7 @@ async function sendMedia(req, res, next) {
     await markConversationRead(conversation.id, message.id)
 
     emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+    await stopBotOnHumanReply({ workspaceId: req.workspace.id, conversationId: conversation.id, reason: 'human_reply' })
 
     if (conversation.contactId) {
       const lead = await prisma.lead.findFirst({
@@ -730,8 +738,10 @@ async function markUnread(req, res, next) {
   } catch (err) { next(err) }
 }
 
+const MAX_BOT_NOTE_LENGTH = 500
+
 /**
- * PATCH /api/whatsapp/conversations/:id/bot  { botEnabled, agentId? }
+ * PATCH /api/whatsapp/conversations/:id/bot  { botEnabled, agentId?, botNote?, replyNow? }
  * "Tomar el control" / "Devolver al bot" de una conversación puntual —
  * cualquier miembro del equipo comercial (mismo criterio que assignConversation),
  * no requiere ser admin: es una acción operativa del día a día, no una
@@ -744,7 +754,17 @@ async function markUnread(req, res, next) {
  *    otra persona) — el agente la encuentra con `?mine=true`.
  *  - Cualquier otro cambio (una persona la toma, o se devuelve al bot) limpia
  *    la marca.
- * Apagar el bot cancela además su respuesta en espera (`botReplyDueAt`).
+ * Apagar el bot cancela además su respuesta en espera (`botReplyDueAt`) y
+ * deja el motivo en `botStoppedReason` ('manual' o 'agent').
+ *
+ * Devolverla al bot (`botEnabled: true`) es delegársela:
+ *  - `botDelegatedAt` = ahora: los mensajes humanos anteriores ya no lo frenan
+ *    por `onlyNewConversations` (lo vio quien se la devolvió).
+ *  - `botNote`: indicación para el bot en esta conversación (hasta 500
+ *    caracteres); cada delegación la reemplaza, y se borra cuando el bot sale.
+ *  - `replyNow`: si el último mensaje es del contacto y la ventana de 24 h
+ *    sigue abierta, el bot responde en el momento (aunque esté fuera de
+ *    horario: lo pidió una persona). La respuesta dice `replying`.
  */
 async function toggleConversationBot(req, res, next) {
   try {
@@ -757,20 +777,63 @@ async function toggleConversationBot(req, res, next) {
     if (!agentId && !botEnabled && req.body.agentId != null) {
       agentId = await assertOwnAgent(req.body.agentId, req.user.userId, req.workspace.id)
     }
+    const botNote = botEnabled ? (String(req.body.botNote || '').trim().slice(0, MAX_BOT_NOTE_LENGTH) || null) : null
     const updated = await prisma.whatsappConversation.update({
       where: { id: conversation.id },
       data: {
         botEnabled,
         agentControlId: !botEnabled && agentId ? agentId : null,
         agentControlName: !botEnabled && agentId ? agentControlName : null,
-        ...(!botEnabled ? { botReplyDueAt: null } : {}),
+        botNote,
+        ...(botEnabled
+          ? { botDelegatedAt: new Date(), botStoppedReason: null }
+          : { botReplyDueAt: null, botStoppedReason: agentId ? 'agent' : 'manual' }),
       },
       include: { agentControl: AGENT_SELECT },
     })
-    const payload = { botEnabled: updated.botEnabled, agentControl: updated.agentControl, agentControlName: updated.agentControlName }
+
+    let replying = false
+    if (botEnabled && req.body.replyNow && !updated.isBlocked) {
+      replying = await replyNowIfPending(req.workspace.id, updated)
+    }
+
+    const payload = {
+      botEnabled: updated.botEnabled, agentControl: updated.agentControl, agentControlName: updated.agentControlName,
+      botStoppedReason: updated.botStoppedReason, botNote: updated.botNote,
+    }
     emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: updated.id, ...payload })
-    res.json({ id: updated.id, ...payload })
+    res.json({ id: updated.id, ...payload, replying })
   } catch (err) { next(err) }
+}
+
+/**
+ * "Responder ahora" al devolverle la conversación al bot: solo si el bot del
+ * workspace está prendido, el último mensaje es del contacto y la ventana de
+ * 24 h sigue abierta. La respuesta se genera en segundo plano (tarda unos
+ * segundos) y llega por el mismo evento `whatsapp:message` de siempre.
+ */
+async function replyNowIfPending(workspaceId, conversation) {
+  const sessionOpen = conversation.lastInboundAt && Date.now() - conversation.lastInboundAt.getTime() <= SESSION_WINDOW_MS
+  if (!sessionOpen) return false
+  const [config, last, account] = await Promise.all([
+    prisma.whatsappBotConfig.findUnique({ where: { workspaceId }, select: { enabled: true } }),
+    prisma.whatsappMessage.findFirst({
+      where: { conversationId: conversation.id, reactionEmoji: null },
+      orderBy: { id: 'desc' },
+      select: { direction: true },
+    }),
+    prisma.whatsappAccount.findFirst({ where: { workspaceId } }),
+  ])
+  if (!config?.enabled || last?.direction !== 'in' || !account) return false
+  const contact = conversation.contactId
+    ? await prisma.contact.findFirst({ where: { id: conversation.contactId, workspaceId } })
+    : null
+  setImmediate(() => {
+    maybeRespondWithBot({ account, conversation, contact }).catch(err => {
+      console.error('[WhatsApp Bot] Error respondiendo al devolverle la conversación:', err.message)
+    })
+  })
+  return true
 }
 
 /**
@@ -820,7 +883,7 @@ async function toggleBlock(req, res, next) {
     const updated = await prisma.whatsappConversation.update({
       where: { id: conversation.id },
       data: blocked
-        ? { isBlocked: true, blockedAt: new Date(), blockedById: req.user.userId, botEnabled: false, agentControlId: null, agentControlName: null, botReplyDueAt: null }
+        ? { isBlocked: true, blockedAt: new Date(), blockedById: req.user.userId, botEnabled: false, agentControlId: null, agentControlName: null, botReplyDueAt: null, botStoppedReason: 'blocked', botNote: null }
         : { isBlocked: false, blockedAt: null, blockedById: null },
       include: { blockedBy: { select: { id: true, name: true } } },
     })

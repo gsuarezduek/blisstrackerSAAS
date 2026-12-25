@@ -85,7 +85,7 @@ describe('runDueBotReplies', () => {
   function mockConversation(overrides = {}) {
     // 1ª lectura: la del cron (con cuenta y contacto); las siguientes, las de maybeRespondWithBot
     prisma.whatsappConversation.findUnique
-      .mockResolvedValueOnce({ id: 3, botEnabled: true, isBlocked: false, account, contact: null, ...overrides })
+      .mockResolvedValueOnce({ id: 3, botEnabled: true, isBlocked: false, account, contact: null, lastInboundAt: new Date('2026-10-22T11:55:00Z'), ...overrides })
       .mockResolvedValue({ id: 3, botEnabled: false })
   }
 
@@ -101,13 +101,30 @@ describe('runDueBotReplies', () => {
     expect(result).toEqual({ due: 1, responded: 1 })
   })
 
-  it('no responde si alguien ya contestó mientras el bot esperaba', async () => {
+  it('no responde si alguien ya contestó mientras el bot esperaba (sin contar los mensajes del bot)', async () => {
     mockConversation()
     prisma.whatsappMessage.findFirst.mockResolvedValue({ direction: 'out' })
 
     const result = await runDueBotReplies(now)
 
-    expect(prisma.whatsappBotConfig.findUnique).not.toHaveBeenCalled()
+    expect(prisma.whatsappMessage.findFirst.mock.calls[0][0].where).toEqual({ conversationId: 3, reactionEmoji: null, senderType: { not: 'bot' } })
+    // La config se leyó una sola vez (la del cron); maybeRespondWithBot no se llamó.
+    expect(prisma.whatsappBotConfig.findUnique).toHaveBeenCalledTimes(1)
+    expect(result.responded).toBe(0)
+  })
+
+  it('no responde si ya pasaron las 24 h de la ventana', async () => {
+    mockConversation({ lastInboundAt: new Date('2026-10-21T11:00:00Z') })
+    const result = await runDueBotReplies(now)
+    expect(prisma.whatsappMessage.findFirst).not.toHaveBeenCalled()
+    expect(result.responded).toBe(0)
+  })
+
+  it('no responde si el bot del workspace se apagó', async () => {
+    mockConversation()
+    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: false })
+    const result = await runDueBotReplies(now)
+    expect(prisma.whatsappMessage.findFirst).not.toHaveBeenCalled()
     expect(result.responded).toBe(0)
   })
 

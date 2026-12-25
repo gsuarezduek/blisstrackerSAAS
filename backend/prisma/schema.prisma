@@ -1500,6 +1500,7 @@ enum NotificationType {
   TASK_DUE_CHANGED // alguien cambió el vencimiento de una tarea delegada (lib/taskDueDate.js)
   CONTENT_RETENTION // limpieza anual de los archivos de Contenido (services/contentRetention.service.js)
   WHATSAPP_APP_INACTIVE // el celular de un número en Coexistence lleva días sin abrir la app (services/whatsappAppActivity.service.js)
+  WHATSAPP_BOT_CAP // el bot de WhatsApp llegó a su tope mensual en USD (services/whatsappBotRules.service.js), una vez por mes
 }
 
 model Notification {
@@ -5210,6 +5211,20 @@ model WhatsappConversation {
   // respuesta); la consume el cron de runDueBotReplies. null = nada pendiente.
   botReplyDueAt DateTime?
 
+  // Por qué el bot dejó de atenderla: 'human_reply' (respondió una persona
+  // desde la app), 'app_echo' (desde el celular), 'manual' (tomó el control),
+  // 'agent', 'escalation' (el bot pasó a un humano) o 'blocked'. null mientras
+  // la atiende el bot. Lo muestra el selector de quién la atiende.
+  botStoppedReason String?
+  // Última vez que se le devolvió al bot ("Devolver al bot"): los mensajes
+  // humanos anteriores ya no lo frenan por `onlyNewConversations`.
+  botDelegatedAt DateTime?
+  // Indicación del equipo para el bot en ESTA conversación ("ofrecele turno el
+  // martes"), cargada al devolvérsela. Va en el contexto, sin caché.
+  botNote String?
+  // Último mensaje de fuera de horario mandado (como mucho uno cada 12 h).
+  outOfHoursNotifiedAt DateTime?
+
   // Leído COMPARTIDO por todo el equipo (no por persona): hasta qué mensaje se
   // vio la conversación. Lo mueven abrirla y responderla desde la app; nunca
   // retrocede (lib/whatsappRead.js). Un agente de IA que responde no la marca
@@ -5440,6 +5455,27 @@ model WhatsappBotConfig {
   // configs nuevas arrancan en Haiku 5.5; las que ya existían quedaron en
   // Haiku 4.5 para no cambiarles el comportamiento sin aviso.
   model String @default("haiku-5-5")
+
+  // Horario (services/whatsappBotRules.service.js). 'always' = responde siempre;
+  // 'hours' = solo dentro de `schedule`, en la zona horaria del workspace:
+  // `[{ day: 0-6 (0 = domingo), from: 'HH:MM', to: 'HH:MM' }]`, varias franjas
+  // por día. Fuera de horario no responde: manda `outOfHoursMessage` (si hay,
+  // una vez cada 12 h por conversación) y deja la respuesta agendada para la
+  // próxima apertura en WhatsappConversation.botReplyDueAt.
+  scheduleMode      String  @default("always")
+  schedule          Json    @default("[]")
+  outOfHoursMessage String?
+
+  // Si una persona responde (desde la app o el celular), el bot se retira de
+  // esa conversación hasta que alguien se la devuelva (botEnabled = false +
+  // WhatsappConversation.botStoppedReason). Las automatizaciones no cuentan.
+  stopOnHumanReply Boolean @default(false)
+
+  // Tope mensual de gasto de IA del bot en USD (null = sin tope): suma
+  // AiTokenLog.costUsd del mes (respuestas, pruebas y documentos). Al llegar,
+  // el bot no responde y se avisa una vez por mes (`capNotifiedMonth`, YYYY-MM).
+  monthlyCostCapUsd Decimal? @db.Decimal(10, 2)
+  capNotifiedMonth  String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -5,6 +5,7 @@ const { ACTIVE_LEAD_STATUS_KEYS } = require('../lib/salesCatalog')
 const { logLeadEvent } = require('../controllers/ventas/_shared')
 const { downloadInboundMedia } = require('../services/whatsappMedia.service')
 const { handleInboundForBot } = require('../services/whatsappBot.service')
+const { stopBotOnHumanReply } = require('../services/whatsappBotRules.service')
 const { notifyWhatsappConversation } = require('../services/whatsappNotify.service')
 const { normalizePhone } = require('../lib/phone')
 const { markWebhookAlive, markBadSignature, handleAccountUpdate } = require('../services/whatsappWebhookHealth.service')
@@ -334,6 +335,10 @@ async function handleOutboundEcho(account, event) {
   }
 
   emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+
+  // Alguien respondió desde el celular: con "retirarse cuando responde una
+  // persona", el bot deja la conversación. Una reacción no es una respuesta.
+  if (!isReaction) await stopBotOnHumanReply({ workspaceId: account.workspaceId, conversationId: conversation.id, reason: 'app_echo' })
 
   // Nuestro número tiene una sola reacción por mensaje: la de la app reemplaza
   // a la que se haya puesto desde BlissTracker, y al revés.
