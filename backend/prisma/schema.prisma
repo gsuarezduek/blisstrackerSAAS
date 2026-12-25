@@ -5280,11 +5280,11 @@ model WhatsappConversation {
   // resumen): en Ventas va al lead (applyLeadInsights); en un proyecto no hay lead.
   botInsights Json?
 
-  // Única por número del negocio + teléfono del contacto. El @@unique viejo por
-  // workspace sigue hasta el segundo deploy (docs/claude/migrations.md,
-  // 20261225120000_whatsapp_scopes): los datos de hoy cumplen los dos.
+  // Única por número del negocio + teléfono del contacto: un mismo contacto
+  // puede tener una conversación con cada número del workspace (Ventas y
+  // proyectos). La unicidad vieja por workspace se borró en
+  // 20261226120000_whatsapp_conversation_drop_workspace_unique.
   @@unique([accountId, phoneE164])
-  @@unique([workspaceId, phoneE164])
   @@index([workspaceId, attributionOrigin])
   @@index([workspaceId, lastMessageAt])
   @@index([workspaceId, pinnedAt])
