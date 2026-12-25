@@ -1,6 +1,6 @@
 import {
   House, FolderKanban, CalendarDays, MessageSquare, Activity, ChartColumn, Trophy,
-  Handshake, Megaphone, LayoutGrid, Users, Wallet, Target, Settings2,
+  Handshake, Megaphone, LayoutGrid, Users, Wallet, Target, Settings2, MessageCircle,
 } from 'lucide-react'
 
 // FUENTE ÚNICA de qué secciones existen y quién las ve.
@@ -37,6 +37,9 @@ export function buildNavBlocks({ user, workspace, flags = {}, gamesVisible = fal
     rrhh:       !!flags.rrhh       && !!access.rrhh,
     calendario: !!flags.calendario && !!access.calendario,
     finanzas:   !!flags.finanzas   && !!access.finanzas,
+    // WhatsApp por proyecto: flag + acceso por rol (la clave es la misma). El
+    // WhatsApp de Ventas (`whatsapp`, abajo) es otro módulo y vive dentro de Ventas.
+    whatsappProyectos: !!flags.whatsapp_proyectos && !!access.whatsapp_proyectos,
     // EOS y Gamification NO tienen acceso configurable por rol: estrictamente admin.
     eos:          isAdmin && !!flags.eos,
     gamification: isAdmin && !!flags.gamification,
@@ -66,6 +69,8 @@ export function buildNavBlocks({ user, workspace, flags = {}, gamesVisible = fal
     ...(allowed.ventas    ? [{ key: 'ventas',    to: ventasBase,    label: 'Ventas',    icon: Handshake }] : []),
     ...(allowed.marketing ? [{ key: 'marketing', to: '/marketing',  label: 'Marketing', icon: Megaphone }] : []),
     ...(allowed.contenido ? [{ key: 'contenido', to: '/contenido',  label: 'Contenido', icon: LayoutGrid }] : []),
+    // `key` = la clave de GET /nav/counts (modules.whatsapp_proyectos = { n }).
+    ...(allowed.whatsappProyectos ? [{ key: 'whatsapp_proyectos', to: '/whatsapp', label: 'WhatsApp', icon: MessageCircle, keywords: 'whatsapp clientes bot bandeja chats' }] : []),
     ...(allowed.rrhh      ? [{ key: 'rrhh',      to: '/admin/rrhh', label: 'RRHH',      icon: Users }] : []),
     ...(allowed.finanzas  ? [{ key: 'finanzas',  to: '/finanzas',   label: 'Finanzas',  icon: Wallet }] : []),
   ]

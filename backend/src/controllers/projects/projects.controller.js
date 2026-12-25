@@ -93,7 +93,7 @@ async function list(req, res, next) {
         // selector de Marketing/Contenido aunque el módulo esté apagado.
         return {
           id: p.id, name: p.name, active: p.active, isPrivate: true, locked: true, starred: false, taskCounts: null,
-          marketingEnabled: p.marketingEnabled, contenidoEnabled: p.contenidoEnabled,
+          marketingEnabled: p.marketingEnabled, contenidoEnabled: p.contenidoEnabled, whatsappEnabled: p.whatsappEnabled,
         }
       }
       return {

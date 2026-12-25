@@ -32,6 +32,8 @@ export default function useNavDestinations() {
   const { enabled: calendarioEnabled }   = useFeatureFlag('calendario')
   const { enabled: whatsappEnabled }     = useFeatureFlag('whatsapp')
   const { enabled: finanzasEnabled }     = useFeatureFlag('finanzas')
+  const { enabled: mailingEnabled }      = useFeatureFlag('mailing')
+  const { enabled: whatsappProyectosEnabled } = useFeatureFlag('whatsapp_proyectos')
 
   if (!user) return []
 
@@ -48,6 +50,7 @@ export default function useNavDestinations() {
       marketing: marketingEnabled, eos: eosEnabled, gamification: gamificationEnabled,
       ventas: ventasEnabled, contenido: contenidoEnabled, rrhh: rrhhEnabled,
       calendario: calendarioEnabled, finanzas: finanzasEnabled, whatsapp: whatsappEnabled,
+      whatsapp_proyectos: whatsappProyectosEnabled,
     },
   })
 
@@ -88,7 +91,9 @@ export default function useNavDestinations() {
     for (const group of MARKETING_NAV) {
       // `hidden` = oculta en el código para todos los workspaces (ver marketingNav.js);
       // `disabledSections` = apagada por este workspace en Preferencias.
+      // Mailing tiene flag propio (mismo criterio que Marketing.jsx).
       if (group.hidden || disabledSections.includes(group.id)) continue
+      if (group.id === 'mailing' && !mailingEnabled) continue
       if (group.subs.length === 0) {
         destinations.push({ to: `/marketing?tab=${group.id}`, label: `Marketing · ${group.label}` })
       } else {

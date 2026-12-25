@@ -1,7 +1,8 @@
 const prisma = require('../../lib/prisma')
 const { canWrite } = require('../../lib/projectAccess')
 const { resolveProjectId, includeDetails } = require('./_shared')
-const { PROJECT_MODULE_FIELD } = require('../../lib/projectModules')
+const { PROJECT_MODULE_FIELD, PROJECT_MODULE_SELECT } = require('../../lib/projectModules')
+const { activeAccount } = require('../../lib/whatsappScope')
 
 async function assertToggleEnabled(projectId, field, label) {
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { [field]: true } })
@@ -74,7 +75,7 @@ async function saveInfo(req, res, next) {
 
 // Lo que devuelve el endpoint: el estado de todas las secciones, no solo la tocada,
 // así el frontend mergea una sola forma sin asumir cuál cambió.
-const MODULE_SELECT = Object.fromEntries(Object.values(PROJECT_MODULE_FIELD).map(f => [f, true]))
+const MODULE_SELECT = PROJECT_MODULE_SELECT
 
 /**
  * PATCH /api/projects/:id/modules
@@ -102,6 +103,19 @@ async function saveModules(req, res, next) {
     }
     if (Object.keys(data).length === 0) {
       return res.status(400).json({ error: `Nada que actualizar: se esperaba ${Object.values(PROJECT_MODULE_FIELD).join(' o ')}` })
+    }
+
+    // WhatsApp no se apaga con un número conectado: los clientes del cliente
+    // seguirían escribiendo y nadie vería los mensajes. Primero se desconecta
+    // (desconexión suave: apagar no borra nada).
+    if (data.whatsappEnabled === false) {
+      const connected = await activeAccount(workspaceId, projectId, { select: { id: true } })
+      if (connected) {
+        return res.status(409).json({
+          error: 'Este proyecto tiene un número de WhatsApp conectado. Desconectalo antes de apagar la sección.',
+          code:  'WHATSAPP_NUMBER_CONNECTED',
+        })
+      }
     }
 
     const updated = await prisma.project.update({

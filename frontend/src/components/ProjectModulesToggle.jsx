@@ -41,12 +41,36 @@ export const PROJECT_SECTIONS = [
     off:   'Sin pestaña Briefs. Lo que ya se haya respondido se conserva y vuelve al prenderlo.',
     onCreate: false,
   },
+  {
+    // WhatsApp por proyecto (docs/claude/whatsapp.md): la única sección que arranca
+    // APAGADA en todos los proyectos, también en los que ya existían. No se ofrece
+    // al crear (`settingsOnly`): se prende acá cuando el cliente está listo.
+    field: 'whatsappEnabled',
+    flag:  'whatsapp_proyectos',
+    label: 'WhatsApp',
+    what:  'Un número de WhatsApp del cliente, con su bandeja y un bot entrenado para esta cuenta.',
+    on:    'Esta cuenta aparece en WhatsApp: se puede entrenar el bot y conectar el número. Para apagarla, primero hay que desconectar el número.',
+    off:   'Esta cuenta no aparece en WhatsApp. Prenderla no conecta nada: habilita entrenar el bot y conectar el número.',
+    onCreate: false,
+    defaultOn: false,
+    settingsOnly: true,
+  },
 ]
+
+// ¿La sección está prendida en este proyecto? Si el campo no vino, vale el default
+// del modelo (espejo de isProjectModuleEnabled en backend/src/lib/projectModules.js):
+// WhatsApp apagado, el resto prendido.
+export function isSectionOn(project, section) {
+  const value = project?.[section.field]
+  if (value === undefined || value === null) return section.defaultOn ?? true
+  return value !== false
+}
 
 export default function ProjectModulesToggle({ project, canEdit, onUpdated }) {
   const { enabled: marketingFlag } = useFeatureFlag('marketing')
   const { enabled: contenidoFlag } = useFeatureFlag('contenido')
-  const flags = { marketing: marketingFlag, contenido: contenidoFlag }
+  const { enabled: whatsappFlag } = useFeatureFlag('whatsapp_proyectos')
+  const flags = { marketing: marketingFlag, contenido: contenidoFlag, whatsapp_proyectos: whatsappFlag }
   const [saving, setSaving] = useState(null) // field en curso
   const [error, setError]   = useState('')
 
@@ -75,7 +99,7 @@ export default function ProjectModulesToggle({ project, canEdit, onUpdated }) {
 
       <div className="mt-3 space-y-3">
         {available.map(m => {
-          const on = project[m.field] !== false
+          const on = isSectionOn(project, m)
           return (
             <div key={m.field} className="flex items-start justify-between gap-4">
               <div className="min-w-0">

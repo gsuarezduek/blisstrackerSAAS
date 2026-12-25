@@ -315,7 +315,16 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 // abren su flotante (🏆 / 💬, ya visibles en cualquier página) vía un evento,
                 // ver handleRowClick.
                 const ventasBase = user?.isAdmin ? '/admin/ventas' : '/ventas'
-                const dest = n.leadId
+                // WhatsApp de un proyecto (la notificación trae projectId): su sección,
+                // no Ventas. El chat se abre directo; los avisos del número, en Configuración.
+                const projectWhatsapp = n.projectId && (isWhatsappMessage || isWhatsappConnection)
+                const dest = projectWhatsapp
+                  ? (isWhatsappMessage && n.whatsappConversationId
+                      ? `/whatsapp?projectId=${n.projectId}&conversation=${n.whatsappConversationId}`
+                      : n.type === 'WHATSAPP_BOT_CAP'
+                        ? `/whatsapp?projectId=${n.projectId}&tab=bot`
+                        : `/whatsapp?projectId=${n.projectId}&tab=config`)
+                  : n.leadId
                   ? `${ventasBase}?lead=${n.leadId}`
                   // Chat de WhatsApp sin lead (lo típico de lo que atiende el bot):
                   // abre esa conversación en la bandeja.

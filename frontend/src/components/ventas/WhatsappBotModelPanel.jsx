@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import api from '../../api/client'
 import useWorkspaceToday from '../../hooks/useWorkspaceToday'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 // Pestaña "Modelo y costo" del bot de WhatsApp: qué modelo de IA responde, lo
 // que cuesta cada uno (entrada y salida por separado) y lo que se gastó en el
@@ -195,6 +196,7 @@ function UsageSection({ usage }) {
 }
 
 export default function WhatsappBotModelPanel({ model, savedModel, onChange }) {
+  const { basePath } = useWhatsappScope()
   const today = useWorkspaceToday()
   const months = useMemo(() => monthOptions(today), [today])
   const [month, setMonth] = useState(months[0].value)
@@ -206,7 +208,7 @@ export default function WhatsappBotModelPanel({ model, savedModel, onChange }) {
   const [usageError, setUsageError] = useState(null)
 
   useEffect(() => {
-    api.get('/whatsapp/bot/models')
+    api.get(`${basePath}/bot/models`)
       .then(({ data }) => setCatalog(data))
       .catch(err => setCatalogError(err.response?.data?.error || 'No se pudieron cargar los modelos'))
   }, [])
@@ -215,7 +217,7 @@ export default function WhatsappBotModelPanel({ model, savedModel, onChange }) {
     let cancelled = false
     setUsageLoading(true)
     setUsageError(null)
-    api.get('/whatsapp/bot/usage', { params: { month } })
+    api.get(`${basePath}/bot/usage`, { params: { month } })
       .then(({ data }) => { if (!cancelled) setUsage(data) })
       .catch(err => { if (!cancelled) setUsageError(err.response?.data?.error || 'No se pudo cargar el consumo del mes') })
       .finally(() => { if (!cancelled) setUsageLoading(false) })

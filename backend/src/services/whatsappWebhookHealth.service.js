@@ -1,5 +1,5 @@
 const prisma = require('../lib/prisma')
-const { DISCONNECTED, scopeRecipientIds } = require('../lib/whatsappScope')
+const { DISCONNECTED, scopeRecipientIds, isScopeActive } = require('../lib/whatsappScope')
 const { emitTo } = require('../lib/socket')
 const { isDisconnectEvent, isReconnectEvent, disconnectReasonKey, describeDisconnect } = require('../lib/whatsappDisconnect')
 
@@ -271,7 +271,8 @@ async function notifyAccountAdmins(account, { type = 'WHATSAPP_CONNECTION', mess
   })
   if (admins.length === 0) return
   await prisma.notification.createMany({
-    data: admins.map(({ userId }) => ({ userId, workspaceId: account.workspaceId, type, message })),
+    // projectId: la campana lleva al WhatsApp del proyecto (NotificationBell.jsx).
+    data: admins.map(({ userId }) => ({ userId, workspaceId: account.workspaceId, projectId: account.projectId ?? null, type, message })),
   })
   for (const { userId } of admins) emitTo(`user:${userId}`, 'notification:new', { type })
 
@@ -285,7 +286,7 @@ async function notifyAccountAdmins(account, { type = 'WHATSAPP_CONNECTION', mess
   })
   // El de Ventas: los destinatarios son admins y su Ventas vive en /admin/ventas.
   // El de un proyecto: el módulo WhatsApp (Fase 4 del plan).
-  const url = workspaceUrl(workspace?.slug, account.projectId != null ? `/whatsapp?project=${account.projectId}` : '/admin/ventas?tab=whatsapp')
+  const url = workspaceUrl(workspace?.slug, account.projectId != null ? `/whatsapp?projectId=${account.projectId}&tab=config` : '/admin/ventas?tab=whatsapp')
   for (const { user } of admins) {
     if (!user?.email) continue
     await sendWhatsappAccountAlertEmail(user.email, {
@@ -335,8 +336,11 @@ async function checkAccount(account, now = new Date()) {
 async function checkAllWebhookHealth(now = new Date()) {
   // Un número desconectado a mano no recibe nada a propósito: no se vigila.
   const accounts = await prisma.whatsappAccount.findMany({ where: { status: { not: DISCONNECTED } } })
+  const activeScopes = new Map()
   for (const account of accounts) {
     try {
+      // Un proyecto con la sección apagada o sin el flag no se vigila.
+      if (!(await isScopeActive(account.workspaceId, account.projectId ?? null, activeScopes))) continue
       await checkAccount(account, now)
     } catch (err) {
       console.error(`[WhatsApp Health] Error revisando la cuenta ${account.id}:`, err.message)

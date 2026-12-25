@@ -758,6 +758,11 @@ model Project {
   // snapshots mensuales) y esconde su configuración en la ficha.
   marketingEnabled      Boolean   @default(true)
   contenidoEnabled      Boolean   @default(true)
+  // WhatsApp del proyecto (módulo `whatsapp_proyectos`, docs/claude/whatsapp.md):
+  // arranca APAGADO en todos los proyectos, nuevos y existentes. Prenderlo no
+  // conecta nada: habilita entrenar el bot y conectar el número. No se puede
+  // apagar con un número conectado (saveModules → 409).
+  whatsappEnabled       Boolean   @default(false)
   isPrivate             Boolean   @default(false) // ver concepto "Proyectos privados": solo ProjectMember + admin/owner ven la ficha completa
   monthlyHours          Int?
   emailFrom             String?

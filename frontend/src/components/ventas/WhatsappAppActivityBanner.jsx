@@ -4,6 +4,7 @@ import { Icon } from '../ui/Icon'
 import api from '../../api/client'
 import { useWorkspace } from '../../context/WorkspaceContext'
 import { appInactivityStatus, META_CUTOFF_DAYS } from '../../lib/whatsappAppActivity'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 // Recordatorio de abrir la app de WhatsApp Business en un número con Coexistence:
 // Meta corta la conexión con la API si el celular pasa ~14 días sin abrir la app.
@@ -12,6 +13,7 @@ import { appInactivityStatus, META_CUTOFF_DAYS } from '../../lib/whatsappAppActi
 // días, rojo desde los 12 (lib/whatsappAppActivity.js, espejo del cron que avisa
 // en la campana y por mail: services/whatsappAppActivity.service.js).
 export default function WhatsappAppActivityBanner({ account, onConfirmed }) {
+  const { basePath } = useWhatsappScope()
   const tz = useWorkspace()?.workspace?.timezone
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -23,7 +25,7 @@ export default function WhatsappAppActivityBanner({ account, onConfirmed }) {
     setSaving(true)
     setError(null)
     try {
-      const { data } = await api.post('/whatsapp/account/app-opened')
+      const { data } = await api.post(`${basePath}/account/app-opened`)
       onConfirmed?.(data)
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo guardar. Probá de nuevo.')

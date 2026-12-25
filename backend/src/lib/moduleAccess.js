@@ -23,7 +23,9 @@
  * poder abrirse a otros roles por error de configuración.
  */
 
-const MODULE_KEYS = ['ventas', 'marketing', 'contenido', 'rrhh', 'calendario', 'finanzas']
+// La clave tiene que ser igual al feature flag: Preferencias → Módulos muestra el
+// editor de acceso solo cuando viene `moduleAccess[flag.key]`.
+const MODULE_KEYS = ['ventas', 'marketing', 'contenido', 'rrhh', 'calendario', 'finanzas', 'whatsapp_proyectos']
 
 // allMembers por defecto de cada módulo cuando el workspace no configuró nada.
 const MODULE_ACCESS_DEFAULTS = {
@@ -38,6 +40,8 @@ const MODULE_ACCESS_DEFAULTS = {
   // por rol. La Configuración del módulo (cuentas/categorías/items/impuestos)
   // es admin/owner siempre, sin importar esta config (ver finanzas.routes.js).
   finanzas:     { allMembers: false },
+  // Bandeja con datos personales de los clientes del cliente: opt-in por rol.
+  whatsapp_proyectos: { allMembers: false },
 }
 
 /**

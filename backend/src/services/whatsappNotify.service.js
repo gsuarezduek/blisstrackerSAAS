@@ -74,6 +74,8 @@ async function notifyWhatsappConversation({ workspaceId, projectId = null, conve
         : prisma.notification.create({
             data: {
               userId, workspaceId, leadId,
+              // La campana abre el WhatsApp del proyecto (NotificationBell.jsx).
+              projectId: projectId ?? null,
               whatsappConversationId: conversation.id,
               type: 'WHATSAPP_MESSAGE',
               message,

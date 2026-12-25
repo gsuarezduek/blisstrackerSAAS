@@ -10,8 +10,9 @@ import api from '../api/client'
 // Corta a propósito: solo hace falta lo que llegó desde el último render.
 const LATEST_LIMIT = 20
 
-export async function fetchLatestMessages(conversationId) {
-  const { data } = await api.get(`/whatsapp/conversations/${conversationId}/messages`, { params: { limit: LATEST_LIMIT } })
+// `basePath`: el ámbito de la pantalla (context/WhatsappScopeContext.jsx).
+export async function fetchLatestMessages(conversationId, basePath = '/whatsapp') {
+  const { data } = await api.get(`${basePath}/conversations/${conversationId}/messages`, { params: { limit: LATEST_LIMIT } })
   return data.messages ?? []
 }
 
@@ -39,8 +40,8 @@ export function applyReactionResult(prev, { reaction, removedIds } = {}) {
   return removeMessages(reaction ? mergeMessages(prev, [reaction]) : prev, removedIds)
 }
 
-export function postReaction(conversationId, messageId, emoji) {
-  return api.post(`/whatsapp/conversations/${conversationId}/messages/${messageId}/reaction`, { emoji })
+export function postReaction(conversationId, messageId, emoji, basePath = '/whatsapp') {
+  return api.post(`${basePath}/conversations/${conversationId}/messages/${messageId}/reaction`, { emoji })
 }
 
 /**

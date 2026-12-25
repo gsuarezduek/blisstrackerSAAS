@@ -37,7 +37,8 @@ export default function NewProjectModal({ open, onClose, onCreated, currentUserI
   const [error, setError] = useState('')
 
   // Secciones que el workspace tiene habilitadas; Briefs no tiene flag y siempre está.
-  const availableSections = PROJECT_SECTIONS.filter(sec => !sec.flag || flags[sec.flag])
+  // `settingsOnly` (WhatsApp) no se ofrece al crear: se prende desde la ficha → Ajustes.
+  const availableSections = PROJECT_SECTIONS.filter(sec => !sec.settingsOnly && (!sec.flag || flags[sec.flag]))
   // El default de cada sección sale del mismo catálogo (`onCreate`), así que el
   // popup y el alta del backend arrancan de acuerdo: Briefs apagado, el resto no.
   const sectionDefaults = Object.fromEntries(PROJECT_SECTIONS.map(sec => [sec.field, sec.onCreate]))

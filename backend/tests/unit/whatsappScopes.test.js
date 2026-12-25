@@ -13,6 +13,8 @@ jest.mock('../../src/lib/prisma', () => ({
   whatsappBotConfig:    { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
   projectMember:        { findMany: jest.fn() },
   workspaceMember:      { findMany: jest.fn() },
+  workspace:            { findUnique: jest.fn() },
+  featureFlag:          { findUnique: jest.fn() },
   project:              { findFirst: jest.fn() },
   contact:              { findFirst: jest.fn() },
   lead:                 { findFirst: jest.fn() },
@@ -95,12 +97,55 @@ describe('lib/whatsappScope', () => {
     expect((await scope.sendingAccountFor({ accountId: 5 })).error.body.code).toBe('WHATSAPP_ACCOUNT_DISCONNECTED')
   })
 
-  it('los avisos de un proyecto van a su equipo activo; los de Ventas, al equipo comercial', async () => {
-    prisma.projectMember.findMany.mockResolvedValue([{ userId: 3 }, { userId: 4 }])
-    prisma.workspaceMember.findMany.mockResolvedValue([{ userId: 3 }])
+  it('los avisos de un proyecto van a su equipo activo con acceso al módulo; los de Ventas, al equipo comercial', async () => {
+    prisma.workspace.findUnique.mockResolvedValue({ moduleAccess: { whatsapp_proyectos: { allMembers: false, roles: ['CM'], userIds: [] } } })
+    prisma.projectMember.findMany.mockResolvedValue([{ userId: 3 }, { userId: 4 }, { userId: 9 }])
+    prisma.workspaceMember.findMany.mockResolvedValue([
+      { userId: 3, role: 'member', teamRole: 'CM' },
+      { userId: 4, role: 'member', teamRole: 'DESIGNER' }, // del equipo, sin acceso al módulo
+      { userId: 5, role: 'admin' },                        // admin que no es del equipo
+      // 9: del equipo pero inactivo en el workspace (no viene)
+    ])
     expect(await scope.scopeRecipientIds(1, 7)).toEqual([3])
-    expect(prisma.workspaceMember.findMany.mock.calls[0][0].where).toEqual({ workspaceId: 1, active: true, userId: { in: [3, 4] } })
+    expect(prisma.workspaceMember.findMany.mock.calls[0][0].where).toEqual({ workspaceId: 1, active: true })
     expect(await scope.scopeRecipientIds(1, null)).toEqual([1, 2])
+  })
+
+  it('si nadie del equipo del proyecto tiene acceso al módulo, avisa a los admins', async () => {
+    prisma.workspace.findUnique.mockResolvedValue({ moduleAccess: null }) // default: allMembers false
+    prisma.projectMember.findMany.mockResolvedValue([{ userId: 4 }])
+    prisma.workspaceMember.findMany.mockResolvedValue([
+      { userId: 4, role: 'member', teamRole: 'DESIGNER' },
+      { userId: 5, role: 'admin' },
+      { userId: 6, role: 'owner' },
+    ])
+    expect(await scope.scopeRecipientIds(1, 7)).toEqual([5, 6])
+  })
+
+  it('isScopeActive: Ventas siempre; un proyecto necesita el flag del workspace y la sección prendida', async () => {
+    expect(await scope.isScopeActive(1, null)).toBe(true)
+    expect(prisma.featureFlag.findUnique).not.toHaveBeenCalled()
+
+    prisma.featureFlag.findUnique.mockResolvedValue({ key: 'whatsapp_proyectos', enabledGlobally: false, enabledWorkspaceIds: '[1]' })
+    prisma.workspace.findUnique.mockResolvedValue({ disabledFeatureKeys: '[]' })
+    prisma.project.findFirst.mockResolvedValue({ whatsappEnabled: true })
+    const cache = new Map()
+    expect(await scope.isScopeActive(1, 7, cache)).toBe(true)
+    expect(prisma.project.findFirst.mock.calls[0][0].where).toEqual({ id: 7, workspaceId: 1 })
+    // La segunda vez sale de la caché del cron.
+    expect(await scope.isScopeActive(1, 7, cache)).toBe(true)
+    expect(prisma.project.findFirst).toHaveBeenCalledTimes(1)
+
+    prisma.project.findFirst.mockResolvedValue({ whatsappEnabled: false })
+    expect(await scope.isScopeActive(1, 7)).toBe(false)
+
+    prisma.project.findFirst.mockResolvedValue({ whatsappEnabled: true })
+    prisma.workspace.findUnique.mockResolvedValue({ disabledFeatureKeys: '["whatsapp_proyectos"]' })
+    expect(await scope.isScopeActive(1, 7)).toBe(false)
+
+    prisma.workspace.findUnique.mockResolvedValue({ disabledFeatureKeys: '[]' })
+    prisma.featureFlag.findUnique.mockResolvedValue({ key: 'whatsapp_proyectos', enabledGlobally: false, enabledWorkspaceIds: '[2]' })
+    expect(await scope.isScopeActive(1, 7)).toBe(false)
   })
 })
 

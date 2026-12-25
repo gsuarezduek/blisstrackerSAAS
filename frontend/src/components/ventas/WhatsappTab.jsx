@@ -21,6 +21,7 @@ import WhatsappAttributionBadge from './WhatsappAttributionBadge'
 import HowToButton from '../HowToButton'
 import { Ban, MessageCircle, Search, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
 
@@ -32,8 +33,18 @@ function isWindowExpired(conversation) {
 // Inbox de WhatsApp — Fase 1 del plan: conectar, ver y responder. Fase 2
 // (embebido en el Lead) vive en WhatsappLeadCard; acá es un tab propio dentro
 // de Ventas, como el resto de las secciones. Bot (Fase 4): WhatsappBotToggle.
-export default function WhatsappTab({ onOpenLead }) {
+// También es la bandeja del WhatsApp de un proyecto (pages/WhatsappProyectos.jsx),
+// según el ámbito de context/WhatsappScopeContext.jsx: ahí no hay leads,
+// contactos, atribución ni automatizaciones, y los permisos son del proyecto.
+// `showToolbarActions` = false cuando la pantalla ya tiene sus pestañas de Bot y
+// Configuración.
+export default function WhatsappTab({ onOpenLead, showToolbarActions = true }) {
+  const { basePath, isSales, projectId, canConfigure: scopeCanConfigure, canManageNumber: scopeCanManage } = useWhatsappScope()
   const { user } = useAuth()
+  // Ventas: el bot y las plantillas son del equipo comercial; el número, de un
+  // admin. Un proyecto: su equipo o un admin para las dos cosas.
+  const canConfigure = isSales ? Boolean(user?.isAdmin || user?.isSales) : Boolean(scopeCanConfigure)
+  const canManageNumber = isSales ? Boolean(user?.isAdmin) : Boolean(scopeCanManage)
   const [loadingAccount, setLoadingAccount] = useState(true)
   const [account, setAccount] = useState(null)
   // Salud del webhook (y seguimiento de la app del celular, Coexistence) aparte de
@@ -78,7 +89,7 @@ export default function WhatsappTab({ onOpenLead }) {
   const loadAccount = useCallback(async () => {
     setLoadingAccount(true)
     try {
-      const { data } = await api.get('/whatsapp/account')
+      const { data } = await api.get(`${basePath}/account`)
       setAccount(data)
       setHealth(data ? pickHealth(data) : null)
     } finally {
@@ -95,7 +106,7 @@ export default function WhatsappTab({ onOpenLead }) {
     try {
       const q = searchRef.current.trim()
       const params = { ...(q ? { q } : {}), ...(viewingBlockedRef.current ? { blocked: 'true' } : {}) }
-      const { data } = await api.get('/whatsapp/conversations', { params })
+      const { data } = await api.get(`${basePath}/conversations`, { params })
       setConversations(data)
     } finally {
       setLoadingConversations(false)
@@ -105,7 +116,7 @@ export default function WhatsappTab({ onOpenLead }) {
   useEffect(() => { loadAccount() }, [loadAccount])
   useEffect(() => {
     if (!account) return
-    api.get('/whatsapp/bot').then(({ data }) => setBotConfig(data)).catch(() => {})
+    api.get(`${basePath}/bot`).then(({ data }) => setBotConfig(data)).catch(() => {})
   }, [account])
   // Debounce de la búsqueda (300ms) — la carga inicial (search vacío al
   // conectar la cuenta) dispara sin esperar.
@@ -120,11 +131,11 @@ export default function WhatsappTab({ onOpenLead }) {
     setLoadingMessages(true)
     setMessages([])
     try {
-      const { data } = await api.get(`/whatsapp/conversations/${id}/messages`)
+      const { data } = await api.get(`${basePath}/conversations/${id}/messages`)
       setActiveConversation(data.conversation)
       setMessages(data.messages)
       setHasMore(data.hasMore)
-      await api.post(`/whatsapp/conversations/${id}/read`)
+      await api.post(`${basePath}/conversations/${id}/read`)
       loadConversations() // refresca el punto de no-leído en la lista
       notifyNavCountsChanged() // y el número de la barra lateral y de la pestaña
     } finally {
@@ -152,7 +163,7 @@ export default function WhatsappTab({ onOpenLead }) {
     setLoadingMore(true)
     try {
       const before = messages[0].id
-      const { data } = await api.get(`/whatsapp/conversations/${activeId}/messages`, { params: { before } })
+      const { data } = await api.get(`${basePath}/conversations/${activeId}/messages`, { params: { before } })
       setMessages(prev => [...data.messages, ...prev])
       setHasMore(data.hasMore)
     } finally {
@@ -161,7 +172,7 @@ export default function WhatsappTab({ onOpenLead }) {
   }, [activeId, messages])
 
   const handleSend = useCallback(async (content) => {
-    const { data } = await api.post(`/whatsapp/conversations/${activeId}/messages`, { content })
+    const { data } = await api.post(`${basePath}/conversations/${activeId}/messages`, { content })
     setMessages(prev => (prev.some(m => m.id === data.id) ? prev : [...prev, data]))
     loadConversations()
   }, [activeId, loadConversations])
@@ -171,7 +182,7 @@ export default function WhatsappTab({ onOpenLead }) {
     const form = new FormData()
     form.append('file', file)
     if (caption) form.append('caption', caption)
-    const { data } = await api.post(`/whatsapp/conversations/${activeId}/media`, form)
+    const { data } = await api.post(`${basePath}/conversations/${activeId}/media`, form)
     setMessages(prev => (prev.some(m => m.id === data.id) ? prev : [...prev, data]))
     loadConversations()
   }, [activeId, loadConversations])
@@ -179,7 +190,7 @@ export default function WhatsappTab({ onOpenLead }) {
   // Reaccionar a un mensaje (emoji '' = sacar la nuestra). Si falla, el error
   // lo muestra la lista debajo del mensaje.
   const handleReact = useCallback(async (message, emoji) => {
-    const { data } = await postReaction(activeId, message.id, emoji)
+    const { data } = await postReaction(activeId, message.id, emoji, basePath)
     setMessages(prev => applyReactionResult(prev, data))
     loadConversations()
   }, [activeId, loadConversations])
@@ -188,7 +199,7 @@ export default function WhatsappTab({ onOpenLead }) {
   // se refleja en el orden en cuanto recarga la lista (backend ya ordena
   // fijados primero, ver listConversations).
   const handleTogglePin = useCallback(async (conversation) => {
-    await api.patch(`/whatsapp/conversations/${conversation.id}/pin`, { pinned: !conversation.pinnedAt })
+    await api.patch(`${basePath}/conversations/${conversation.id}/pin`, { pinned: !conversation.pinnedAt })
     loadConversations()
   }, [loadConversations])
 
@@ -198,7 +209,7 @@ export default function WhatsappTab({ onOpenLead }) {
   const handleToggleBlock = useCallback(async (conversation) => {
     const blocking = !conversation.isBlocked
     if (blocking && !window.confirm('¿Marcar este chat como spam? Se bloquea y el bot deja de responder ahí hasta que lo desbloquees.')) return
-    await api.patch(`/whatsapp/conversations/${conversation.id}/block`, { blocked: blocking })
+    await api.patch(`${basePath}/conversations/${conversation.id}/block`, { blocked: blocking })
     if (activeIdRef.current === conversation.id) {
       setActiveId(null)
       setActiveConversation(null)
@@ -211,9 +222,9 @@ export default function WhatsappTab({ onOpenLead }) {
   // el próximo mensaje que entre la volvería a marcar leída sola.
   const handleToggleRead = useCallback(async (conversation) => {
     if (conversation.unread) {
-      await api.post(`/whatsapp/conversations/${conversation.id}/read`)
+      await api.post(`${basePath}/conversations/${conversation.id}/read`)
     } else {
-      await api.post(`/whatsapp/conversations/${conversation.id}/unread`)
+      await api.post(`${basePath}/conversations/${conversation.id}/unread`)
       if (activeIdRef.current === conversation.id) {
         setActiveId(null)
         setActiveConversation(null)
@@ -228,7 +239,7 @@ export default function WhatsappTab({ onOpenLead }) {
   useEffect(() => {
     function onVisible() {
       if (document.visibilityState !== 'visible' || !activeIdRef.current) return
-      api.post(`/whatsapp/conversations/${activeIdRef.current}/read`)
+      api.post(`${basePath}/conversations/${activeIdRef.current}/read`)
         .then(() => { loadConversations(); notifyNavCountsChanged() })
         .catch(() => {})
     }
@@ -239,7 +250,7 @@ export default function WhatsappTab({ onOpenLead }) {
   // Reabrir con plantilla (Fase 5 del plan) — único envío posible con la
   // ventana de 24hs vencida.
   const handleReopen = useCallback(async (templateId, variables) => {
-    const { data } = await api.post(`/whatsapp/conversations/${activeId}/reopen`, { templateId, variables })
+    const { data } = await api.post(`${basePath}/conversations/${activeId}/reopen`, { templateId, variables })
     setMessages(prev => (prev.some(m => m.id === data.id) ? prev : [...prev, data]))
     loadConversations()
   }, [activeId, loadConversations])
@@ -254,10 +265,10 @@ export default function WhatsappTab({ onOpenLead }) {
 
     // El evento trae solo ids (ver lib/whatsappRealtime.js): el mensaje se pide.
     function onMessage(payload) {
-      if (isOtherScope(payload)) return // el WhatsApp de un proyecto
+      if (isOtherScope(payload, projectId)) return // el WhatsApp de otro ámbito
       const { conversationId } = payload
       if (conversationId === activeIdRef.current) {
-        fetchLatestMessages(conversationId)
+        fetchLatestMessages(conversationId, basePath)
           .then(latest => {
             if (conversationId === activeIdRef.current) setMessages(prev => mergeMessages(prev, latest))
           })
@@ -265,7 +276,7 @@ export default function WhatsappTab({ onOpenLead }) {
         // El leído es de todo el equipo: un chat abierto en una pestaña que nadie
         // está mirando no puede marcarles leído lo que entra (ver onVisible).
         if (document.visibilityState === 'visible') {
-          api.post(`/whatsapp/conversations/${conversationId}/read`).catch(() => {})
+          api.post(`${basePath}/conversations/${conversationId}/read`).catch(() => {})
           notifyNavCountsChanged()
         }
       }
@@ -273,22 +284,22 @@ export default function WhatsappTab({ onOpenLead }) {
     }
     // Reacciones reemplazadas o sacadas (ver lib/whatsappReactions.js).
     function onRemoved(payload) {
-      if (isOtherScope(payload)) return
+      if (isOtherScope(payload, projectId)) return
       const { conversationId, messageIds } = payload
       if (conversationId === activeIdRef.current) setMessages(prev => removeMessages(prev, messageIds))
       loadConversations()
     }
     // Otra persona del equipo leyó o marcó como no leído un chat.
-    function onRead(payload) { if (!isOtherScope(payload)) loadConversations() }
+    function onRead(payload) { if (!isOtherScope(payload, projectId)) loadConversations() }
     function onStatus(payload) {
-      if (isOtherScope(payload)) return
+      if (isOtherScope(payload, projectId)) return
       const { waMessageId, status } = payload
       setMessages(prev => prev.map(m => (m.waMessageId === waMessageId ? { ...m, status } : m)))
     }
     // Cambio del toggle bot/humano/agente hecho desde otro lado (otra persona
     // o un agente de IA por MCP).
     function onBot(payload) {
-      if (isOtherScope(payload)) return
+      if (isOtherScope(payload, projectId)) return
       const { conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote } = payload
       if (conversationId !== activeIdRef.current) return
       setActiveConversation(c => (c ? {
@@ -304,7 +315,7 @@ export default function WhatsappTab({ onOpenLead }) {
     socket.on('whatsapp:read', onRead)
     // El backend detectó que el webhook se cayó o volvió, o cambió el seguimiento de
     // la app del celular (services/whatsappWebhookHealth.service.js y whatsappAppActivity.service.js).
-    function onHealth(payload) { if (!isOtherScope(payload)) setHealth(pickHealth(payload)) }
+    function onHealth(payload) { if (!isOtherScope(payload, projectId)) setHealth(pickHealth(payload)) }
     socket.on('whatsapp:health', onHealth)
     return () => {
       socket.off('whatsapp:health', onHealth)
@@ -335,11 +346,15 @@ export default function WhatsappTab({ onOpenLead }) {
         <p className="mb-4"><Icon as={MessageCircle} size={40} className="inline-block text-gray-300 dark:text-gray-600" /></p>
         <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Todavía no hay un WhatsApp conectado</h3>
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-4 max-w-md mx-auto">
-          {user?.isAdmin
-            ? 'Conectá el número del workspace para ver y responder las conversaciones de los leads desde acá.'
-            : 'Pedile a un admin del workspace que conecte un número de WhatsApp desde acá.'}
+          {!isSales
+            ? (canManageNumber
+                ? 'Conectá el número del cliente desde la pestaña Configuración. El bot se puede entrenar y probar antes.'
+                : 'Pedile a alguien del equipo del proyecto o a un admin que conecte el número del cliente.')
+            : user?.isAdmin
+              ? 'Conectá el número del workspace para ver y responder las conversaciones de los leads desde acá.'
+              : 'Pedile a un admin del workspace que conecte un número de WhatsApp desde acá.'}
         </p>
-        {user?.isAdmin && (
+        {isSales && canManageNumber && (
           <button onClick={() => setShowConnectForm(true)} className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-xl">
             Conectar WhatsApp
           </button>
@@ -361,10 +376,10 @@ export default function WhatsappTab({ onOpenLead }) {
               Falta Plugin ID — no se puede responder
             </span>
           )}
-          <HowToButton topic="ventas.whatsapp" />
+          {isSales && <HowToButton topic="ventas.whatsapp" />}
         </span>
         <div className="flex items-center gap-3">
-          {(user?.isAdmin || user?.isSales) && (
+          {showToolbarActions && canConfigure && (
             <>
               <button onClick={() => setShowBotConfig(true)} className={`text-xs ${botConfig?.enabled ? 'text-primary-600 dark:text-primary-400' : 'text-gray-400 hover:text-primary-600 dark:hover:text-primary-400'}`}>
                 Bot{botConfig?.enabled ? ' (activo)' : ''}
@@ -372,20 +387,22 @@ export default function WhatsappTab({ onOpenLead }) {
               <button onClick={() => setShowTemplates(true)} className="text-xs text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
                 Plantillas
               </button>
-              <button onClick={() => setShowAutomation(true)} className="text-xs text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
-                Automatizaciones
-              </button>
+              {isSales && (
+                <button onClick={() => setShowAutomation(true)} className="text-xs text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
+                  Automatizaciones
+                </button>
+              )}
             </>
           )}
-          {user?.isAdmin && (
+          {showToolbarActions && canManageNumber && (
             <>
               <button onClick={() => setShowConnectForm(true)} className="text-xs text-gray-400 hover:text-primary-600 dark:hover:text-primary-400">
                 Editar
               </button>
               <button
                 onClick={async () => {
-                  if (!window.confirm('¿Desconectar este WhatsApp? Se borran también las conversaciones guardadas.')) return
-                  await api.delete('/whatsapp/account')
+                  if (!window.confirm('¿Desconectar este WhatsApp? Las conversaciones quedan guardadas, pero no se les puede responder hasta volver a conectar el número.')) return
+                  await api.delete(`${basePath}/account`)
                   setAccount(null)
                   setConversations([])
                   setActiveId(null)
@@ -415,7 +432,7 @@ export default function WhatsappTab({ onOpenLead }) {
         />
       )}
       {showTemplates && <WhatsappTemplateManager onClose={() => setShowTemplates(false)} />}
-      {showAutomation && <WhatsappAutomationManager onClose={() => setShowAutomation(false)} />}
+      {isSales && showAutomation && <WhatsappAutomationManager onClose={() => setShowAutomation(false)} />}
 
       <div className="flex h-[70vh]">
         <div className="w-72 flex-shrink-0 border-r border-gray-100 dark:border-gray-700 flex flex-col">
@@ -479,8 +496,8 @@ export default function WhatsappTab({ onOpenLead }) {
               now={now}
               activeId={activeId}
               onSelect={openConversation}
-              onLinkContact={setLinkingConversation}
-              onOpenLead={onOpenLead}
+              onLinkContact={isSales ? setLinkingConversation : undefined}
+              onOpenLead={isSales ? onOpenLead : undefined}
               onTogglePin={handleTogglePin}
               onToggleBlock={handleToggleBlock}
               onToggleRead={handleToggleRead}
@@ -504,7 +521,7 @@ export default function WhatsappTab({ onOpenLead }) {
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  {activeConversation && (
+                  {isSales && activeConversation && (
                     <WhatsappAttributionBadge
                       key={activeConversation.id}
                       conversation={activeConversation}
@@ -544,7 +561,7 @@ export default function WhatsappTab({ onOpenLead }) {
                       {activeConversation.isBlocked ? 'Desbloquear' : 'Marcar como spam'}
                     </button>
                   )}
-                  {activeConversation?.leadId && (
+                  {isSales && activeConversation?.leadId && (
                     <button
                       onClick={() => onOpenLead?.(activeConversation.leadId)}
                       className="shrink-0 text-xs px-2.5 py-1.5 rounded-lg bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 hover:bg-primary-100 dark:hover:bg-primary-900/40 font-medium"

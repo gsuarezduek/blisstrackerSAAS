@@ -58,6 +58,9 @@ function shape(p) {
     // donde esa cuenta no existe.
     marketingEnabled: p.marketingEnabled !== false,
     contenidoEnabled: p.contenidoEnabled !== false,
+    // WhatsApp arranca apagado: solo `true` explícito lo prende (un proyecto
+    // fijado desde una lectura que no trae el campo no se adopta en /whatsapp).
+    whatsappEnabled: p.whatsappEnabled === true,
   }
 }
 

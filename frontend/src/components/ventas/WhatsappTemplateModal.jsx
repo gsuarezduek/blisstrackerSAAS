@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import api from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../LoadingSpinner'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 // Elegir una plantilla aprobada + completar sus variables para reabrir una
 // conversación fuera de la ventana de 24hs (Fase 5 del plan) — único caso en
@@ -9,6 +10,7 @@ import LoadingSpinner from '../LoadingSpinner'
 // se crean/aprueban en el dashboard de Chakra, acá solo se leen (botón
 // "Sincronizar" trae el catálogo actualizado, solo admin/owner).
 export default function WhatsappTemplateModal({ onClose, onSend }) {
+  const { basePath } = useWhatsappScope()
   const { user } = useAuth()
   const [templates, setTemplates] = useState([])
   const [loading, setLoading] = useState(true)
@@ -21,7 +23,7 @@ export default function WhatsappTemplateModal({ onClose, onSend }) {
   const load = async () => {
     setLoading(true)
     try {
-      const { data } = await api.get('/whatsapp/templates', { params: { status: 'APPROVED' } })
+      const { data } = await api.get(`${basePath}/templates`, { params: { status: 'APPROVED' } })
       setTemplates(data)
     } finally {
       setLoading(false)
@@ -42,7 +44,7 @@ export default function WhatsappTemplateModal({ onClose, onSend }) {
     setSyncing(true)
     setError(null)
     try {
-      const { data } = await api.post('/whatsapp/templates/sync')
+      const { data } = await api.post(`${basePath}/templates/sync`)
       setTemplates(data.templates.filter(t => t.status === 'APPROVED'))
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo sincronizar el catálogo')

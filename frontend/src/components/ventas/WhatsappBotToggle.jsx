@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import api from '../../api/client'
 import useMyAgents, { agentName } from '../../hooks/useMyAgents'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 // Quién atiende una conversación puntual — compartido entre el inbox
 // (WhatsappTab) y el panel embebido en el lead (WhatsappLeadCard). Tres estados:
@@ -73,6 +74,7 @@ function DelegateToBotDialog({ initialNote, saving, error, onCancel, onConfirm }
 }
 
 export default function WhatsappBotToggle({ conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote, workspaceBotEnabled, onChanged }) {
+  const { basePath } = useWhatsappScope()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [delegating, setDelegating] = useState(false)
@@ -85,7 +87,7 @@ export default function WhatsappBotToggle({ conversationId, botEnabled, agentCon
     setError(null)
     setNotice(null)
     try {
-      const { data } = await api.patch(`/whatsapp/conversations/${conversationId}/bot`, body)
+      const { data } = await api.patch(`${basePath}/conversations/${conversationId}/bot`, body)
       onChanged?.(data.botEnabled, data.agentControl ?? null, data.agentControlName ?? null, {
         botStoppedReason: data.botStoppedReason ?? null, botNote: data.botNote ?? null,
       })

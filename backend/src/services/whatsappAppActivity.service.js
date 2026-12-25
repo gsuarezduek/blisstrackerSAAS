@@ -155,8 +155,12 @@ async function checkAllAppActivity(now = new Date()) {
     where: { coexistence: true, status: 'active' },
     include: { workspace: { select: { timezone: true } } },
   })
+  const { isScopeActive } = require('../lib/whatsappScope')
+  const activeScopes = new Map()
   for (const account of accounts) {
     try {
+      // Mismo criterio que la salud del webhook: un proyecto apagado no se vigila.
+      if (!(await isScopeActive(account.workspaceId, account.projectId ?? null, activeScopes))) continue
       await checkAccountAppActivity(account, now)
     } catch (err) {
       console.error(`[WhatsApp App] Error revisando la cuenta ${account.id}:`, err.message)

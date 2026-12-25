@@ -4,6 +4,7 @@ import LoadingSpinner from '../LoadingSpinner'
 import ConfirmModal from '../ConfirmModal'
 import { Trash2, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 const CATEGORIES = [
   { value: 'UTILITY', label: 'Utility (recordatorios, actualizaciones — revisión más simple)' },
@@ -27,6 +28,7 @@ function countVariables(text) {
 // estado actualizado. Solo soporta un componente BODY (con variables
 // {{1}} {{2}}…) — sin header/footer/botones, nada más en el repo los usa.
 export default function WhatsappTemplateManager({ onClose }) {
+  const { basePath } = useWhatsappScope()
   const [templates, setTemplates] = useState([])
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
@@ -41,7 +43,7 @@ export default function WhatsappTemplateManager({ onClose }) {
   const load = async () => {
     setLoading(true)
     try {
-      const { data } = await api.get('/whatsapp/templates')
+      const { data } = await api.get(`${basePath}/templates`)
       setTemplates(data)
     } finally {
       setLoading(false)
@@ -58,7 +60,7 @@ export default function WhatsappTemplateManager({ onClose }) {
     setSyncing(true)
     setError(null)
     try {
-      const { data } = await api.post('/whatsapp/templates/sync')
+      const { data } = await api.post(`${basePath}/templates/sync`)
       setTemplates(data.templates)
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo sincronizar')
@@ -72,7 +74,7 @@ export default function WhatsappTemplateManager({ onClose }) {
     setSaving(true)
     setError(null)
     try {
-      await api.post('/whatsapp/templates', { ...form, bodyExamples: examples })
+      await api.post(`${basePath}/templates`, { ...form, bodyExamples: examples })
       setForm({ name: '', category: 'UTILITY', language: 'es_AR', bodyText: '' })
       setExamples([])
       setShowForm(false)
@@ -89,7 +91,7 @@ export default function WhatsappTemplateManager({ onClose }) {
     setDeleting(true)
     setError(null)
     try {
-      await api.delete(`/whatsapp/templates/${toDelete.id}`)
+      await api.delete(`${basePath}/templates/${toDelete.id}`)
       setToDelete(null)
       await load()
     } catch (err) {

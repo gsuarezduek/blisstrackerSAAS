@@ -72,7 +72,7 @@ function ConversationRow({ c, active, now, onSelect, onLinkContact, onOpenLead, 
           {title}
         </span>
         <div className="flex items-center gap-1.5 flex-shrink-0">
-          {!blocked && (
+          {!blocked && onToggleRead && (
             <button
               onClick={(e) => { e.stopPropagation(); onToggleRead(c) }}
               title={c.unread ? 'Marcar como leído (para todo el equipo)' : 'Marcar como no leído (para todo el equipo)'}
@@ -81,7 +81,7 @@ function ConversationRow({ c, active, now, onSelect, onLinkContact, onOpenLead, 
               <Icon as={c.unread ? CheckCheck : MessageSquareDot} size={15} />
             </button>
           )}
-          {!blocked && (
+          {!blocked && onTogglePin && (
             <button
               onClick={(e) => { e.stopPropagation(); onTogglePin(c) }}
               title={pinned ? 'Desfijar chat' : 'Fijar chat'}
@@ -92,18 +92,24 @@ function ConversationRow({ c, active, now, onSelect, onLinkContact, onOpenLead, 
               <Icon as={Pin} size={15} />
             </button>
           )}
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleBlock(c) }}
-            title={blocked ? 'Desbloquear (sacar de spam)' : 'Marcar como spam y bloquear'}
-            className={`text-xs leading-none transition-all ${
-              blocked ? 'grayscale-0 opacity-100' : 'grayscale opacity-40 hover:opacity-70'
-            }`}
-          >
-            <Icon as={Ban} size={15} />
-          </button>
+          {onToggleBlock && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onToggleBlock(c) }}
+              title={blocked ? 'Desbloquear (sacar de spam)' : 'Marcar como spam y bloquear'}
+              className={`text-xs leading-none transition-all ${
+                blocked ? 'grayscale-0 opacity-100' : 'grayscale opacity-40 hover:opacity-70'
+              }`}
+            >
+              <Icon as={Ban} size={15} />
+            </button>
+          )}
           <span className="text-[11px] text-gray-400 dark:text-gray-500">{timeLabel(c.lastMessageAt)}</span>
         </div>
       </div>
+      {/* Bandeja de todos los proyectos (GET /whatsapp-proyectos/conversations). */}
+      {c.project?.name && (
+        <p className="text-[11px] font-medium text-primary-600 dark:text-primary-400 truncate mt-0.5">{c.project.name}</p>
+      )}
       {c.contact?.company?.name && (
         <p className="text-[11px] text-gray-400 dark:text-gray-500 truncate mt-0.5">{c.contact.company.name}</p>
       )}
@@ -122,7 +128,7 @@ function ConversationRow({ c, active, now, onSelect, onLinkContact, onOpenLead, 
             {closingLabel(closingMs)}
           </span>
         )}
-        {!c.contact && (
+        {!c.contact && onLinkContact && (
           <button
             onClick={(e) => { e.stopPropagation(); onLinkContact(c) }}
             className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-900/50"
@@ -130,7 +136,7 @@ function ConversationRow({ c, active, now, onSelect, onLinkContact, onOpenLead, 
             Sin vincular · Vincular a un contacto
           </button>
         )}
-        {c.leadId && (
+        {c.leadId && onOpenLead && (
           <button
             onClick={(e) => { e.stopPropagation(); onOpenLead(c.leadId) }}
             className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-400 hover:bg-primary-200 dark:hover:bg-primary-900/50"

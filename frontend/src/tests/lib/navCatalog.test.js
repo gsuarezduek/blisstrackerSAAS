@@ -7,7 +7,7 @@ import { buildNavBlocks } from '../../lib/navCatalog'
 
 const ALL_FLAGS = {
   marketing: true, eos: true, gamification: true, ventas: true,
-  contenido: true, rrhh: true, calendario: true, finanzas: true, whatsapp: true,
+  contenido: true, rrhh: true, calendario: true, finanzas: true, whatsapp: true, whatsapp_proyectos: true,
 }
 
 const member = (moduleAccess = {}, extra = {}) => ({
@@ -17,7 +17,7 @@ const admin = (extra = {}) => ({
   id: 2,
   isAdmin: true,
   // El backend ya resuelve moduleAccess con todo en true para un admin.
-  moduleAccess: { marketing: true, contenido: true, rrhh: true, calendario: true, finanzas: true, ventas: true },
+  moduleAccess: { marketing: true, contenido: true, rrhh: true, calendario: true, finanzas: true, ventas: true, whatsapp_proyectos: true },
   ...extra,
 })
 
@@ -46,11 +46,21 @@ describe('buildNavBlocks — acceso a módulos', () => {
 
   it('el orden de los módulos es fijo: no se reacomodan según cuáles estén prendidos', () => {
     const todos = build(admin())
-    expect(keys(todos.modules)).toEqual(['ventas', 'marketing', 'contenido', 'rrhh', 'finanzas'])
+    expect(keys(todos.modules)).toEqual(['ventas', 'marketing', 'contenido', 'whatsapp_proyectos', 'rrhh', 'finanzas'])
 
     // Con Marketing y RRHH apagados, los que quedan conservan su posición relativa.
     const algunos = build(admin(), { ...ALL_FLAGS, marketing: false, rrhh: false })
-    expect(keys(algunos.modules)).toEqual(['ventas', 'contenido', 'finanzas'])
+    expect(keys(algunos.modules)).toEqual(['ventas', 'contenido', 'whatsapp_proyectos', 'finanzas'])
+  })
+})
+
+describe('buildNavBlocks — WhatsApp por proyecto', () => {
+  it('necesita el flag whatsapp_proyectos y el acceso por rol; el flag de Ventas no alcanza', () => {
+    const user = member({ whatsapp_proyectos: true })
+    expect(keys(build(user).modules)).toContain('whatsapp_proyectos')
+    expect(keys(build(member({})).modules)).not.toContain('whatsapp_proyectos')
+    expect(keys(build(user, { ...ALL_FLAGS, whatsapp_proyectos: false }).modules)).not.toContain('whatsapp_proyectos')
+    expect(build(user).modules.find(m => m.key === 'whatsapp_proyectos').to).toBe('/whatsapp')
   })
 })
 

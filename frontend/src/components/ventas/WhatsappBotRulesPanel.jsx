@@ -4,6 +4,7 @@ import api from '../../api/client'
 import { Icon } from '../ui/Icon'
 import { useWorkspace } from '../../context/WorkspaceContext'
 import { fmtUsd } from './WhatsappBotModelPanel'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 // Pestaña "Horario y reglas" del bot de WhatsApp: cuándo atiende, qué hace
 // cuando responde una persona y cuánto puede gastar por mes. Todo es estado
@@ -107,13 +108,14 @@ export default function WhatsappBotRulesPanel({
   scheduleMode, setScheduleMode, schedule, setSchedule, outOfHoursMessage, setOutOfHoursMessage,
   stopOnHumanReply, setStopOnHumanReply, monthlyCostCapUsd, setMonthlyCostCapUsd,
 }) {
+  const { basePath } = useWhatsappScope()
   const timezone = useWorkspace()?.workspace?.timezone || 'America/Argentina/Buenos_Aires'
   const [spent, setSpent] = useState(null)
 
   // Lo gastado en el mes, para poner el tope en contexto. Carga de fondo: si
   // falla, el campo sigue funcionando sin el dato.
   useEffect(() => {
-    api.get('/whatsapp/bot/usage')
+    api.get(`${basePath}/bot/usage`)
       .then(({ data }) => setSpent(data?.ai?.cost?.total ?? null))
       .catch(() => {})
   }, [])

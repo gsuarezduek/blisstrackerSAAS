@@ -259,6 +259,7 @@ export default function Navbar() {
   const { enabled: rrhhEnabled }         = useFeatureFlag('rrhh')
   const { enabled: calendarioEnabled }   = useFeatureFlag('calendario')
   const { enabled: finanzasEnabled }     = useFeatureFlag('finanzas')
+  const { enabled: whatsappProyectosEnabled } = useFeatureFlag('whatsapp_proyectos')
 
   const chatBadge  = mentionChannelsCount > 0 ? { n: mentionChannelsCount } : unreadChannelsCount > 0 ? { dot: true } : null
   const gamesBadge = games.newCount > 0 ? { n: games.newCount } : null
@@ -276,7 +277,7 @@ export default function Navbar() {
     flags: {
       marketing: marketingEnabled, eos: eosEnabled, gamification: gamificationEnabled,
       ventas: ventasEnabled, contenido: contenidoEnabled, rrhh: rrhhEnabled,
-      calendario: calendarioEnabled, finanzas: finanzasEnabled,
+      calendario: calendarioEnabled, finanzas: finanzasEnabled, whatsapp_proyectos: whatsappProyectosEnabled,
     },
   })
 
@@ -310,7 +311,8 @@ export default function Navbar() {
   const moduleItems = nav.modules.map(it => {
     const c = counts?.modules?.[it.key]
     if (!c) return it
-    const n = c.subs?.whatsapp?.n ?? 0
+    // Ventas trae los chats de su WhatsApp en `subs`; el WhatsApp de proyectos, en `n`.
+    const n = c.subs?.whatsapp?.n ?? c.n ?? 0
     if (n > 0) return { ...it, badge: { n } }
     if (c.dot) return { ...it, badge: { dot: true } }
     return it

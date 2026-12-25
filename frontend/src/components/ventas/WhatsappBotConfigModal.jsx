@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 import WhatsappBotModelPanel, { usageLine } from './WhatsappBotModelPanel'
 import WhatsappBotRulesPanel, { invalidRange } from './WhatsappBotRulesPanel'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 const TABS = [
   { id: 'personalidad', label: 'Personalidad' },
@@ -318,6 +319,7 @@ function TestPanel({ messages, input, setInput, loading, error, onSend, onCorrec
 // (palabras bloqueadas/de escalamiento) + base de conocimiento (documentos) +
 // modo de prueba, todo en un mismo modal con pestañas.
 export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
+  const { basePath } = useWhatsappScope()
   const [tab, setTab] = useState('personalidad')
   const [enabled, setEnabled] = useState(Boolean(config?.enabled))
   const [onlyNewConversations, setOnlyNewConversations] = useState(Boolean(config?.onlyNewConversations))
@@ -355,7 +357,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
   const loadDocuments = useCallback(async () => {
     setDocsLoading(true)
     try {
-      const { data } = await api.get('/whatsapp/bot/documents')
+      const { data } = await api.get(`${basePath}/bot/documents`)
       setDocuments(data)
     } catch {
       // silencioso — la pestaña de documentos igual muestra "no hay documentos"
@@ -367,7 +369,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
   useEffect(() => { loadDocuments() }, [loadDocuments])
 
   useEffect(() => {
-    api.get('/whatsapp/bot/escalations')
+    api.get(`${basePath}/bot/escalations`)
       .then(({ data }) => setEscalations(data))
       .catch(() => {}) // silencioso — la pestaña igual muestra "no hubo casos"
       .finally(() => setEscalationsLoading(false))
@@ -383,7 +385,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
     setSaving(true)
     setError(null)
     try {
-      const { data } = await api.put('/whatsapp/bot', {
+      const { data } = await api.put(`${basePath}/bot`, {
         enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model,
         scheduleMode, schedule, outOfHoursMessage, stopOnHumanReply, monthlyCostCapUsd: monthlyCostCapUsd === '' ? null : monthlyCostCapUsd,
       })
@@ -404,7 +406,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
     try {
       const fd = new FormData()
       fd.append('file', file)
-      await api.post('/whatsapp/bot/documents', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+      await api.post(`${basePath}/bot/documents`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
       await loadDocuments()
     } catch (err) {
       setDocError(err.response?.data?.error || 'No se pudo subir el documento')
@@ -414,7 +416,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
   }
 
   async function handleDeleteDoc(id) {
-    await api.delete(`/whatsapp/bot/documents/${id}`)
+    await api.delete(`${basePath}/bot/documents/${id}`)
     await loadDocuments()
   }
 
@@ -443,7 +445,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
     setTestLoading(true)
     setTestError(null)
     try {
-      const { data } = await api.post('/whatsapp/bot/test', {
+      const { data } = await api.post(`${basePath}/bot/test`, {
         config: { prompt, blockedWords, escalationWords, examples, handoffMessage, model },
         messages: nextMessages,
       })

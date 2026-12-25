@@ -152,7 +152,7 @@ async function notifyCapReached({ workspaceId, projectId = null, configId, capUs
     if (recipients.length === 0) return true
     const message = `El bot de WhatsApp llegó al tope mensual de USD ${capUsd.toLocaleString('es-AR', { maximumFractionDigits: 2 })}: no responde más hasta el mes que viene o hasta que se suba el tope. Los mensajes nuevos quedan para el equipo.`
     await prisma.notification.createMany({
-      data: recipients.map(userId => ({ userId, workspaceId, type: 'WHATSAPP_BOT_CAP', message })),
+      data: recipients.map(userId => ({ userId, workspaceId, projectId: projectId ?? null, type: 'WHATSAPP_BOT_CAP', message })),
     })
     for (const userId of recipients) emitTo(`user:${userId}`, 'notification:new', { type: 'WHATSAPP_BOT_CAP' })
     return true

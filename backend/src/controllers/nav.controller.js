@@ -83,6 +83,42 @@ async function countWhatsappUnread(workspaceId) {
 }
 
 /**
+ * Chats sin leer de los proyectos con WhatsApp prendido (módulo
+ * `whatsapp_proyectos`) que esta persona puede ver: los privados solo cuentan
+ * para su equipo y los admins, así que el número es por persona (el de Ventas es
+ * por workspace). MISMO criterio de no leído que `countWhatsappUnread` y
+ * `lib/whatsappRead.js`: si se cambia uno, cambiar los tres.
+ */
+async function countProjectWhatsappUnread(workspaceId, req) {
+  const admin = isAdminMember(req)
+  const userId = req.user?.userId ?? 0
+  const rows = await prisma.$queryRaw`
+    SELECT COUNT(*)::int AS n
+    FROM "WhatsappConversation" c
+    JOIN "WhatsappAccount" a ON a.id = c."accountId"
+    JOIN "Project" p ON p.id = a."projectId"
+    WHERE c."workspaceId" = ${workspaceId}
+      AND p."workspaceId" = ${workspaceId}
+      AND p."whatsappEnabled" = true
+      AND (${admin} OR p."isPrivate" = false OR EXISTS (
+        SELECT 1 FROM "ProjectMember" pm WHERE pm."projectId" = p.id AND pm."userId" = ${userId}
+      ))
+      AND c."isBlocked" = false
+      AND (
+        c."markedUnreadAt" IS NOT NULL
+        OR EXISTS (
+          SELECT 1 FROM "WhatsappMessage" m
+          WHERE m."conversationId" = c.id
+            AND m.direction = 'in'
+            AND m."reactionEmoji" IS NULL
+            AND m.id > COALESCE(c."lastReadMessageId", 0)
+        )
+      )
+  `
+  return rows?.[0]?.n ?? 0
+}
+
+/**
  * Piezas de Contenido esperando respuesta del cliente, en todo el workspace. Es la
  * versión cross-proyecto del `awaitingClient` que `getSummary` ya calcula por proyecto
  * (content/history.controller.js). El estado sale del catálogo, no hardcodeado, y los
@@ -116,8 +152,9 @@ async function getCounts(req, res, next) {
     // Qué módulos aplican. Se resuelven primero los flags (una query cada uno) y
     // recién después se arma el Promise.all: alguien sin ningún módulo no corre
     // ninguna de las queries de conteo.
-    const [whatsappFlag, rrhhFlag, contenidoFlag, finanzasFlag] = await Promise.all([
+    const [whatsappFlag, projectWhatsappFlag, rrhhFlag, contenidoFlag, finanzasFlag] = await Promise.all([
       isSalesUser(req) ? flagOn(req, 'whatsapp') : false,
+      hasModuleAccess(req, 'whatsapp_proyectos') ? flagOn(req, 'whatsapp_proyectos') : false,
       hasModuleAccess(req, 'rrhh') ? flagOn(req, 'rrhh') : false,
       hasModuleAccess(req, 'contenido') ? flagOn(req, 'contenido') : false,
       hasModuleAccess(req, 'finanzas') ? flagOn(req, 'finanzas') : false,
@@ -127,6 +164,11 @@ async function getCounts(req, res, next) {
     if (whatsappFlag) {
       jobs.push(countWhatsappUnread(workspaceId).then(n => {
         modules.ventas = { subs: { whatsapp: { n } } }
+      }))
+    }
+    if (projectWhatsappFlag) {
+      jobs.push(countProjectWhatsappUnread(workspaceId, req).then(n => {
+        modules.whatsapp_proyectos = { n }
       }))
     }
     if (rrhhFlag) {

@@ -15,6 +15,8 @@ const { conversationScopeWhere, findBotConfig, isSalesScope, sendingAccountFor }
 const { requestAgentId, requestAgentName, assertOwnAgent } = require('../tasks/_shared')
 const { formatAgentName } = require('../../lib/agentTasks')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
+const { visibleProjectWhere } = require('../../lib/projectAccess')
+const { projectModuleWhere } = require('../../lib/projectModules')
 const { isConversationUnread, lastUnreadableMessageIds, markConversationRead } = require('../../lib/whatsappRead')
 const { clearReactions } = require('../../lib/whatsappReactions')
 const { stopBotOnHumanReply } = require('../../services/whatsappBotRules.service')
@@ -89,99 +91,131 @@ async function resolveLeadByContact(workspaceId, contactIds) {
  */
 async function listConversations(req, res, next) {
   try {
-    const q = (req.query.q || '').trim()
-    const showBlocked = req.query.blocked === 'true'
-    let agentFilter = {}
-    if (req.query.mine === 'true') {
-      const agentId = requestAgentId(req)
-      agentFilter = agentId
-        ? { agentControlId: agentId }
-        : { agentControl: { userId: req.user.userId, revokedAt: null } }
-    }
-    const conversations = await prisma.whatsappConversation.findMany({
-      where: {
-        // Las del ámbito, de cualquiera de sus números (también uno ya desconectado).
-        ...conversationScopeWhere(req.workspace.id, scopeProjectId(req)),
-        isBlocked: showBlocked,
-        ...agentFilter,
-        ...(q ? {
-          AND: buildTextSearchFilters(q, [
-            'contactName',
-            'phoneE164',
-            p => ({ contact: { name: p } }),
-            p => ({ contact: { company: { name: p } } }),
-            p => ({ messages: { some: { content: p } } }),
-          ]),
-        } : {}),
-      },
-      orderBy: [{ pinnedAt: { sort: 'desc', nulls: 'last' } }, { lastMessageAt: 'desc' }],
-      include: {
-        contact: { select: { id: true, name: true, companyId: true, company: { select: { name: true } } } },
-        messages: { orderBy: { id: 'desc' }, take: 1, include: { media: { select: { kind: true } } } },
-        pinnedBy: { select: { id: true, name: true } },
-        agentControl: AGENT_SELECT,
-      },
-    })
-
-    const contactIds = [...new Set(conversations.map(c => c.contactId).filter(Boolean))]
-    const [leadByContact, lastUnreadable] = await Promise.all([
-      isSalesScope(scopeProjectId(req)) ? resolveLeadByContact(req.workspace.id, contactIds) : new Map(),
-      lastUnreadableMessageIds(conversations.map(c => c.id)),
-    ])
-
-    const result = conversations.map((c) => {
-      const lastMessage = c.messages[0] ?? null
-      return {
-        id: c.id,
-        phoneE164: c.phoneE164,
-        contactName: c.contactName,
-        contact: c.contact,
-        leadId: (c.contactId && leadByContact.get(c.contactId)?.id) || null,
-        lastMessageAt: c.lastMessageAt,
-        lastInboundAt: c.lastInboundAt,
-        pinnedAt: c.pinnedAt,
-        pinnedBy: c.pinnedBy,
-        isBlocked: c.isBlocked,
-        blockedAt: c.blockedAt,
-        botEnabled: c.botEnabled,
-        agentControl: c.agentControl,
-        agentControlName: c.agentControlName,
-        botStoppedReason: c.botStoppedReason,
-        botNote: c.botNote,
-        botInsights: c.botInsights ?? null,
-        sessionExpiresAt: sessionExpiresAt(c),
-        // El último mensaje es del contacto (sin contar reacciones): espera respuesta.
-        awaitingReply: Boolean(lastMessage && lastMessage.direction === 'in' && !lastMessage.reactionEmoji),
-        // Si el bot está esperando a que un agente la tome: cuándo respondería él.
-        botReplyDueAt: c.botReplyDueAt,
-        // De dónde vino el contacto (lib/whatsappAttribution.js). Sin el detalle
-        // completo — está en GET .../:id/messages —, solo campaña para la lista.
-        attribution: c.attributionOrigin
-          ? {
-              origin: c.attributionOrigin,
-              source: c.attributionSource,
-              manual: c.attributionManual,
-              campaign: c.attributionDetail?.utmCampaign || c.attributionDetail?.headline || null,
-            }
-          : null,
-        lastMessage: lastMessage
-          ? {
-              content: lastMessage.content,
-              direction: lastMessage.direction,
-              createdAt: lastMessage.createdAt,
-              mediaKind: lastMessage.media?.kind || null,
-              reactionEmoji: lastMessage.reactionEmoji || null,
-            }
-          : null,
-        // Compartido por el equipo, mismo criterio que el número de la barra
-        // lateral (lib/whatsappRead.js).
-        unread: isConversationUnread(c, lastUnreadable.get(c.id)),
-        markedUnread: Boolean(c.markedUnreadAt),
-      }
-    })
-
-    res.json(result)
+    // Las del ámbito, de cualquiera de sus números (también uno ya desconectado).
+    res.json(await findConversationRows(req, conversationScopeWhere(req.workspace.id, scopeProjectId(req)), {
+      withLeads: isSalesScope(scopeProjectId(req)),
+    }))
   } catch (err) { next(err) }
+}
+
+/**
+ * GET /api/whatsapp-proyectos/conversations
+ * Bandeja de TODOS los proyectos: las conversaciones de los proyectos con la
+ * sección prendida que la persona puede ver (privados solo para su equipo y
+ * admins). Cada fila trae su proyecto. Solo para listar: una conversación se
+ * abre por la ruta de su proyecto (/projects/:id/conversations/:id/...).
+ */
+async function listProjectsInbox(req, res, next) {
+  try {
+    const where = {
+      workspaceId: req.workspace.id,
+      account: {
+        project: {
+          workspaceId: req.workspace.id,
+          ...projectModuleWhere('whatsapp'),
+          ...visibleProjectWhere(req),
+        },
+      },
+    }
+    res.json(await findConversationRows(req, where, { withProject: true }))
+  } catch (err) { next(err) }
+}
+
+// Filas de la bandeja para un `where` de ámbito (uno o todos los proyectos).
+async function findConversationRows(req, scopeWhere, { withLeads = false, withProject = false } = {}) {
+  const q = (req.query.q || '').trim()
+  const showBlocked = req.query.blocked === 'true'
+  let agentFilter = {}
+  if (req.query.mine === 'true') {
+    const agentId = requestAgentId(req)
+    agentFilter = agentId
+      ? { agentControlId: agentId }
+      : { agentControl: { userId: req.user.userId, revokedAt: null } }
+  }
+  const conversations = await prisma.whatsappConversation.findMany({
+    where: {
+      ...scopeWhere,
+      isBlocked: showBlocked,
+      ...agentFilter,
+      ...(q ? {
+        AND: buildTextSearchFilters(q, [
+          'contactName',
+          'phoneE164',
+          p => ({ contact: { name: p } }),
+          p => ({ contact: { company: { name: p } } }),
+          p => ({ messages: { some: { content: p } } }),
+        ]),
+      } : {}),
+    },
+    orderBy: [{ pinnedAt: { sort: 'desc', nulls: 'last' } }, { lastMessageAt: 'desc' }],
+    include: {
+      contact: { select: { id: true, name: true, companyId: true, company: { select: { name: true } } } },
+      messages: { orderBy: { id: 'desc' }, take: 1, include: { media: { select: { kind: true } } } },
+      pinnedBy: { select: { id: true, name: true } },
+      agentControl: AGENT_SELECT,
+      ...(withProject ? { account: { select: { project: { select: { id: true, name: true } } } } } : {}),
+    },
+  })
+
+  const contactIds = [...new Set(conversations.map(c => c.contactId).filter(Boolean))]
+  const [leadByContact, lastUnreadable] = await Promise.all([
+    withLeads ? resolveLeadByContact(req.workspace.id, contactIds) : new Map(),
+    lastUnreadableMessageIds(conversations.map(c => c.id)),
+  ])
+
+  const result = conversations.map((c) => {
+    const lastMessage = c.messages[0] ?? null
+    return {
+      id: c.id,
+      ...(withProject ? { project: c.account?.project ?? null } : {}),
+      phoneE164: c.phoneE164,
+      contactName: c.contactName,
+      contact: c.contact,
+      leadId: (c.contactId && leadByContact.get(c.contactId)?.id) || null,
+      lastMessageAt: c.lastMessageAt,
+      lastInboundAt: c.lastInboundAt,
+      pinnedAt: c.pinnedAt,
+      pinnedBy: c.pinnedBy,
+      isBlocked: c.isBlocked,
+      blockedAt: c.blockedAt,
+      botEnabled: c.botEnabled,
+      agentControl: c.agentControl,
+      agentControlName: c.agentControlName,
+      botStoppedReason: c.botStoppedReason,
+      botNote: c.botNote,
+      botInsights: c.botInsights ?? null,
+      sessionExpiresAt: sessionExpiresAt(c),
+      // El último mensaje es del contacto (sin contar reacciones): espera respuesta.
+      awaitingReply: Boolean(lastMessage && lastMessage.direction === 'in' && !lastMessage.reactionEmoji),
+      // Si el bot está esperando a que un agente la tome: cuándo respondería él.
+      botReplyDueAt: c.botReplyDueAt,
+      // De dónde vino el contacto (lib/whatsappAttribution.js). Sin el detalle
+      // completo — está en GET .../:id/messages —, solo campaña para la lista.
+      attribution: c.attributionOrigin
+        ? {
+            origin: c.attributionOrigin,
+            source: c.attributionSource,
+            manual: c.attributionManual,
+            campaign: c.attributionDetail?.utmCampaign || c.attributionDetail?.headline || null,
+          }
+        : null,
+      lastMessage: lastMessage
+        ? {
+            content: lastMessage.content,
+            direction: lastMessage.direction,
+            createdAt: lastMessage.createdAt,
+            mediaKind: lastMessage.media?.kind || null,
+            reactionEmoji: lastMessage.reactionEmoji || null,
+          }
+        : null,
+      // Compartido por el equipo, mismo criterio que el número de la barra
+      // lateral (lib/whatsappRead.js).
+      unread: isConversationUnread(c, lastUnreadable.get(c.id)),
+      markedUnread: Boolean(c.markedUnreadAt),
+    }
+  })
+
+  return result
 }
 
 /**
@@ -918,6 +952,6 @@ async function updateAttribution(req, res, next) {
 
 module.exports = {
   updateAttribution,
-  listConversations, getMessages, sendMessage, sendMedia, reactToMessage, linkContact,
+  listConversations, listProjectsInbox, getMessages, sendMessage, sendMedia, reactToMessage, linkContact,
   createContactFromConversation, assignConversation, markRead, markUnread, toggleConversationBot, togglePin, toggleBlock,
 }

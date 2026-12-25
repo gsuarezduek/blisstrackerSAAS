@@ -181,8 +181,18 @@ async function getAccount(req, res, next) {
   try {
     const account = req.waScope.account
     if (!account) return res.json(null)
-    const clickToChat = isSalesScope(req.waScope.projectId) ? await clickToChatInfo(req, account) : null
-    res.json({ ...publicAccount(account), clickToChat })
+    const sales = isSalesScope(req.waScope.projectId)
+    const clickToChat = sales ? await clickToChatInfo(req, account) : null
+    // Proyecto: ¿llegó alguna vez un eco del celular? Sin ecos (el WABA no tiene
+    // suscripto smb_message_echoes) la regla "el bot se retira cuando responde una
+    // persona" no se entera de lo que el equipo del cliente responde desde la app.
+    const extra = sales ? {} : {
+      hasReceivedEcho: Boolean(await prisma.whatsappMessage.findFirst({
+        where: { senderType: 'app_echo', conversation: { accountId: account.id } },
+        select: { id: true },
+      })),
+    }
+    res.json({ ...publicAccount(account), clickToChat, ...extra })
   } catch (err) { next(err) }
 }
 

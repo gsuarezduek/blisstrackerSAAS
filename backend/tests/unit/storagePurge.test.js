@@ -24,6 +24,8 @@ jest.mock('../../src/lib/prisma', () => ({
   projectFile:    { findMany: jest.fn() },
   contentAsset:   { findMany: jest.fn() },
   chatAttachment: { findMany: jest.fn() },
+  whatsappMedia: { findMany: jest.fn() },
+  whatsappBotDocument: { findMany: jest.fn() },
 }))
 
 const prisma = require('../../src/lib/prisma')
@@ -47,12 +49,20 @@ describe('collectProjectObjectKeys', () => {
       { objectKey: null, posterKey: null }, // imagen legacy en la base
     ])
     prisma.chatAttachment.findMany.mockResolvedValue([{ objectKey: 'chat/1/x.pdf' }])
+    prisma.whatsappMedia.findMany.mockResolvedValue([{ objectKey: 'whatsapp/1/m.jpg' }, { objectKey: null }])
+    prisma.whatsappBotDocument.findMany.mockResolvedValue([{ objectKey: 'whatsapp-bot-doc/1/d.pdf' }])
 
     const keys = await collectProjectObjectKeys(10)
 
     expect(keys.sort()).toEqual([
       'chat/1/x.pdf', 'content/1/p.jpg', 'content/1/v.mp4', 'files/1/a.jpg', 'files/1/thumbs/a.webp',
+      'whatsapp-bot-doc/1/d.pdf', 'whatsapp/1/m.jpg',
     ])
+    // El WhatsApp del proyecto: adjuntos de las conversaciones de sus números y documentos del bot.
+    expect(prisma.whatsappMedia.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { message: { conversation: { account: { projectId: 10 } } } },
+    }))
+    expect(prisma.whatsappBotDocument.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { projectId: 10 } }))
     // La papelera y los pendientes también: el filtro es solo por proyecto.
     expect(prisma.projectFile.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { projectId: 10 } }))
     expect(prisma.contentAsset.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { piece: { projectId: 10 } } }))

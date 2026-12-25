@@ -106,6 +106,7 @@ const Ventas           = lazyWithReload(() => import('./pages/Ventas'))
 const Contenido        = lazyWithReload(() => import('./pages/Contenido'))
 const Calendario       = lazyWithReload(() => import('./pages/Calendario'))
 const Finanzas         = lazyWithReload(() => import('./pages/Finanzas'))
+const WhatsappProyectos = lazyWithReload(() => import('./pages/WhatsappProyectos'))
 const ReportOrClientPortal = lazyWithReload(() => import('./pages/ReportOrClientPortal'))
 const ReportPrint      = lazyWithReload(() => import('./pages/ReportPrint'))
 const FacturaPrint     = lazyWithReload(() => import('./pages/FacturaPrint'))
@@ -203,6 +204,17 @@ function FinanceRoute({ children }) {
   return children
 }
 
+// WhatsApp por proyecto: acceso por rol al módulo `whatsapp_proyectos` (el flag del
+// workspace lo revisa la página). Mismo patrón que FinanceRoute.
+function WhatsappProyectosRoute({ children }) {
+  const { user, loading, workspaceSuspended } = useAuth()
+  if (loading) return <AuthPending />
+  if (workspaceSuspended) return <WorkspaceSuspendedScreen />
+  if (!user) return <LoginRedirect />
+  if (!user.isAdmin && !user.moduleAccess?.whatsapp_proyectos) return <Navigate to="/" replace />
+  return children
+}
+
 // La raíz del subdominio de un workspace es el Dashboard. En el host de la app
 // (app.blisstracker.app) no hay workspace en el hostname: antes acá se mostraba la
 // landing, que ahora vive en el sitio público (otro dominio), así que se entra por el
@@ -270,6 +282,7 @@ export default function App() {
           <Route path="/chat"       element={<PrivateRoute><Chat /></PrivateRoute>} />
           <Route path="/chat/:slug" element={<PrivateRoute><Chat /></PrivateRoute>} />
           <Route path="/finanzas"   element={<FinanceRoute><Finanzas /></FinanceRoute>} />
+          <Route path="/whatsapp"   element={<WhatsappProyectosRoute><WhatsappProyectos /></WhatsappProyectosRoute>} />
           <Route path="/billing"    element={<PrivateRoute><Billing  /></PrivateRoute>} />
           <Route path="/reports"             element={<AdminRoute><Reports      /></AdminRoute>} />
           <Route path="/superadmin" element={<SuperAdminRoute><SuperAdmin /></SuperAdminRoute>} />

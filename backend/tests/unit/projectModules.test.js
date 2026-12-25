@@ -54,8 +54,16 @@ describe('projectModules — criterio de secciones por proyecto', () => {
   // Lo que estrena apagado un proyecto NUEVO. El default del modelo sigue en `true`
   // para no apagarle nada a los proyectos que ya existen.
   describe('defaults de alta', () => {
-    it('Briefs nace apagado; Marketing y Contenido, no', () => {
-      expect(PROJECT_MODULE_OFF_BY_DEFAULT_ON_CREATE).toEqual(['briefs'])
+    it('Briefs y WhatsApp nacen apagados; Marketing y Contenido, no', () => {
+      expect(PROJECT_MODULE_OFF_BY_DEFAULT_ON_CREATE).toEqual(['briefs', 'whatsapp'])
+    })
+
+    it('un campo que no vino en el select vale el default del modelo: WhatsApp apagado, el resto prendido', () => {
+      const { isProjectModuleEnabled } = require('../../src/lib/projectModules')
+      expect(isProjectModuleEnabled({}, 'whatsapp')).toBe(false)
+      expect(isProjectModuleEnabled({ whatsappEnabled: true }, 'whatsapp')).toBe(true)
+      expect(isProjectModuleEnabled({}, 'marketing')).toBe(true)
+      expect(isProjectModuleEnabled({ marketingEnabled: false }, 'marketing')).toBe(false)
     })
 
     it('todo lo que está en la lista es una sección conocida', () => {

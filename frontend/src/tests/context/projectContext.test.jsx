@@ -61,7 +61,7 @@ describe('ProjectContext — fijar y soltar', () => {
     })))
 
     expect(Object.keys(result.current.activeProject).sort())
-      .toEqual(['contenidoEnabled', 'id', 'marketingEnabled', 'name'])
+      .toEqual(['contenidoEnabled', 'id', 'marketingEnabled', 'name', 'whatsappEnabled'])
   })
 
   it('un módulo apagado en el proyecto se conserva como false, para que la sección no lo adopte', async () => {
@@ -78,6 +78,14 @@ describe('ProjectContext — fijar y soltar', () => {
 
     expect(result.current.activeProject.marketingEnabled).toBe(true)
     expect(result.current.activeProject.contenidoEnabled).toBe(true)
+    // WhatsApp es la excepción: arranca apagado, ausente = apagado.
+    expect(result.current.activeProject.whatsappEnabled).toBe(false)
+  })
+
+  it('WhatsApp solo cuenta prendido con un true explícito', async () => {
+    const { result } = setup(await load())
+    act(() => result.current.setActiveProject(project({ whatsappEnabled: true })))
+    expect(result.current.activeProject.whatsappEnabled).toBe(true)
   })
 
   it('ignora algo que no es un proyecto', async () => {

@@ -54,6 +54,12 @@ const FEATURE_FLAGS = [
     stage: 'testing',
   },
   {
+    key: 'whatsapp_proyectos',
+    name: 'WhatsApp (proyectos)',
+    description: 'Un número de WhatsApp por proyecto, con su bandeja y su bot entrenado para ese cliente. Sección propia (no dentro de Marketing); cada proyecto la prende desde su ficha → Ajustes. Opt-in por su costo operativo real (Meta + tokens de IA) y porque maneja datos de los clientes del cliente.',
+    stage: 'testing',
+  },
+  {
     key: 'rrhh',
     name: 'Sección RRHH',
     description: 'Panel de RRHH: legajos, ingresos, licencias, vacaciones, beneficios (horas libres / días home) y productividad.',

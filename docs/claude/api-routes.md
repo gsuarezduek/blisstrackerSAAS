@@ -241,7 +241,7 @@ POST   /api/notifications/read-all
 
 # Avisos de la barra lateral — un solo request para todos los módulos.
 # Una clave AUSENTE en `modules` = ese módulo no aplica para quien pregunta (ausente ≠ dot:false).
-GET    /api/nav/counts                            # { modules: { ventas:{subs:{whatsapp:{n}}}, rrhh:{dot}, contenido:{dot}, finanzas:{dot} }, at }
+GET    /api/nav/counts                            # { modules: { ventas:{subs:{whatsapp:{n}}}, whatsapp_proyectos:{n}, rrhh:{dot}, contenido:{dot}, finanzas:{dot} }, at }
 
 # Feedback — canal directo del usuario con el equipo que desarrolla BlissTracker
 # (Preferencias → Personales). Solo alta: se lee en /api/superadmin/feedback, NO
@@ -398,6 +398,11 @@ POST   /api/whatsapp/automation-rules              # crea regla
 PATCH  /api/whatsapp/automation-rules/:id          # edita regla (o solo { active } para pausar/activar)
 DELETE /api/whatsapp/automation-rules/:id
 POST   /api/whatsapp/automation-rules/:id/run-now  # corre la regla ya mismo (mismo código que el cron 08:05 ART)
+
+# WhatsApp por proyecto (flag + acceso `whatsapp_proyectos` + Project.whatsappEnabled; ver whatsapp.md)
+GET    /api/whatsapp-proyectos/conversations                  # bandeja de todos los proyectos (solo listar; cada fila con su project)
+GET    /api/whatsapp-proyectos/projects/:id/access            # { canConfigure } (equipo del proyecto o admin)
+*      /api/whatsapp-proyectos/projects/:id/...               # las mismas rutas que /api/whatsapp (routes/whatsappScoped.js) menos contacto, atribución, click-to-chat y automation-rules; configurar el bot, plantillas y el número requieren canWrite
 # WhatsApp — atribución del origen (ver "Atribución del origen de cada conversación" en whatsapp.md)
 PATCH  /api/whatsapp/account/click-to-chat         # admin: { phone?, message? } del link de seguimiento; GET /api/whatsapp/account devuelve `clickToChat` (url, snippetUrl, clics/conversaciones de 30 días)
 PATCH  /api/whatsapp/conversations/:id/attribution # { origin } — corrige el origen a mano (key de LEAD_ORIGINS o null); queda attributionManual

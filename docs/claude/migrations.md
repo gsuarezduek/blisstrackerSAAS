@@ -122,5 +122,8 @@ WhatsApp por ámbito (Ventas o un proyecto). `projectId` (FK a `Project`, CASCAD
 ### `20261226120000_whatsapp_conversation_drop_workspace_unique`
 Segundo deploy de WhatsApp por ámbito: borra la unicidad vieja `WhatsappConversation_workspaceId_phoneE164_key` (`DROP INDEX IF EXISTS`). La conversación queda única solo por `(accountId, phoneE164)`, así un contacto puede hablar con el número de Ventas y con el de un proyecto. Va **después** de que `20261225120000_whatsapp_scopes` y su código estén en producción: el código anterior hacía upserts por la unicidad vieja.
 
+### `20261226130000_project_whatsapp_enabled`
+WhatsApp por proyecto (Fase 4): `Project.whatsappEnabled BOOLEAN NOT NULL DEFAULT false`, el interruptor por proyecto del módulo `whatsapp_proyectos`. Apagado en todos los proyectos existentes (la primera sección que arranca apagada; ver "WhatsApp por proyecto — la sección" en `whatsapp.md`).
+
 ### `20261226140000_workspace_sales_custom_origins`
 Orígenes de lead propios del workspace: `Workspace.salesCustomOrigins JSONB NOT NULL DEFAULT '[]'` (`[{ key, label }]`, keys con prefijo `c_`). Se suman al catálogo base de `salesCatalog.js` (ver "Orígenes propios" en `ventas.md`).

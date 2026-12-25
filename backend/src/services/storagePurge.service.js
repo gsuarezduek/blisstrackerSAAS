@@ -24,21 +24,24 @@ const WORKSPACE_PREFIXES = ['files', 'content', 'chat', 'finance', 'whatsapp', '
 /**
  * Keys de R2 de todo lo que se va en cascada con un proyecto: la Nube (papelera
  * y subidas pendientes incluidas, con sus miniaturas), los assets de Contenido
- * y los adjuntos del canal de Chat del proyecto. Se juntan ANTES de borrar
+ * los adjuntos del canal de Chat del proyecto y su WhatsApp (los adjuntos de
+ * las conversaciones de sus números y los documentos del bot). Se juntan ANTES de borrar
  * (después las filas ya no están) y se borran DESPUÉS de que la transacción
  * confirme (si falla, el proyecto queda entero y con sus archivos).
  * @param {number} projectId
  * @returns {Promise<string[]>}
  */
 async function collectProjectObjectKeys(projectId) {
-  const [files, assets, chat] = await Promise.all([
+  const [files, assets, chat, waMedia, botDocs] = await Promise.all([
     prisma.projectFile.findMany({ where: { projectId }, select: { objectKey: true, posterKey: true } }),
     prisma.contentAsset.findMany({ where: { piece: { projectId } }, select: { objectKey: true, posterKey: true } }),
     prisma.chatAttachment.findMany({ where: { message: { channel: { projectId } } }, select: { objectKey: true } }),
+    prisma.whatsappMedia.findMany({ where: { message: { conversation: { account: { projectId } } } }, select: { objectKey: true } }),
+    prisma.whatsappBotDocument.findMany({ where: { projectId }, select: { objectKey: true } }),
   ])
   const keys = []
   for (const r of [...files, ...assets]) keys.push(r.objectKey, r.posterKey)
-  for (const r of chat) keys.push(r.objectKey)
+  for (const r of [...chat, ...waMedia, ...botDocs]) keys.push(r.objectKey)
   return keys.filter(Boolean)
 }
 

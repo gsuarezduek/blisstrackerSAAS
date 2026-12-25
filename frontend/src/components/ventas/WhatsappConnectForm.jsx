@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import api from '../../api/client'
+import { useWhatsappScope } from '../../context/WhatsappScopeContext'
 
 // Conecta (o edita) el WhatsApp del workspace pegando las credenciales
 // obtenidas del dashboard del BSP (hoy: Chakra, Admin ▸ Team ▸ Secrets) —
@@ -19,6 +20,7 @@ import api from '../../api/client'
 // prende solo con el primer mensaje mandado desde el celular, pero si la app casi
 // no se usa ese mensaje puede no llegar nunca: por eso se puede marcar acá.
 export default function WhatsappConnectForm({ onClose, onConnected, initialAccount }) {
+  const { basePath, isSales } = useWhatsappScope()
   const isEdit = Boolean(initialAccount)
   const [form, setForm] = useState({
     id: initialAccount?.id || null,
@@ -56,7 +58,7 @@ export default function WhatsappConnectForm({ onClose, onConnected, initialAccou
     setSaving(true)
     setError(null)
     try {
-      const { data } = await api.post('/whatsapp/account', form)
+      const { data } = await api.post(`${basePath}/account`, form)
       onConnected(data)
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo conectar la cuenta')
@@ -78,6 +80,8 @@ export default function WhatsappConnectForm({ onClose, onConnected, initialAccou
             : 'Pegá los datos del número que diste de alta en tu dashboard de Chakra (Admin ▸ WhatsApp Setup / Admin ▸ Team ▸ Secrets).'}
         </p>
 
+        {!isSales && !isEdit && <ProjectNumberRequirements />}
+
         <form onSubmit={handleSubmit} className="space-y-3">
           <Field
             label="Phone Number ID *"
@@ -90,7 +94,7 @@ export default function WhatsappConnectForm({ onClose, onConnected, initialAccou
           <Field label="Número (informativo)" value={form.displayPhoneNumber} onChange={set('displayPhoneNumber')} placeholder="+54 9 11 2233-4455" />
           <Field label="Plugin ID *" value={form.pluginId} onChange={set('pluginId')} placeholder="UUID del plugin de WhatsApp en Chakra" />
           <Field label={isEdit ? 'Access Token (dejar vacío para no cambiar)' : 'Access Token *'} value={form.accessToken} onChange={set('accessToken')} placeholder="token permanente" secret />
-          <Field label={isEdit ? 'Webhook Secret (dejar vacío para no cambiar)' : 'Webhook Secret'} value={form.webhookSecret} onChange={set('webhookSecret')} placeholder="para verificar la firma del webhook" secret />
+          <Field label={isEdit ? 'Webhook Secret (dejar vacío para no cambiar)' : 'Webhook Secret *'} value={form.webhookSecret} onChange={set('webhookSecret')} placeholder="para verificar la firma del webhook" secret />
 
           <label className="flex items-start gap-2 pt-1 cursor-pointer">
             <input
@@ -119,6 +123,35 @@ export default function WhatsappConnectForm({ onClose, onConnected, initialAccou
           </div>
         </form>
       </div>
+    </div>
+  )
+}
+
+// Lo que tiene que estar listo del lado de Meta antes de conectar el número de un
+// cliente (Cuidados 4, 13, 14 y 15 del plan de WhatsApp por proyecto).
+function ProjectNumberRequirements() {
+  return (
+    <div className="mb-4 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-900/20 p-3 text-xs text-amber-900 dark:text-amber-200">
+      <p className="font-semibold mb-1.5">Antes de conectar, revisá con el cliente:</p>
+      <ul className="list-disc pl-4 space-y-1">
+        <li>
+          <strong>El número va en el portfolio comercial del cliente</strong>, no en el de la agencia. Meta pone el tope
+          diario de mensajes y la calidad por portfolio: si los números de varios clientes comparten uno, se sacan cupo entre sí.
+        </li>
+        <li>
+          <strong>La cuenta del cliente tiene un medio de pago cargado en Meta.</strong> Sin medio de pago, Meta entrega los
+          primeros 1.000 mensajes de servicio del mes y después deja de entregarlos.
+        </li>
+        <li>
+          <strong>El WABA tiene suscripto el evento <code>smb_message_echoes</code>.</strong> Sin eso, lo que el equipo del
+          cliente responde desde el celular no llega acá y el bot puede pisarse con ellos.
+        </li>
+        <li>
+          <strong>Si usa la app de WhatsApp Business (Coexistence):</strong> hay que abrir la app al menos cada 14 días o Meta
+          corta la conexión. En la app se apagan las listas de difusión, los mensajes temporales, las fotos de una sola vista
+          y la ubicación en tiempo real.
+        </li>
+      </ul>
     </div>
   )
 }

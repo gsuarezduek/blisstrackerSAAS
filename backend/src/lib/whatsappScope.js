@@ -91,7 +91,9 @@ async function sendingAccountFor(conversation) {
 
 /**
  * Quién recibe los avisos de un ámbito. Ventas: los miembros activos con acceso
- * a Ventas. Proyecto: su equipo (ProjectMember) que siga activo en el workspace.
+ * a Ventas. Proyecto: su equipo (ProjectMember) activo en el workspace y con
+ * acceso al módulo `whatsapp_proyectos`; si nadie del equipo lo tiene, los
+ * admins (un chat de un cliente nunca queda sin nadie que se entere).
  * Require perezoso: whatsappNotify.service usa este archivo.
  */
 async function scopeRecipientIds(workspaceId, projectId = null) {
@@ -99,13 +101,48 @@ async function scopeRecipientIds(workspaceId, projectId = null) {
     const { salesRecipientIds } = require('../services/whatsappNotify.service')
     return salesRecipientIds(workspaceId)
   }
-  const members = await prisma.projectMember.findMany({ where: { projectId: Number(projectId) }, select: { userId: true } })
-  if (members.length === 0) return []
-  const active = await prisma.workspaceMember.findMany({
-    where: { workspaceId, active: true, userId: { in: members.map(m => m.userId) } },
-    select: { userId: true },
-  })
-  return active.map(m => m.userId)
+  const { memberHasModuleAccess } = require('./moduleAccess')
+  const [workspace, team, members] = await Promise.all([
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { moduleAccess: true } }),
+    prisma.projectMember.findMany({ where: { projectId: Number(projectId) }, select: { userId: true } }),
+    prisma.workspaceMember.findMany({
+      where: { workspaceId, active: true },
+      select: { userId: true, role: true, teamRole: true, extraTeamRoles: true },
+    }),
+  ])
+  const teamIds = new Set(team.map(m => m.userId))
+  const fromTeam = members.filter(m => teamIds.has(m.userId) && memberHasModuleAccess(workspace, m, PROJECT_WHATSAPP_MODULE))
+  if (fromTeam.length > 0) return fromTeam.map(m => m.userId)
+  return members.filter(m => m.role === 'admin' || m.role === 'owner').map(m => m.userId)
+}
+
+// Clave del módulo de WhatsApp por proyecto: el feature flag y el acceso por rol
+// (lib/moduleAccess.js) se llaman igual. La sección del proyecto es `whatsapp`
+// (lib/projectModules.js).
+const PROJECT_WHATSAPP_MODULE = 'whatsapp_proyectos'
+
+/**
+ * ¿El ámbito puede gastar (bot, crons)? Ventas: siempre (su flag lo controla
+ * el router y el webhook). Proyecto: el workspace tiene el flag
+ * `whatsapp_proyectos` y el proyecto la sección prendida. Un proyecto apagado o
+ * un workspace sin flag no gasta IA. `cache` (Map) evita releer en un cron.
+ */
+async function isScopeActive(workspaceId, projectId = null, cache = null) {
+  if (isSalesScope(projectId)) return true
+  const key = `${workspaceId}:${projectId}`
+  if (cache?.has(key)) return cache.get(key)
+  const { isFlagEnabledForWorkspace } = require('./featureFlags')
+  const { isProjectModuleEnabled } = require('./projectModules')
+  const [flag, workspace, project] = await Promise.all([
+    prisma.featureFlag.findUnique({ where: { key: PROJECT_WHATSAPP_MODULE } }),
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { disabledFeatureKeys: true } }),
+    prisma.project.findFirst({ where: { id: Number(projectId), workspaceId }, select: { whatsappEnabled: true } }),
+  ])
+  let disabled = []
+  try { disabled = JSON.parse(workspace?.disabledFeatureKeys || '[]') } catch { disabled = [] }
+  const active = !!project && isFlagEnabledForWorkspace(flag, workspaceId, disabled) && isProjectModuleEnabled(project, 'whatsapp')
+  cache?.set(key, active)
+  return active
 }
 
 module.exports = {
@@ -113,4 +150,5 @@ module.exports = {
   isSalesScope, normalizeProjectId,
   activeAccount, conversationScopeWhere, botScopeWhere,
   findBotConfig, upsertBotConfig, sendingAccountFor, scopeRecipientIds,
+  PROJECT_WHATSAPP_MODULE, isScopeActive,
 }

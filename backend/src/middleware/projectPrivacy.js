@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma')
 const { resolveProjectId } = require('../controllers/projects/_shared')
 const { canWrite } = require('../lib/projectAccess')
-const { isProjectModuleEnabled, PROJECT_MODULE_LABEL } = require('../lib/projectModules')
+const { isProjectModuleEnabled, PROJECT_MODULE_LABEL, PROJECT_MODULE_SELECT } = require('../lib/projectModules')
 
 // Núcleo del gate: si el proyecto es privado, solo su equipo (ProjectMember) o
 // admin/owner pasan — el resto recibe 403 antes de llegar al controller. Para
@@ -19,7 +19,8 @@ async function checkAccess(req, res, next, idParam, moduleKey = null) {
     if (!projectId) return res.status(404).json({ error: 'Proyecto no encontrado' })
     const project = await prisma.project.findUnique({
       where:  { id: projectId },
-      select: { isPrivate: true, marketingEnabled: true, contenidoEnabled: true },
+      // Todos los interruptores: una sección nueva no puede quedar afuera.
+      select: { isPrivate: true, ...PROJECT_MODULE_SELECT },
     })
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado' })
     if (project.isPrivate && !(await canWrite(req, projectId))) {

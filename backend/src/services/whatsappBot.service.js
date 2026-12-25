@@ -3,7 +3,7 @@ const { stripRefCode } = require('../lib/whatsappAttribution')
 const { createMessage } = require('../lib/claude')
 const { getProvider, decryptAccount } = require('../lib/whatsappProvider')
 const { emitTo } = require('../lib/socket')
-const { isSalesScope, findBotConfig } = require('../lib/whatsappScope')
+const { isSalesScope, findBotConfig, isScopeActive } = require('../lib/whatsappScope')
 const { ACTIVE_LEAD_STATUS_KEYS } = require('../lib/salesCatalog')
 const { logLeadEvent } = require('../controllers/ventas/_shared')
 const { buildKnowledgeBlock } = require('./whatsappBotDocument.service')
@@ -691,6 +691,9 @@ async function handleOutOfHours({ account, conversation, config, tz, now }) {
  * Sin espera configurada, o sin agentes, responde como siempre.
  */
 async function handleInboundForBot({ account, conversation, contact }) {
+  // Un proyecto con la sección apagada o un workspace sin el flag
+  // `whatsapp_proyectos` no gasta IA (los mensajes igual se guardan).
+  if (!(await isScopeActive(account.workspaceId, account.projectId ?? null))) return
   const config = await findBotConfig(account.workspaceId, account.projectId ?? null)
   if (!config?.enabled) return
 
@@ -743,6 +746,7 @@ async function runDueBotReplies(now = new Date()) {
 
   let responded = 0
   const configs = new Map()
+  const activeScopes = new Map()
   // Config por ámbito (Ventas o un proyecto), una lectura por ámbito en la corrida.
   const configFor = async (workspaceId, projectId) => {
     const key = `${workspaceId}:${projectId ?? 'ventas'}`
@@ -768,6 +772,8 @@ async function runDueBotReplies(now = new Date()) {
       if (!conversation?.account || !conversation.botEnabled || conversation.isBlocked) continue
       // Número desconectado: no hay por dónde responder.
       if (conversation.account.status === 'disconnected') continue
+      // Proyecto apagado o workspace sin el flag: la espera se descarta.
+      if (!(await isScopeActive(conversation.account.workspaceId, conversation.account.projectId ?? null, activeScopes))) continue
 
       const { config, tz } = await configFor(conversation.account.workspaceId, conversation.account.projectId ?? null)
       if (!config?.enabled) continue
