@@ -5,7 +5,7 @@
 // cuenta como "ya respondió una persona".
 jest.mock('../../src/lib/prisma', () => ({
   workspace:            { findUnique: jest.fn() },
-  whatsappBotConfig:    { findUnique: jest.fn(), updateMany: jest.fn() },
+  whatsappBotConfig:    { findFirst: jest.fn(), updateMany: jest.fn() },
   whatsappConversation: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   whatsappMessage:      { create: jest.fn(), count: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
   notification:         { createMany: jest.fn() },
@@ -64,7 +64,7 @@ describe('mensaje entrante fuera de horario', () => {
   })
 
   it('agenda la respuesta para la próxima apertura y manda el aviso de ausencia', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config())
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config())
     await bot.handleInboundForBot({ account, conversation, contact: null })
 
     expect(prisma.whatsappConversation.updateMany).toHaveBeenCalledWith({
@@ -77,7 +77,7 @@ describe('mensaje entrante fuera de horario', () => {
   })
 
   it('el aviso no se repite si otro mensaje ya lo reclamó (12 h)', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config())
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config())
     prisma.whatsappConversation.updateMany
       .mockResolvedValueOnce({ count: 1 }) // agenda
       .mockResolvedValueOnce({ count: 0 }) // el aviso ya lo mandó otro mensaje
@@ -86,14 +86,14 @@ describe('mensaje entrante fuera de horario', () => {
   })
 
   it('sin aviso cargado, solo agenda', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config({ outOfHoursMessage: null }))
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config({ outOfHoursMessage: null }))
     await bot.handleInboundForBot({ account, conversation, contact: null })
     expect(prisma.whatsappConversation.updateMany).toHaveBeenCalledTimes(1)
     expect(sendSessionMessage).not.toHaveBeenCalled()
   })
 
   it('si el bot ya no la atiende, ni agenda ni avisa', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config())
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config())
     prisma.whatsappConversation.findUnique.mockResolvedValue({ botEnabled: false, isBlocked: false })
     await bot.handleInboundForBot({ account, conversation, contact: null })
     expect(prisma.whatsappConversation.updateMany).not.toHaveBeenCalled()
@@ -102,11 +102,11 @@ describe('mensaje entrante fuera de horario', () => {
 
   it('en horario responde como siempre', async () => {
     jest.setSystemTime(Date.parse('2026-12-22T13:00:00Z')) // martes 10:00
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config())
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config())
     prisma.whatsappConversation.findUnique.mockResolvedValue({ botEnabled: false })
     await bot.handleInboundForBot({ account, conversation, contact: null })
     // Pasó a maybeRespondWithBot, que vuelve a leer la config.
-    expect(prisma.whatsappBotConfig.findUnique).toHaveBeenCalledTimes(2)
+    expect(prisma.whatsappBotConfig.findFirst).toHaveBeenCalledTimes(2)
     expect(sendSessionMessage).not.toHaveBeenCalled()
   })
 })
@@ -116,7 +116,7 @@ describe('runDueBotReplies con horario', () => {
     const dueAt = new Date(+CLOSED_NOW - 60 * 1000)
     prisma.whatsappConversation.findMany.mockResolvedValue([{ id: 3, botReplyDueAt: dueAt }])
     prisma.whatsappConversation.findUnique.mockResolvedValue({ id: 3, botEnabled: true, isBlocked: false, account, contact: null, lastInboundAt: dueAt })
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config())
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config())
 
     const result = await bot.runDueBotReplies(CLOSED_NOW)
 
@@ -134,7 +134,7 @@ describe('maybeRespondWithBot', () => {
   })
 
   it('con el tope alcanzado no llama a la IA y avisa una vez', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config({ scheduleMode: 'always', monthlyCostCapUsd: '5.00' }))
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config({ scheduleMode: 'always', monthlyCostCapUsd: '5.00' }))
     prisma.whatsappConversation.findUnique.mockResolvedValue(fresh())
     monthlyUsage.mockResolvedValue({ cost: { total: 5.2 } })
     prisma.whatsappBotConfig.updateMany.mockResolvedValue({ count: 1 })
@@ -147,7 +147,7 @@ describe('maybeRespondWithBot', () => {
   })
 
   it('debajo del tope responde, con la indicación del equipo en el prompt (sin caché)', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config({ scheduleMode: 'always', monthlyCostCapUsd: '5.00' }))
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config({ scheduleMode: 'always', monthlyCostCapUsd: '5.00' }))
     prisma.whatsappConversation.findUnique.mockResolvedValue(fresh({ botNote: 'Ofrecele turno el martes' }))
     monthlyUsage.mockResolvedValue({ cost: { total: 1 } })
 
@@ -162,7 +162,7 @@ describe('maybeRespondWithBot', () => {
 
   it('cancela la respuesta agendada que esta respuesta ya cubre (solo si no cambió)', async () => {
     const dueAt = new Date('2026-12-22T12:00:00Z')
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(config({ scheduleMode: 'always' }))
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(config({ scheduleMode: 'always' }))
     prisma.whatsappConversation.findUnique.mockResolvedValue(fresh({ botReplyDueAt: dueAt }))
 
     await bot.maybeRespondWithBot({ account, conversation, contact: null })

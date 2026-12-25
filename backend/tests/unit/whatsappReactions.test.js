@@ -3,7 +3,7 @@
 // tanto cuando reaccionamos nosotros como cuando llega por el webhook (el
 // contacto, o nuestro número desde la app nativa).
 jest.mock('../../src/lib/prisma', () => ({
-  whatsappAccount:      { findFirst: jest.fn(), findUnique: jest.fn() },
+  whatsappAccount:      { findUnique: jest.fn(), findMany: jest.fn() },
   whatsappMessage:      { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), deleteMany: jest.fn() },
   whatsappConversation: { update: jest.fn(), findUnique: jest.fn(), upsert: jest.fn() },
   contact:              { findFirst: jest.fn() },
@@ -51,7 +51,7 @@ const sendReaction = jest.fn()
 beforeEach(() => {
   jest.clearAllMocks()
   assertConversation.mockResolvedValue({ id: 3, phoneE164: '+5491100000000', lastInboundAt: new Date(Date.now() - HOUR) })
-  prisma.whatsappAccount.findFirst.mockResolvedValue({ id: 1, provider: 'chakra', pluginId: 'p1' })
+  prisma.whatsappAccount.findUnique.mockResolvedValue({ id: 1, projectId: null, status: 'active', provider: 'chakra', pluginId: 'p1' })
   sendReaction.mockResolvedValue({ waMessageId: 'wamid.reaction' })
   getProvider.mockReturnValue({ sendReaction })
   // findFirst #1 = el mensaje reaccionado, #2 = nuestra reacción actual sobre él
@@ -72,7 +72,7 @@ describe('reactToMessage', () => {
       direction: 'out', senderType: 'user', senderUserId: 2, reactionEmoji: '👍', reactionToId: 20, content: null, waMessageId: 'wamid.reaction',
     })
     expect(res.status).toHaveBeenCalledWith(201)
-    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:message', { conversationId: 3, messageId: 60 })
+    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:message', { conversationId: 3, projectId: null, messageId: 60 })
     expect(markConversationRead).toHaveBeenCalledWith(3, 60)
   })
 
@@ -87,7 +87,7 @@ describe('reactToMessage', () => {
     // Solo las reacciones salientes sobre ese mensaje, sin la recién creada
     expect(prisma.whatsappMessage.findMany.mock.calls[0][0].where).toMatchObject({ reactionToId: 20, direction: 'out', id: { not: 60 } })
     expect(prisma.whatsappMessage.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [55] }, workspaceId: 1 } })
-    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:messages-removed', { conversationId: 3, messageIds: [55] })
+    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:messages-removed', { conversationId: 3, projectId: null, messageIds: [55] })
     expect(res.json.mock.calls[0][0].removedIds).toEqual([55])
   })
 
@@ -176,7 +176,8 @@ describe('webhook: reacciones que llegan de WhatsApp', () => {
   beforeEach(() => {
     prisma.whatsappMessage.findFirst.mockReset()
     getProvider.mockReturnValue({ parseInboundEvent: () => event, verifyWebhookSignature: jest.fn() })
-    prisma.whatsappAccount.findUnique.mockResolvedValue(ACCOUNT)
+    // El webhook resuelve la cuenta por phone_number_id / WABA (resolveWebhookAccounts).
+    prisma.whatsappAccount.findMany.mockResolvedValue([ACCOUNT])
     prisma.whatsappMessage.findUnique.mockResolvedValue(null)
     prisma.contact.findFirst.mockResolvedValue(null)
     prisma.whatsappConversation.findUnique.mockResolvedValue({ id: 3 })
@@ -193,7 +194,7 @@ describe('webhook: reacciones que llegan de WhatsApp', () => {
 
     expect(prisma.whatsappMessage.findMany.mock.calls[0][0].where).toMatchObject({ reactionToId: 20, direction: 'in' })
     expect(prisma.whatsappMessage.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [41] }, workspaceId: 1 } })
-    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:messages-removed', { conversationId: 3, messageIds: [41] })
+    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:messages-removed', { conversationId: 3, projectId: null, messageIds: [41] })
     expect(prisma.whatsappMessage.create).not.toHaveBeenCalled()
     expect(notifyWhatsappConversation).not.toHaveBeenCalled()
   })

@@ -84,7 +84,9 @@ export default function useNavCounts() {
       if (socket) {
         // `whatsapp:read`: el leído de WhatsApp es compartido por el equipo, así que
         // cuando otra persona abre (o marca no leído) un chat, el número cambia acá.
-        const onWhatsappEvent = () => {
+        const onWhatsappEvent = (payload) => {
+          // El número de la barra es de Ventas: lo de un proyecto no lo mueve.
+          if (payload?.projectId != null) return
           // Si esta persona no tiene Ventas, el evento igual le llega (va al room del
           // workspace entero): no hay nada que refrescar.
           if (!cache?.data?.modules?.ventas) return

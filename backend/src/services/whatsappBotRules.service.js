@@ -2,7 +2,7 @@ const prisma = require('../lib/prisma')
 const { emitTo } = require('../lib/socket')
 const { dateStringInTz } = require('../utils/dates')
 const { monthlyUsage } = require('./whatsappBotUsage.service')
-const { salesRecipientIds } = require('./whatsappNotify.service')
+const { findBotConfig, scopeRecipientIds } = require('../lib/whatsappScope')
 
 // Reglas de comportamiento del bot de WhatsApp (Fase 2 del plan de WhatsApp por
 // proyecto): horario de atención, retiro cuando responde una persona y tope
@@ -140,14 +140,15 @@ async function capStatus(config, workspaceId, { projectId = null, tz = null, now
  * el `updateMany` condicionado a `capNotifiedMonth` hace que dos mensajes que
  * llegan juntos no avisen dos veces. Best-effort.
  */
-async function notifyCapReached({ workspaceId, configId, capUsd, month }) {
+async function notifyCapReached({ workspaceId, projectId = null, configId, capUsd, month }) {
   try {
     const claimed = await prisma.whatsappBotConfig.updateMany({
       where: { id: configId, OR: [{ capNotifiedMonth: null }, { capNotifiedMonth: { not: month } }] },
       data: { capNotifiedMonth: month },
     })
     if (claimed.count !== 1) return false
-    const recipients = await salesRecipientIds(workspaceId)
+    // Ventas: el equipo comercial; un proyecto: su equipo (lib/whatsappScope.js).
+    const recipients = await scopeRecipientIds(workspaceId, projectId)
     if (recipients.length === 0) return true
     const message = `El bot de WhatsApp llegó al tope mensual de USD ${capUsd.toLocaleString('es-AR', { maximumFractionDigits: 2 })}: no responde más hasta el mes que viene o hasta que se suba el tope. Los mensajes nuevos quedan para el equipo.`
     await prisma.notification.createMany({
@@ -169,16 +170,16 @@ async function notifyCapReached({ workspaceId, configId, capUsd, month }) {
  * Los mensajes del motor de reglas (`system`) y del propio bot no llegan acá.
  * Best-effort: nunca rompe el envío ni el webhook.
  */
-async function stopBotOnHumanReply({ workspaceId, conversationId, reason }) {
+async function stopBotOnHumanReply({ workspaceId, projectId = null, conversationId, reason }) {
   try {
-    const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId }, select: { stopOnHumanReply: true } })
+    const config = await findBotConfig(workspaceId, projectId, { select: { stopOnHumanReply: true } })
     if (!config?.stopOnHumanReply) return false
     const updated = await prisma.whatsappConversation.updateMany({
       where: { id: conversationId, botEnabled: true },
       data: { botEnabled: false, botStoppedReason: reason, botReplyDueAt: null, botNote: null, agentControlId: null, agentControlName: null },
     })
     if (updated.count !== 1) return false
-    const payload = { conversationId, botEnabled: false, agentControl: null, agentControlName: null, botStoppedReason: reason, botNote: null }
+    const payload = { conversationId, projectId, botEnabled: false, agentControl: null, agentControlName: null, botStoppedReason: reason, botNote: null }
     emitTo(`workspace:${workspaceId}`, 'whatsapp:bot', payload)
     return true
   } catch (err) {

@@ -57,12 +57,16 @@ async function flagOn(req, key) {
  * no por persona: si alguien ya lo vio, no le suma a nadie. El criterio es el de
  * `lib/whatsappRead.js` (marcada a mano, o un mensaje DEL CONTACTO sin reacción
  * posterior a lo visto) traducido a SQL: si se cambia uno, cambiar el otro.
+ * Solo las de Ventas (cuenta sin proyecto, lib/whatsappScope.js): este número
+ * va en el ítem de Ventas de la barra.
  */
 async function countWhatsappUnread(workspaceId) {
   const rows = await prisma.$queryRaw`
     SELECT COUNT(*)::int AS n
     FROM "WhatsappConversation" c
+    JOIN "WhatsappAccount" a ON a.id = c."accountId"
     WHERE c."workspaceId" = ${workspaceId}
+      AND a."projectId" IS NULL
       AND c."isBlocked" = false
       AND (
         c."markedUnreadAt" IS NOT NULL

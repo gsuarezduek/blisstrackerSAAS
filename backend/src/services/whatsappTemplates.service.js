@@ -138,11 +138,11 @@ async function sendTemplateToConversation({ workspaceId, conversation, account, 
   // El motor de reglas (senderUserId null) no: nadie del equipo la miró.
   if (senderUserId) await markConversationRead(conversation.id, message.id)
 
-  emitTo(`workspace:${workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+  emitTo(`workspace:${workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, projectId: account.projectId ?? null, messageId: message.id })
   // Una persona que reabre con plantilla respondió: con "retirarse cuando
   // responde una persona", el bot deja la conversación. El motor de reglas no.
   if (senderType === 'user' && senderUserId) {
-    await stopBotOnHumanReply({ workspaceId, conversationId: conversation.id, reason: 'human_reply' })
+    await stopBotOnHumanReply({ workspaceId, projectId: account.projectId ?? null, conversationId: conversation.id, reason: 'human_reply' })
   }
   return { message, content }
 }

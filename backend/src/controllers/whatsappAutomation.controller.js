@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { activeAccount } = require('../lib/whatsappScope')
 const { LEAD_STATUS_KEYS, LEAD_ORIGIN_KEYS } = require('../lib/salesCatalog')
 const { TRIGGER_TYPES, TRIGGER_TYPE_KEYS, MERGE_TOKENS } = require('../lib/whatsappAutomationCatalog')
 const { runRule } = require('../services/whatsappAutomation.service')
@@ -68,7 +69,8 @@ function buildRuleData(body, template) {
 async function createRule(req, res, next) {
   try {
     const { templateId } = req.body
-    const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id } })
+    // Solo plantillas de un número de Ventas (las automatizaciones son del CRM).
+    const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id, account: { projectId: null } } })
     if (!template) return res.status(404).json({ error: 'Plantilla no encontrada' })
 
     const data = buildRuleData(req.body, template)
@@ -96,7 +98,8 @@ async function updateRule(req, res, next) {
     }
 
     const templateId = req.body.templateId ?? existing.templateId
-    const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id } })
+    // Solo plantillas de un número de Ventas (las automatizaciones son del CRM).
+    const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id, account: { projectId: null } } })
     if (!template) return res.status(404).json({ error: 'Plantilla no encontrada' })
 
     const data = buildRuleData(req.body, template)
@@ -135,8 +138,10 @@ async function runRuleNow(req, res, next) {
     if (!rule) return res.status(404).json({ error: 'Regla no encontrada' })
     if (!rule.active) return res.status(400).json({ error: 'La regla está desactivada' })
 
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    // Las automatizaciones son del CRM: siempre el número de Ventas.
+    const account = await activeAccount(req.workspace.id, null)
     if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
+    if (rule.template.accountId !== account.id) return res.status(400).json({ error: 'La plantilla de esta regla es de otro número: elegí una del número conectado.', code: 'WHATSAPP_TEMPLATE_OTHER_ACCOUNT' })
     if (!account.pluginId) return res.status(400).json({ error: 'A la cuenta le falta el Plugin ID — completalo desde "Editar".', code: 'WHATSAPP_MISSING_PLUGIN_ID' })
 
     const result = await runRule(rule, req.workspace.id, account)

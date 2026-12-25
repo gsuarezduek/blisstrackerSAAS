@@ -4,6 +4,7 @@ const {
   DEFAULT_CLICK_MESSAGE, clickToChatPhone, clickToChatMessage,
 } = require('../../services/whatsappAttribution.service')
 const { markAppActivity } = require('../../services/whatsappAppActivity.service')
+const { DISCONNECTED, isSalesScope } = require('../../lib/whatsappScope')
 
 function publicAccount(account) {
   if (!account) return null
@@ -29,15 +30,22 @@ function coexistenceData(existing, value) {
 
 /**
  * POST /api/whatsapp/account
- * Conecta el número de WhatsApp del workspace pegando las credenciales
- * obtenidas del dashboard del BSP (hoy: Chakra) — mismo patrón que el "Token
+ * Conecta el número del ámbito (req.waScope: Ventas o un proyecto) pegando las
+ * credenciales del dashboard del BSP (hoy: Chakra) — mismo patrón que el "Token
  * de Business Manager" ya usado para Meta Ads/Instagram/Facebook, no un
  * redirect OAuth, porque el embedded signup multi-tenant de Chakra no está
  * confirmado (ver Fase 1 del plan de WhatsApp).
+ *
+ * Un solo número activo por ámbito: con otro conectado, 409 (hay que
+ * desconectarlo primero). Volver a conectar el MISMO número (estaba
+ * desconectado) reusa su fila y sus conversaciones; uno distinto es una cuenta
+ * nueva, con las suyas. Un número nuevo exige el Webhook Secret: sin él, el
+ * webhook no puede verificar la firma de lo que llega.
  */
 async function connectAccount(req, res, next) {
   try {
     const { id, wabaId, phoneNumberId, displayPhoneNumber, pluginId, accessToken, webhookSecret } = req.body
+    const { workspaceId, projectId } = req.waScope
     // pluginId es obligatorio para poder enviar mensajes: el endpoint de envío
     // de Chakra lo requiere como parte de la URL (ver lib/whatsappProvider/chakra.js
     // messagesUrl), confirmado contra su documentación real — sin esto se puede
@@ -49,19 +57,53 @@ async function connectAccount(req, res, next) {
     // Editar (viene `id`) identifica la fila por su PK, no por phoneNumberId —
     // así se puede corregir un phoneNumberId cargado mal (ej. el número en
     // formato legible en vez del ID técnico) sin crear una fila duplicada.
-    // Conectar por primera vez sigue buscando por phoneNumberId (evita
-    // duplicar si se reenvía el mismo alta dos veces).
+    // Conectar sin `id` busca por phoneNumberId (evita duplicar si se reenvía
+    // el mismo alta dos veces, y reconecta un número que se había desconectado).
     const existing = id
-      ? await prisma.whatsappAccount.findFirst({ where: { id: Number(id), workspaceId: req.workspace.id } })
+      ? await prisma.whatsappAccount.findFirst({ where: { id: Number(id), workspaceId, projectId } })
       : await prisma.whatsappAccount.findUnique({
-          where: { workspaceId_phoneNumberId: { workspaceId: req.workspace.id, phoneNumberId } },
+          where: { workspaceId_phoneNumberId: { workspaceId, phoneNumberId } },
         })
     if (id && !existing) return res.status(404).json({ error: 'Cuenta no encontrada' })
+    if (existing && existing.projectId !== projectId) {
+      return res.status(409).json({
+        error: isSalesScope(existing.projectId)
+          ? 'Ese número es el de Ventas en este workspace.'
+          : 'Ese número ya es el WhatsApp de un proyecto en este workspace.',
+        code: 'WHATSAPP_NUMBER_IN_OTHER_SCOPE',
+      })
+    }
+
+    const active = req.waScope.account
+    if (active && active.id !== existing?.id) {
+      return res.status(409).json({
+        error: 'Ya hay un número conectado. Desconectalo antes de conectar otro.',
+        code: 'WHATSAPP_ALREADY_CONNECTED',
+      })
+    }
+
+    // El mismo número no puede estar activo en dos workspaces: el webhook no
+    // sabría a cuál mandar sus mensajes.
+    const elsewhere = await prisma.whatsappAccount.findFirst({
+      where: { phoneNumberId, status: { not: DISCONNECTED }, ...(existing ? { id: { not: existing.id } } : {}) },
+      select: { id: true },
+    })
+    if (elsewhere) return res.status(409).json({ error: 'Ese número ya está conectado en otro workspace' })
+
     // accessToken solo es obligatorio para conectar por primera vez — al editar
     // una cuenta ya conectada dejarlo vacío conserva el token cifrado que ya
-    // había, no lo pisa con vacío.
+    // había, no lo pisa con vacío. Lo mismo el Webhook Secret, que además es
+    // obligatorio al conectar (o reconectar) un número que no lo tiene: las
+    // cuentas viejas sin secret se siguen aceptando sin firma (whatsapp.webhook.js).
     if (!existing && !accessToken) {
       return res.status(400).json({ error: 'accessToken es obligatorio para conectar por primera vez' })
+    }
+    const connecting = !existing || existing.status === DISCONNECTED
+    if (connecting && !webhookSecret && !existing?.webhookSecret) {
+      return res.status(400).json({
+        error: 'El Webhook Secret es obligatorio para conectar un número: sin él no se puede verificar que los mensajes vengan de Chakra.',
+        code: 'WHATSAPP_WEBHOOK_SECRET_REQUIRED',
+      })
     }
 
     const baseData = {
@@ -86,17 +128,18 @@ async function connectAccount(req, res, next) {
         })
       : await prisma.whatsappAccount.create({
           data: {
-            workspaceId: req.workspace.id,
+            workspaceId,
+            projectId,
             ...baseData,
             accessToken: encrypt(accessToken),
-            webhookSecret: webhookSecret ? encrypt(webhookSecret) : null,
+            webhookSecret: encrypt(webhookSecret),
           },
         })
 
     res.status(201).json(publicAccount(account))
   } catch (err) {
     if (err.code === 'P2002') {
-      return res.status(409).json({ error: 'Ese wabaId o phoneNumberId ya está conectado en otro workspace' })
+      return res.status(409).json({ error: 'Ese número ya está conectado en este workspace' })
     }
     next(err)
   }
@@ -130,12 +173,16 @@ async function clickToChatInfo(req, account) {
   }
 }
 
-/** GET /api/whatsapp/account */
+/**
+ * GET /api/whatsapp/account — el número activo del ámbito (null si no hay). El
+ * link de seguimiento es de Ventas: un proyecto no lo tiene (todavía).
+ */
 async function getAccount(req, res, next) {
   try {
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    const account = req.waScope.account
     if (!account) return res.json(null)
-    res.json({ ...publicAccount(account), clickToChat: await clickToChatInfo(req, account) })
+    const clickToChat = isSalesScope(req.waScope.projectId) ? await clickToChatInfo(req, account) : null
+    res.json({ ...publicAccount(account), clickToChat })
   } catch (err) { next(err) }
 }
 
@@ -146,8 +193,8 @@ async function getAccount(req, res, next) {
  */
 async function updateClickToChat(req, res, next) {
   try {
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
-    if (!account) return res.status(404).json({ error: 'No hay ninguna cuenta conectada' })
+    const account = req.waScope.account
+    if (!account || !isSalesScope(req.waScope.projectId)) return res.status(404).json({ error: 'No hay ninguna cuenta conectada' })
     const data = {}
     if (req.body.phone !== undefined) {
       const digits = String(req.body.phone || '').replace(/\D/g, '')
@@ -175,19 +222,29 @@ async function updateClickToChat(req, res, next) {
  */
 async function markAppOpened(req, res, next) {
   try {
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    const account = req.waScope.account
     if (!account) return res.status(404).json({ error: 'No hay ninguna cuenta conectada' })
     const updated = await markAppActivity(account, new Date(), { detected: true, force: true })
     res.json(publicAccount(updated))
   } catch (err) { next(err) }
 }
 
-/** DELETE /api/whatsapp/account */
+/**
+ * DELETE /api/whatsapp/account
+ * Desconexión SUAVE: la cuenta pasa a `status: 'disconnected'` y se queda con
+ * sus conversaciones y mensajes (antes se borraba y se iban en cascada). El
+ * webhook deja de procesar lo que llegue para ese número, no se le puede
+ * responder y las respuestas del bot que estaban agendadas se cancelan. Volver a
+ * conectar el mismo número la reactiva.
+ */
 async function disconnectAccount(req, res, next) {
   try {
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    const account = req.waScope.account
     if (!account) return res.status(404).json({ error: 'No hay ninguna cuenta conectada' })
-    await prisma.whatsappAccount.delete({ where: { id: account.id } })
+    await prisma.$transaction([
+      prisma.whatsappAccount.update({ where: { id: account.id }, data: { status: DISCONNECTED } }),
+      prisma.whatsappConversation.updateMany({ where: { accountId: account.id, botReplyDueAt: { not: null } }, data: { botReplyDueAt: null } }),
+    ])
     res.json({ ok: true })
   } catch (err) { next(err) }
 }

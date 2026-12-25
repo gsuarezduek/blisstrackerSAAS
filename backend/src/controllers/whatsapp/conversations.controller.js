@@ -10,7 +10,8 @@ const objectStorage = require('../../services/objectStorage.service')
 const { validateImageUpload } = require('../../lib/imageType')
 const { validateMediaHeader } = require('../../lib/mediaType')
 const { isDangerousMime } = require('../../lib/dangerousMime')
-const { assertConversation } = require('./_shared')
+const { assertConversation, assertSalesScope } = require('./_shared')
+const { conversationScopeWhere, findBotConfig, isSalesScope, sendingAccountFor } = require('../../lib/whatsappScope')
 const { requestAgentId, requestAgentName, assertOwnAgent } = require('../tasks/_shared')
 const { formatAgentName } = require('../../lib/agentTasks')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
@@ -23,6 +24,9 @@ const MESSAGE_PAGE_SIZE = 50
 const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
 
 const AGENT_SELECT = { select: { id: true, label: true } }
+
+// Ámbito de la ruta (middleware/whatsappScope.js): Ventas o un proyecto.
+const scopeProjectId = req => req.waScope?.projectId ?? null
 
 // Hasta cuándo se puede mandar texto libre (ventana de 24hs de Meta desde el
 // último mensaje del contacto). null = nunca escribió o ya venció.
@@ -96,7 +100,8 @@ async function listConversations(req, res, next) {
     }
     const conversations = await prisma.whatsappConversation.findMany({
       where: {
-        workspaceId: req.workspace.id,
+        // Las del ámbito, de cualquiera de sus números (también uno ya desconectado).
+        ...conversationScopeWhere(req.workspace.id, scopeProjectId(req)),
         isBlocked: showBlocked,
         ...agentFilter,
         ...(q ? {
@@ -120,7 +125,7 @@ async function listConversations(req, res, next) {
 
     const contactIds = [...new Set(conversations.map(c => c.contactId).filter(Boolean))]
     const [leadByContact, lastUnreadable] = await Promise.all([
-      resolveLeadByContact(req.workspace.id, contactIds),
+      isSalesScope(scopeProjectId(req)) ? resolveLeadByContact(req.workspace.id, contactIds) : new Map(),
       lastUnreadableMessageIds(conversations.map(c => c.id)),
     ])
 
@@ -143,6 +148,7 @@ async function listConversations(req, res, next) {
         agentControlName: c.agentControlName,
         botStoppedReason: c.botStoppedReason,
         botNote: c.botNote,
+        botInsights: c.botInsights ?? null,
         sessionExpiresAt: sessionExpiresAt(c),
         // El último mensaje es del contacto (sin contar reacciones): espera respuesta.
         awaitingReply: Boolean(lastMessage && lastMessage.direction === 'in' && !lastMessage.reactionEmoji),
@@ -207,7 +213,7 @@ async function getMessages(req, res, next) {
     // Mismo enriquecimiento que listConversations (empresa + lead al que
     // saltar) — acá para el header de la conversación abierta, no solo la lista.
     let contact = null, leadId = null
-    if (conversation.contactId) {
+    if (conversation.contactId && isSalesScope(scopeProjectId(req))) {
       contact = await prisma.contact.findFirst({
         where: { id: conversation.contactId },
         select: { id: true, name: true, companyId: true, company: { select: { name: true } } },
@@ -257,11 +263,9 @@ async function sendMessage(req, res, next) {
       })
     }
 
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
-    if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
-    if (!account.pluginId) {
-      return res.status(400).json({ error: 'A la cuenta le falta el Plugin ID — completalo desde "Editar" antes de responder.', code: 'WHATSAPP_MISSING_PLUGIN_ID' })
-    }
+    // Se responde por el número de la conversación (no "el del workspace").
+    const { account, error } = await sendingAccountFor(conversation)
+    if (error) return res.status(error.status).json(error.body)
 
     const provider = getProvider(account.provider)
     const decrypted = decryptAccount(account)
@@ -306,17 +310,18 @@ async function sendMessage(req, res, next) {
     // agente haya respondido no significa que una persona la haya leído.
     if (!agentId) await markConversationRead(conversation.id, message.id)
 
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+    const projectId = scopeProjectId(req)
+    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, projectId, messageId: message.id })
     if (agentId) {
-      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: conversation.id, botEnabled: false, agentControl: message.senderAgent, agentControlName: message.senderAgentName, botStoppedReason: 'agent', botNote: null })
+      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: conversation.id, projectId, botEnabled: false, agentControl: message.senderAgent, agentControlName: message.senderAgentName, botStoppedReason: 'agent', botNote: null })
     } else {
       // Con "retirarse cuando responde una persona", el bot deja la conversación.
-      await stopBotOnHumanReply({ workspaceId: req.workspace.id, conversationId: conversation.id, reason: 'human_reply' })
+      await stopBotOnHumanReply({ workspaceId: req.workspace.id, projectId, conversationId: conversation.id, reason: 'human_reply' })
     }
 
     // Entrada liviana en el timeline del lead (best-effort, ver notifyInboundMessage
-    // en whatsapp.webhook.js — misma idea, dirección "out").
-    if (conversation.contactId) {
+    // en whatsapp.webhook.js — misma idea, dirección "out"). Solo Ventas tiene leads.
+    if (conversation.contactId && isSalesScope(projectId)) {
       const lead = await prisma.lead.findFirst({
         where: { workspaceId: req.workspace.id, primaryContactId: conversation.contactId, status: { in: ACTIVE_LEAD_STATUS_KEYS } },
         select: { id: true },
@@ -398,11 +403,9 @@ async function reactToMessage(req, res, next) {
       })
     }
 
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
-    if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
-    if (!account.pluginId) {
-      return res.status(400).json({ error: 'A la cuenta le falta el Plugin ID — completalo desde "Editar" antes de responder.', code: 'WHATSAPP_MISSING_PLUGIN_ID' })
-    }
+    // Se responde por el número de la conversación (no "el del workspace").
+    const { account, error } = await sendingAccountFor(conversation)
+    if (error) return res.status(error.status).json(error.body)
 
     const provider = getProvider(account.provider)
     let waMessageId
@@ -440,10 +443,10 @@ async function reactToMessage(req, res, next) {
         },
       })
       await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
-      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: reaction.id })
+      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, projectId: scopeProjectId(req), messageId: reaction.id })
     }
     const removedIds = await clearReactions({
-      workspaceId: req.workspace.id, conversationId: conversation.id, targetId: target.id, direction: 'out', keepId: reaction?.id ?? null,
+      workspaceId: req.workspace.id, projectId: scopeProjectId(req), conversationId: conversation.id, targetId: target.id, direction: 'out', keepId: reaction?.id ?? null,
     })
 
     if (!requestAgentId(req)) await markConversationRead(conversation.id, reaction?.id ?? null)
@@ -485,11 +488,9 @@ async function sendMedia(req, res, next) {
       })
     }
 
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
-    if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
-    if (!account.pluginId) {
-      return res.status(400).json({ error: 'A la cuenta le falta el Plugin ID — completalo desde "Editar" antes de responder.', code: 'WHATSAPP_MISSING_PLUGIN_ID' })
-    }
+    // Se responde por el número de la conversación (no "el del workspace").
+    const { account, error } = await sendingAccountFor(conversation)
+    if (error) return res.status(error.status).json(error.body)
 
     const kind = resolveMediaKind(req.file.mimetype)
     let mimeType = req.file.mimetype
@@ -560,10 +561,11 @@ async function sendMedia(req, res, next) {
     await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date(), botReplyDueAt: null } })
     await markConversationRead(conversation.id, message.id)
 
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
-    await stopBotOnHumanReply({ workspaceId: req.workspace.id, conversationId: conversation.id, reason: 'human_reply' })
+    const projectId = scopeProjectId(req)
+    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, projectId, messageId: message.id })
+    await stopBotOnHumanReply({ workspaceId: req.workspace.id, projectId, conversationId: conversation.id, reason: 'human_reply' })
 
-    if (conversation.contactId) {
+    if (conversation.contactId && isSalesScope(projectId)) {
       const lead = await prisma.lead.findFirst({
         where: { workspaceId: req.workspace.id, primaryContactId: conversation.contactId, status: { in: ACTIVE_LEAD_STATUS_KEYS } },
         select: { id: true },
@@ -590,6 +592,7 @@ async function sendMedia(req, res, next) {
  */
 async function linkContact(req, res, next) {
   try {
+    assertSalesScope(req) // los contactos son del CRM
     const conversation = await assertConversation(req)
     const { contactId } = req.body
     if (!contactId) return res.status(400).json({ error: 'contactId es obligatorio' })
@@ -623,6 +626,7 @@ async function createContactFromConversation(req, res, next) {
   try {
     const workspaceId = req.workspace.id
     const userId = req.user.userId
+    assertSalesScope(req) // contactos, empresas y leads son del CRM
     const conversation = await assertConversation(req)
     const { name, title, email, companyId, newCompany, createLead } = req.body
     if (!name || !name.trim()) return res.status(400).json({ error: 'El nombre del contacto es requerido' })
@@ -719,7 +723,7 @@ async function markRead(req, res, next) {
     const conversation = await assertConversation(req)
     const last = await prisma.whatsappMessage.findFirst({ where: { conversationId: conversation.id }, orderBy: { id: 'desc' }, select: { id: true } })
     await markConversationRead(conversation.id, last?.id ?? null)
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:read', { conversationId: conversation.id, unread: false })
+    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:read', { conversationId: conversation.id, projectId: scopeProjectId(req), unread: false })
     res.json({ ok: true })
   } catch (err) { next(err) }
 }
@@ -733,7 +737,7 @@ async function markUnread(req, res, next) {
   try {
     const conversation = await assertConversation(req)
     await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { markedUnreadAt: new Date() } })
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:read', { conversationId: conversation.id, unread: true })
+    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:read', { conversationId: conversation.id, projectId: scopeProjectId(req), unread: true })
     res.json({ ok: true })
   } catch (err) { next(err) }
 }
@@ -794,14 +798,14 @@ async function toggleConversationBot(req, res, next) {
 
     let replying = false
     if (botEnabled && req.body.replyNow && !updated.isBlocked) {
-      replying = await replyNowIfPending(req.workspace.id, updated)
+      replying = await replyNowIfPending(req.workspace.id, scopeProjectId(req), updated)
     }
 
     const payload = {
       botEnabled: updated.botEnabled, agentControl: updated.agentControl, agentControlName: updated.agentControlName,
       botStoppedReason: updated.botStoppedReason, botNote: updated.botNote,
     }
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: updated.id, ...payload })
+    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: updated.id, projectId: scopeProjectId(req), ...payload })
     res.json({ id: updated.id, ...payload, replying })
   } catch (err) { next(err) }
 }
@@ -812,20 +816,21 @@ async function toggleConversationBot(req, res, next) {
  * 24 h sigue abierta. La respuesta se genera en segundo plano (tarda unos
  * segundos) y llega por el mismo evento `whatsapp:message` de siempre.
  */
-async function replyNowIfPending(workspaceId, conversation) {
+async function replyNowIfPending(workspaceId, projectId, conversation) {
   const sessionOpen = conversation.lastInboundAt && Date.now() - conversation.lastInboundAt.getTime() <= SESSION_WINDOW_MS
   if (!sessionOpen) return false
-  const [config, last, account] = await Promise.all([
-    prisma.whatsappBotConfig.findUnique({ where: { workspaceId }, select: { enabled: true } }),
+  const [config, last, sending] = await Promise.all([
+    findBotConfig(workspaceId, projectId, { select: { enabled: true } }),
     prisma.whatsappMessage.findFirst({
       where: { conversationId: conversation.id, reactionEmoji: null },
       orderBy: { id: 'desc' },
       select: { direction: true },
     }),
-    prisma.whatsappAccount.findFirst({ where: { workspaceId } }),
+    sendingAccountFor(conversation),
   ])
+  const account = sending.account
   if (!config?.enabled || last?.direction !== 'in' || !account) return false
-  const contact = conversation.contactId
+  const contact = conversation.contactId && isSalesScope(projectId)
     ? await prisma.contact.findFirst({ where: { id: conversation.contactId, workspaceId } })
     : null
   setImmediate(() => {

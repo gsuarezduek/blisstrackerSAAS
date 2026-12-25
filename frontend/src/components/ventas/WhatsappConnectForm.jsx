@@ -47,6 +47,12 @@ export default function WhatsappConnectForm({ onClose, onConnected, initialAccou
       setError('accessToken es obligatorio para conectar por primera vez')
       return
     }
+    // Sin el secret, el webhook no puede verificar que los mensajes vengan de
+    // Chakra (el backend lo exige al conectar un número).
+    if (!isEdit && !form.webhookSecret.trim()) {
+      setError('El Webhook Secret es obligatorio para conectar un número')
+      return
+    }
     setSaving(true)
     setError(null)
     try {

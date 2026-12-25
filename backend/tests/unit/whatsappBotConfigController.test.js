@@ -2,7 +2,7 @@
 // modelo elegido al guardar y en el playground, y los endpoints de catálogo de
 // modelos y de consumo del mes.
 jest.mock('../../src/lib/prisma', () => ({
-  whatsappBotConfig: { findUnique: jest.fn(), upsert: jest.fn() },
+  whatsappBotConfig: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
 }))
 jest.mock('../../src/services/whatsappBot.service', () => ({
   DEFAULT_PROMPT: 'prompt', DEFAULT_HANDOFF_MESSAGE: 'handoff', MAX_AGENT_WAIT_MINS: 30,
@@ -17,6 +17,10 @@ const prisma = require('../../src/lib/prisma')
 const { generateBotReply } = require('../../src/services/whatsappBot.service')
 const { replyProfile, monthlyUsage } = require('../../src/services/whatsappBotUsage.service')
 const { estimateMetaCost } = require('../../src/services/whatsappMetaCost.service')
+
+// Lo que se guardó en la config del bot (lib/whatsappScope.js upsertBotConfig:
+// crea si no había, actualiza si había).
+const savedData = () => (prisma.whatsappBotConfig.update.mock.calls[0] || prisma.whatsappBotConfig.create.mock.calls[0])[0].data
 const { getTokenBudget } = require('../../src/lib/tokenBudget')
 const bot = require('../../src/controllers/whatsapp/bot.controller')
 
@@ -30,7 +34,8 @@ const req = (over = {}) => ({ workspace: { id: 9, timezone: 'America/Argentina/B
 
 beforeEach(() => {
   jest.clearAllMocks()
-  prisma.whatsappBotConfig.upsert.mockImplementation(({ update }) => Promise.resolve({ id: 1, ...update }))
+  prisma.whatsappBotConfig.create.mockImplementation(({ data }) => Promise.resolve({ id: 1, ...data }))
+  prisma.whatsappBotConfig.update.mockImplementation(({ data }) => Promise.resolve({ id: 1, ...data }))
 })
 
 describe('PUT /whatsapp/bot (modelo)', () => {
@@ -39,17 +44,17 @@ describe('PUT /whatsapp/bot (modelo)', () => {
     await bot.saveBotConfig(req({ body: { enabled: true, model: 'gpt-5' } }), res, jest.fn())
     expect(res.status).toHaveBeenCalledWith(400)
     expect(res.json.mock.calls[0][0].code).toBe('INVALID_BOT_MODEL')
-    expect(prisma.whatsappBotConfig.upsert).not.toHaveBeenCalled()
+    expect(prisma.whatsappBotConfig.create).not.toHaveBeenCalled()
   })
 
   it('guarda el modelo elegido', async () => {
     await bot.saveBotConfig(req({ body: { enabled: true, model: 'sonnet-5-6' } }), makeRes(), jest.fn())
-    expect(prisma.whatsappBotConfig.upsert.mock.calls[0][0].update.model).toBe('sonnet-5-6')
+    expect(savedData().model).toBe('sonnet-5-6')
   })
 
   it('sin `model` (un cliente viejo) no pisa el que estaba', async () => {
     await bot.saveBotConfig(req({ body: { enabled: true } }), makeRes(), jest.fn())
-    expect(prisma.whatsappBotConfig.upsert.mock.calls[0][0].update).not.toHaveProperty('model')
+    expect(savedData()).not.toHaveProperty('model')
   })
 })
 
@@ -65,7 +70,7 @@ describe('PUT /whatsapp/bot (horario, retiro y tope)', () => {
       scheduleMode: 'hours', schedule: [{ day: 2, from: '09:00', to: '18:00' }, { day: 1, from: '09:00', to: '18:00' }],
       outOfHoursMessage: '  Volvemos a las 9  ', stopOnHumanReply: true, monthlyCostCapUsd: '25',
     })
-    expect(prisma.whatsappBotConfig.upsert.mock.calls[0][0].update).toMatchObject({
+    expect(savedData()).toMatchObject({
       scheduleMode: 'hours',
       schedule: [{ day: 1, from: '09:00', to: '18:00' }, { day: 2, from: '09:00', to: '18:00' }],
       outOfHoursMessage: 'Volvemos a las 9', stopOnHumanReply: true, monthlyCostCapUsd: 25,
@@ -73,11 +78,11 @@ describe('PUT /whatsapp/bot (horario, retiro y tope)', () => {
   })
 
   it('en horario sin ninguna franja: 400', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ schedule: [] })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ schedule: [] })
     const res = await save({ scheduleMode: 'hours' })
     expect(res.status).toHaveBeenCalledWith(400)
     expect(res.json.mock.calls[0][0].code).toBe('INVALID_SCHEDULE')
-    expect(prisma.whatsappBotConfig.upsert).not.toHaveBeenCalled()
+    expect(prisma.whatsappBotConfig.create).not.toHaveBeenCalled()
   })
 
   it('una franja mal cargada o un tope negativo: 400', async () => {
@@ -88,7 +93,7 @@ describe('PUT /whatsapp/bot (horario, retiro y tope)', () => {
 
   it('sin los campos nuevos (un cliente viejo) no pisa lo guardado', async () => {
     await save({})
-    const { update } = prisma.whatsappBotConfig.upsert.mock.calls[0][0]
+    const update = savedData()
     for (const k of ['scheduleMode', 'schedule', 'outOfHoursMessage', 'stopOnHumanReply', 'monthlyCostCapUsd']) expect(update).not.toHaveProperty(k)
   })
 })
@@ -107,14 +112,14 @@ describe('POST /whatsapp/bot/test', () => {
   })
 
   it('sin modelo en el formulario usa el guardado', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ model: 'haiku-4-5' })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ model: 'haiku-4-5' })
     generateBotReply.mockResolvedValue({ replyText: 'Hola' })
     await bot.testBotConfig(req({ body: body() }), makeRes(), jest.fn())
     expect(generateBotReply.mock.calls[0][0].config.model).toBe('haiku-4-5')
   })
 
   it('con el tope del mes alcanzado, la prueba no se corre (es plata real)', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ model: 'haiku-5-5', monthlyCostCapUsd: '2.00' })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ model: 'haiku-5-5', monthlyCostCapUsd: '2.00' })
     monthlyUsage.mockResolvedValue({ cost: { total: 2.4 } })
     const res = makeRes()
     await bot.testBotConfig(req({ body: body() }), res, jest.fn())
@@ -124,7 +129,7 @@ describe('POST /whatsapp/bot/test', () => {
   })
 
   it('sin config guardada, el modelo por defecto', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(null)
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(null)
     generateBotReply.mockResolvedValue({ replyText: 'Hola' })
     await bot.testBotConfig(req({ body: body({ model: 'cualquiera' }) }), makeRes(), jest.fn())
     expect(generateBotReply.mock.calls[0][0].config.model).toBe('haiku-5-5')
@@ -133,7 +138,7 @@ describe('POST /whatsapp/bot/test', () => {
 
 describe('GET /whatsapp/bot/models', () => {
   it('catálogo cotizado con el perfil real del bot y el modelo guardado', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ model: 'haiku-4-5' })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ model: 'haiku-4-5' })
     replyProfile.mockResolvedValue({ profile: { inputTokens: 1000, outputTokens: 100, cacheWriteTokens: 0, cacheReadTokens: 0 }, source: 'real', sampleSize: 40 })
     const res = makeRes()
     await bot.getBotModels(req(), res, jest.fn())
@@ -145,7 +150,7 @@ describe('GET /whatsapp/bot/models', () => {
   })
 
   it('sin config guardada: el modelo por defecto', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue(null)
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue(null)
     replyProfile.mockResolvedValue({ profile: { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 }, source: 'default', sampleSize: 0 })
     const res = makeRes()
     await bot.getBotModels(req(), res, jest.fn())
@@ -159,8 +164,9 @@ describe('GET /whatsapp/bot/usage', () => {
     estimateMetaCost.mockResolvedValue({ totalUsd: 2 })
     const res = makeRes()
     await bot.getBotUsage(req({ query: { month: '2026-11' } }), res, jest.fn())
-    expect(monthlyUsage).toHaveBeenCalledWith(9, '2026-11')
-    expect(estimateMetaCost).toHaveBeenCalledWith(9, '2026-11')
+    expect(monthlyUsage).toHaveBeenCalledWith(9, '2026-11', { projectId: null })
+    // Los números de Ventas (ámbito del router, lib/whatsappScope.js).
+    expect(estimateMetaCost).toHaveBeenCalledWith(9, '2026-11', { projectId: null })
     expect(res.json.mock.calls[0][0]).toEqual({ month: '2026-11', ai: { month: '2026-11', cost: { total: 1 } }, meta: { totalUsd: 2 }, budget: null })
     expect(getTokenBudget).not.toHaveBeenCalled()
   })

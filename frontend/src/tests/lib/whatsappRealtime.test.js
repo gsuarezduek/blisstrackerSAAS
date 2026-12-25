@@ -43,3 +43,14 @@ describe('reacciones: removeMessages / applyReactionResult', () => {
     expect(applyReactionResult(prev, { reaction: null, removedIds: [5] }).map(m => m.id)).toEqual([1])
   })
 })
+
+describe('isOtherScope', () => {
+  test('Ventas descarta los eventos del WhatsApp de un proyecto, y al revés', async () => {
+    const { isOtherScope } = await import('../../lib/whatsappRealtime')
+    expect(isOtherScope({ conversationId: 1, projectId: null })).toBe(false)
+    expect(isOtherScope({ conversationId: 1 })).toBe(false) // evento sin ámbito = Ventas
+    expect(isOtherScope({ conversationId: 1, projectId: 7 })).toBe(true)
+    expect(isOtherScope({ conversationId: 1, projectId: 7 }, 7)).toBe(false)
+    expect(isOtherScope({ conversationId: 1, projectId: null }, 7)).toBe(true)
+  })
+})

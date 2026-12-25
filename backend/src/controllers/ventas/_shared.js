@@ -1,5 +1,6 @@
 // Helpers compartidos por los controllers del módulo Ventas (CRM).
 const prisma = require('../../lib/prisma')
+const { activeAccount, conversationScopeWhere } = require('../../lib/whatsappScope')
 const { ACTIVE_LEAD_STATUS_KEYS } = require('../../lib/salesCatalog')
 const { isConversationUnread, lastUnreadableMessageIds } = require('../../lib/whatsappRead')
 
@@ -83,11 +84,12 @@ async function attachWhatsappStatus(leads, workspaceId) {
   const contactIds = [...new Set(leads.map(l => l.primaryContactId).filter(Boolean))]
   if (contactIds.length === 0) return leads.map(l => ({ ...l, whatsapp: EMPTY }))
 
-  const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId }, select: { id: true } })
+  // El WhatsApp de Ventas (lib/whatsappScope.js): el de un proyecto no tiene leads.
+  const account = await activeAccount(workspaceId, null, { select: { id: true } })
   if (!account) return leads.map(l => ({ ...l, whatsapp: EMPTY }))
 
   const conversations = await prisma.whatsappConversation.findMany({
-    where: { workspaceId, contactId: { in: contactIds } },
+    where: { ...conversationScopeWhere(workspaceId, null), contactId: { in: contactIds } },
     select: {
       id: true,
       contactId: true,

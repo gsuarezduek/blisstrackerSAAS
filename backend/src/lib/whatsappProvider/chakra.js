@@ -318,6 +318,10 @@ function parseMetaRawFormat(payload) {
   const value = change?.value
   if (!value) return null
   const wabaId = entry.id
+  // Qué número del WABA recibió el evento: un WABA puede tener varios números
+  // (cada uno, una cuenta nuestra de otro ámbito). Es la clave con la que el
+  // webhook resuelve la cuenta; `wabaId` queda de respaldo.
+  const phoneNumberId = value.metadata?.phone_number_id ? String(value.metadata.phone_number_id) : null
 
   const message = value.messages?.[0]
   if (message) {
@@ -326,6 +330,7 @@ function parseMetaRawFormat(payload) {
     return {
       kind: 'message',
       wabaId,
+      phoneNumberId,
       waMessageId: message.id,
       from: message.from,
       contactName: contact?.profile?.name || null,
@@ -355,6 +360,7 @@ function parseMetaRawFormat(payload) {
     return {
       kind: 'status',
       wabaId,
+      phoneNumberId,
       waMessageId: status.id,
       status: status.status, // sent | delivered | read | failed
       timestamp: status.timestamp,
@@ -376,6 +382,7 @@ function parseMetaRawFormat(payload) {
     return {
       kind: 'message_echo',
       wabaId,
+      phoneNumberId,
       waMessageId: echo.id,
       to: echo.to,
       type: echo.type,

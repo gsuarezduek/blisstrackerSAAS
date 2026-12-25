@@ -106,14 +106,21 @@ const MESSAGE_SELECT = {
   conversation: { select: { accountId: true, attributionSource: true, attributedAt: true } },
 }
 
-/** Estimación de un workspace (opcionalmente de una sola cuenta) en un mes YYYY-MM. */
-async function estimateMetaCost(workspaceId, month, { accountId = null } = {}) {
+/**
+ * Estimación de un workspace en un mes YYYY-MM: de una sola cuenta
+ * (`accountId`), de los números de un ámbito (`projectId`: null = Ventas, ver
+ * lib/whatsappScope.js) o, sin ninguno de los dos, de todo el workspace.
+ */
+async function estimateMetaCost(workspaceId, month, { accountId = null, projectId } = {}) {
   const { start, end } = monthRange(month)
+  const conversationFilter = accountId
+    ? { conversation: { accountId } }
+    : projectId !== undefined ? { conversation: { account: { projectId } } } : {}
   const [messages, { rates, ratesDate, configured }] = await Promise.all([
     prisma.whatsappMessage.findMany({
       where: {
         workspaceId, direction: 'out', createdAt: { gte: start, lte: end },
-        ...(accountId ? { conversation: { accountId } } : {}),
+        ...conversationFilter,
       },
       select: MESSAGE_SELECT,
     }),

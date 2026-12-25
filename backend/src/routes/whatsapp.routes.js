@@ -3,6 +3,7 @@ const multer  = require('multer')
 const { auth } = require('../middleware/auth')
 const { resolveWorkspace, salesGuard, workspaceAdminOnly } = require('../middleware/workspace')
 const { requireFeatureFlag } = require('../lib/featureFlags')
+const { salesWhatsappScope } = require('../middleware/whatsappScope')
 
 const account = require('../controllers/whatsapp/account.controller')
 const conversations = require('../controllers/whatsapp/conversations.controller')
@@ -38,6 +39,9 @@ router.use(auth)
 router.use(resolveWorkspace)
 router.use(salesGuard)
 router.use(requireFeatureFlag('whatsapp'))
+// Ámbito Ventas (projectId null): el número y el bot de la agencia. Ver
+// middleware/whatsappScope.js — deja req.waScope con la cuenta activa.
+router.use(salesWhatsappScope)
 
 // Conectar/desconectar quedan solo para admin/owner: son credenciales sensibles
 // del BSP, no una acción operativa del día a día del equipo comercial.

@@ -103,7 +103,8 @@ describe('checkAccount', () => {
 
     expect(prisma.whatsappAccount.update.mock.calls[0][0].data).toEqual({ webhookHealth: 'unconfirmed', webhookHealthSince: NOW })
     expect(emitTo).toHaveBeenCalledWith('workspace:9', 'whatsapp:health', expect.objectContaining({ webhookHealth: 'unconfirmed' }))
-    expect(prisma.workspaceMember.findMany.mock.calls[0][0].where).toEqual({ workspaceId: 9, active: true, role: { in: ['admin', 'owner'] } })
+    // Número de Ventas: solo admins y owners (el de un proyecto suma a su equipo).
+    expect(prisma.workspaceMember.findMany.mock.calls[0][0].where).toEqual({ workspaceId: 9, active: true, OR: [{ role: { in: ['admin', 'owner'] } }] })
     const { data } = prisma.notification.createMany.mock.calls[0][0]
     expect(data.map(n => n.userId)).toEqual([1, 2])
     expect(data[0]).toMatchObject({ workspaceId: 9, type: 'WHATSAPP_CONNECTION' })

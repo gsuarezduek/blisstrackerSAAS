@@ -42,3 +42,12 @@ export function applyReactionResult(prev, { reaction, removedIds } = {}) {
 export function postReaction(conversationId, messageId, emoji) {
   return api.post(`/whatsapp/conversations/${conversationId}/messages/${messageId}/reaction`, { emoji })
 }
+
+/**
+ * Los eventos `whatsapp:*` van a todo el workspace y traen `projectId`: el ámbito
+ * del número (null = Ventas, ver backend/src/lib/whatsappScope.js). Una pantalla
+ * de Ventas descarta los de un proyecto, y al revés.
+ */
+export function isOtherScope(payload, projectId = null) {
+  return (payload?.projectId ?? null) !== (projectId ?? null)
+}

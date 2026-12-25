@@ -3,6 +3,7 @@ const { stripRefCode } = require('../lib/whatsappAttribution')
 const { createMessage } = require('../lib/claude')
 const { getProvider, decryptAccount } = require('../lib/whatsappProvider')
 const { emitTo } = require('../lib/socket')
+const { isSalesScope, findBotConfig } = require('../lib/whatsappScope')
 const { ACTIVE_LEAD_STATUS_KEYS } = require('../lib/salesCatalog')
 const { logLeadEvent } = require('../controllers/ventas/_shared')
 const { buildKnowledgeBlock } = require('./whatsappBotDocument.service')
@@ -151,12 +152,14 @@ function addSpend(spend, msg) {
  * pensamiento de Sonnet/Opus consume `max_tokens`); un JSON fuera del formato,
  * una vez igual.
  */
-async function callClaude({ workspaceId, system, messages, model = DEFAULT_BOT_MODEL, source = 'whatsapp_bot', spend = null }) {
+async function callClaude({ workspaceId, projectId = null, system, messages, model = DEFAULT_BOT_MODEL, source = 'whatsapp_bot', spend = null }) {
   try {
     let maxTokens
     for (let attempt = 0; attempt < 2; attempt++) {
       const { params, requestOptions } = botRequest(model, { system, messages, format: REPLY_FORMAT }, { maxTokens })
-      const msg = await createMessage(params, { workspaceId, source, enforceBudget: true, requestOptions })
+      // El consumo se imputa al ámbito (AiTokenLog.projectId): el tope y el
+      // consumo del mes de cada bot se cuentan por separado.
+      const msg = await createMessage(params, { workspaceId, projectId, source, enforceBudget: true, requestOptions })
       addSpend(spend, msg)
 
       if (msg.stop_reason === 'refusal') {
@@ -215,7 +218,7 @@ function handoffFor(config, call) {
  *     matchea, se reintenta una vez pidiendo reformular; si el reintento
  *     también falla (o la llamada de reintento falla), handoff.
  */
-async function generateBotReply({ workspaceId, config, transcript, contact, lastClientMessage, conversationNote = null, source = 'whatsapp_bot' }) {
+async function generateBotReply({ workspaceId, projectId = null, config, transcript, contact, lastClientMessage, conversationNote = null, source = 'whatsapp_bot' }) {
   const spend = newSpend()
   const withSpend = (result) => (result ? { ...result, usage: spend } : result)
 
@@ -230,7 +233,7 @@ async function generateBotReply({ workspaceId, config, transcript, contact, last
     })
   }
   const model = isBotModel(config.model) ? config.model : DEFAULT_BOT_MODEL
-  const call = (msgs) => callClaude({ workspaceId, system, messages: msgs, model, source, spend })
+  const call = (msgs) => callClaude({ workspaceId, projectId, system, messages: msgs, model, source, spend })
 
   let contextLine = ''
   if (contact) {
@@ -240,8 +243,10 @@ async function generateBotReply({ workspaceId, config, transcript, contact, last
     contextLine = `Contexto: estás hablando con ${contact.name}${company?.name ? ` de ${company.name}` : ''}.`
   }
 
-  const servicesBlock = await buildServicesBlock(workspaceId)
-  const knowledgeBlock = await buildKnowledgeBlock(workspaceId)
+  // El catálogo de servicios es el de la agencia: solo lo ofrece el bot de Ventas.
+  // El de un proyecto habla por el cliente, con su propia base de conocimiento.
+  const servicesBlock = isSalesScope(projectId) ? await buildServicesBlock(workspaceId) : ''
+  const knowledgeBlock = await buildKnowledgeBlock(workspaceId, projectId)
   const securityBlock = buildSecurityBlock(config.blockedWords, config.escalationWords)
   const examplesBlock = buildExamplesBlock(config.examples)
   // Bloque ESTÁTICO (idéntico entre mensajes de cualquier conversación del mismo
@@ -375,15 +380,43 @@ async function applyLeadInsights({ insights, contact, leadId, workspaceId }) {
 }
 
 /**
+ * En un proyecto no hay lead ni contacto del CRM: lo que el bot detectó (rubro,
+ * web, email, resumen) queda en la conversación (`botInsights`). Mismo criterio
+ * que applyLeadInsights: un dato ya guardado no se pisa; el resumen sí, porque
+ * es el último estado de la charla. Best-effort.
+ */
+async function saveConversationInsights({ conversationId, insights }) {
+  if (!insights) return
+  try {
+    const found = {
+      industry: cleanInsightValue(insights.industry)?.slice(0, 200),
+      website: cleanInsightValue(insights.website)?.slice(0, 300),
+      contactEmail: cleanInsightValue(insights.contactEmail)?.slice(0, 200),
+      summary: cleanInsightValue(insights.summary)?.slice(0, 500),
+    }
+    if (!Object.values(found).some(Boolean)) return
+    const current = await prisma.whatsappConversation.findUnique({ where: { id: conversationId }, select: { botInsights: true } })
+    const saved = current?.botInsights && typeof current.botInsights === 'object' ? current.botInsights : {}
+    const next = { ...saved }
+    for (const key of ['industry', 'website', 'contactEmail']) if (found[key] && !saved[key]) next[key] = found[key]
+    if (found.summary) next.summary = found.summary
+    next.updatedAt = new Date().toISOString()
+    await prisma.whatsappConversation.update({ where: { id: conversationId }, data: { botInsights: next } })
+  } catch (err) {
+    console.error('[WhatsApp Bot] Error guardando lo que detectó el bot en la conversación:', err.message)
+  }
+}
+
+/**
  * Avisa que el bot pasó la conversación a un humano (baja confianza o
  * escalationWords) — mismo aviso que un mensaje entrante (WHATSAPP_MESSAGE, ver
  * services/whatsappNotify.service.js): al responsable si lo hay, si no a todo
  * Ventas, y reemplaza el aviso sin leer de ese chat en vez de sumar otro.
  * Best-effort: nunca debe romper el flujo del bot.
  */
-async function notifyEscalation({ workspaceId, contact, conversation, reason }) {
+async function notifyEscalation({ workspaceId, projectId = null, contact, conversation, reason }) {
   try {
-    const lead = contact
+    const lead = contact && isSalesScope(projectId)
       ? await prisma.lead.findFirst({
           where: { workspaceId, primaryContactId: contact.id, status: { in: ACTIVE_LEAD_STATUS_KEYS } },
           select: { id: true, ownerId: true },
@@ -391,7 +424,7 @@ async function notifyEscalation({ workspaceId, contact, conversation, reason }) 
       : null
     const contactLabel = contact?.name || conversation.contactName || conversation.phoneE164
     await notifyWhatsappConversation({
-      workspaceId, conversation, lead,
+      workspaceId, projectId, conversation, lead,
       message: `El bot pasó a un humano la conversación con ${contactLabel}: ${reason || 'necesita atención'}`,
     })
   } catch (err) {
@@ -446,7 +479,7 @@ async function sendBotText({ account, conversationId, phoneE164, text }) {
     },
   })
   await prisma.whatsappConversation.update({ where: { id: conversationId }, data: { lastMessageAt: new Date() } })
-  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId, messageId: message.id })
+  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId, projectId: account.projectId ?? null, messageId: message.id })
   return message
 }
 
@@ -456,7 +489,8 @@ async function sendBotText({ account, conversationId, phoneE164, text }) {
  * el procesamiento del mensaje entrante, que ya se guardó antes de esta llamada.
  *
  * Condiciones para responder (todas):
- *  - El workspace tiene WhatsappBotConfig.enabled = true (interruptor maestro).
+ *  - El bot del ámbito (Ventas o el proyecto de la cuenta) tiene
+ *    WhatsappBotConfig.enabled = true (interruptor maestro).
  *  - La conversación puntual no fue tomada por un humano (botEnabled = true).
  *  - Si WhatsappBotConfig.onlyNewConversations = true, nadie del equipo
  *    (desde la app o desde el celular, ver humanAlreadyReplied) mandó un
@@ -479,7 +513,8 @@ async function sendBotText({ account, conversationId, phoneE164, text }) {
  * responsable — el bot deja de responder ahí hasta que alguien lo reactive.
  */
 async function maybeRespondWithBot({ account, conversation, contact }) {
-  const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: account.workspaceId } })
+  const projectId = account.projectId ?? null
+  const config = await findBotConfig(account.workspaceId, projectId)
   if (!config?.enabled) return
 
   const fresh = await prisma.whatsappConversation.findUnique({
@@ -496,9 +531,9 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
   // Tope mensual en USD: llegado, el bot no responde (los mensajes quedan para
   // el equipo, que igual recibe el aviso de cada mensaje entrante) y se avisa
   // una vez por mes.
-  const cap = await rules.capStatus(config, account.workspaceId)
+  const cap = await rules.capStatus(config, account.workspaceId, { projectId })
   if (cap.reached) {
-    await rules.notifyCapReached({ workspaceId: account.workspaceId, configId: config.id, capUsd: cap.capUsd, month: cap.month })
+    await rules.notifyCapReached({ workspaceId: account.workspaceId, projectId, configId: config.id, capUsd: cap.capUsd, month: cap.month })
     return
   }
 
@@ -514,7 +549,7 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
   const transcript = buildTranscript(history)
   const lastClientMessage = [...history].reverse().find(m => m.direction === 'in')?.content || ''
 
-  const result = await generateBotReply({ workspaceId: account.workspaceId, config, transcript, contact, lastClientMessage, conversationNote: fresh.botNote })
+  const result = await generateBotReply({ workspaceId: account.workspaceId, projectId, config, transcript, contact, lastClientMessage, conversationNote: fresh.botNote })
   if (!result?.replyText) return
 
   // Re-chequeo justo antes de mandar (la generación tarda unos segundos) —
@@ -540,14 +575,15 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
 
   if (result.escalate) {
     await prisma.whatsappConversation.update({ where: { id: conversation.id }, data: { botEnabled: false, botStoppedReason: 'escalation', botNote: null } })
-    emitTo(`workspace:${account.workspaceId}`, 'whatsapp:bot', { conversationId: conversation.id, botEnabled: false, agentControl: null, agentControlName: null, botStoppedReason: 'escalation', botNote: null })
-    await notifyEscalation({ workspaceId: account.workspaceId, contact, conversation: { ...fresh, id: conversation.id, contactName: conversation.contactName }, reason: result.escalateReason })
+    emitTo(`workspace:${account.workspaceId}`, 'whatsapp:bot', { conversationId: conversation.id, projectId, botEnabled: false, agentControl: null, agentControlName: null, botStoppedReason: 'escalation', botNote: null })
+    await notifyEscalation({ workspaceId: account.workspaceId, projectId, contact, conversation: { ...fresh, id: conversation.id, contactName: conversation.contactName }, reason: result.escalateReason })
     // Log independiente de si hay Lead asociado — fuente de verdad del panel
     // de calidad (revisar casos reales de escalamiento, no solo lo que quedó
     // en el timeline de un lead puntual). Best-effort: no debe romper el flujo.
     await prisma.whatsappBotEscalation.create({
       data: {
         workspaceId: account.workspaceId,
+        projectId,
         conversationId: conversation.id,
         trigger: result.escalateTrigger || 'confidence',
         reason: result.escalateReason || null,
@@ -556,7 +592,10 @@ async function maybeRespondWithBot({ account, conversation, contact }) {
     }).catch(err => console.error('[WhatsApp Bot] Error logueando escalamiento:', err.message))
   }
 
-  if (contact) {
+  // Lo que aprendió el bot: en Ventas, a la ficha del lead; en un proyecto, a la conversación.
+  if (!isSalesScope(projectId)) {
+    await saveConversationInsights({ conversationId: conversation.id, insights: result.insights })
+  } else if (contact) {
     const lead = await prisma.lead.findFirst({
       where: { workspaceId: account.workspaceId, primaryContactId: contact.id, status: { in: ACTIVE_LEAD_STATUS_KEYS } },
       select: { id: true },
@@ -586,9 +625,9 @@ const ESCALATIONS_PAGE_SIZE = 50
  * para revisar patrones recientes) — si hiciera falta historial completo más
  * adelante, se le suma cursor/skip.
  */
-async function listEscalations(workspaceId) {
+async function listEscalations(workspaceId, projectId = null) {
   return prisma.whatsappBotEscalation.findMany({
-    where: { workspaceId },
+    where: { workspaceId, projectId },
     orderBy: { createdAt: 'desc' },
     take: ESCALATIONS_PAGE_SIZE,
     select: {
@@ -652,7 +691,7 @@ async function handleOutOfHours({ account, conversation, config, tz, now }) {
  * Sin espera configurada, o sin agentes, responde como siempre.
  */
 async function handleInboundForBot({ account, conversation, contact }) {
-  const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: account.workspaceId } })
+  const config = await findBotConfig(account.workspaceId, account.projectId ?? null)
   if (!config?.enabled) return
 
   if (config.scheduleMode === 'hours') {
@@ -704,13 +743,15 @@ async function runDueBotReplies(now = new Date()) {
 
   let responded = 0
   const configs = new Map()
-  const configFor = async (workspaceId) => {
-    if (!configs.has(workspaceId)) {
-      const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId } })
+  // Config por ámbito (Ventas o un proyecto), una lectura por ámbito en la corrida.
+  const configFor = async (workspaceId, projectId) => {
+    const key = `${workspaceId}:${projectId ?? 'ventas'}`
+    if (!configs.has(key)) {
+      const config = await findBotConfig(workspaceId, projectId)
       const tz = config?.scheduleMode === 'hours' ? await rules.workspaceTimezone(workspaceId) : null
-      configs.set(workspaceId, { config, tz })
+      configs.set(key, { config, tz })
     }
-    return configs.get(workspaceId)
+    return configs.get(key)
   }
   for (const { id, botReplyDueAt } of due) {
     try {
@@ -725,8 +766,10 @@ async function runDueBotReplies(now = new Date()) {
         include: { account: true, contact: true },
       })
       if (!conversation?.account || !conversation.botEnabled || conversation.isBlocked) continue
+      // Número desconectado: no hay por dónde responder.
+      if (conversation.account.status === 'disconnected') continue
 
-      const { config, tz } = await configFor(conversation.account.workspaceId)
+      const { config, tz } = await configFor(conversation.account.workspaceId, conversation.account.projectId ?? null)
       if (!config?.enabled) continue
       if (!rules.isWithinSchedule(config, now, tz)) {
         const opensAt = rules.nextOpening(config, now, tz)
@@ -751,4 +794,4 @@ async function runDueBotReplies(now = new Date()) {
   return { due: due.length, responded }
 }
 
-module.exports = { maybeRespondWithBot, handleInboundForBot, runDueBotReplies, humanAlreadyReplied, MAX_AGENT_WAIT_MINS, generateBotReply, findMatch, buildTranscript, buildExamplesBlock, listEscalations, DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE, REPLY_SCHEMA }
+module.exports = { maybeRespondWithBot, handleInboundForBot, runDueBotReplies, humanAlreadyReplied, saveConversationInsights, MAX_AGENT_WAIT_MINS, generateBotReply, findMatch, buildTranscript, buildExamplesBlock, listEscalations, DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE, REPLY_SCHEMA }

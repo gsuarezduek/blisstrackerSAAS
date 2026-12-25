@@ -36,7 +36,7 @@ function truncate(text, maxChars) {
  * red) — el caller lo captura y cae al truncado crudo como fallback, nunca
  * debe romper la subida del documento.
  */
-async function summarizeText(workspaceId, rawText) {
+async function summarizeText(workspaceId, rawText, projectId = null) {
   const input = rawText.length > MAX_SUMMARY_INPUT_CHARS ? rawText.slice(0, MAX_SUMMARY_INPUT_CHARS) : rawText
   const msg = await createMessage({
     model: SUMMARY_MODEL,
@@ -45,7 +45,7 @@ async function summarizeText(workspaceId, rawText) {
       role: 'user',
       content: `Resumí el siguiente documento en como máximo ${MAX_CHARS_PER_DOC} caracteres, preservando la información más útil para que un bot responda preguntas de clientes por WhatsApp (servicios ofrecidos, precios, políticas, horarios, preguntas frecuentes, datos de contacto). Devolvé SOLO el resumen en texto plano, sin comentarios ni encabezados tipo "Resumen:".\n\n--- Documento ---\n${input}`,
     }],
-  }, { workspaceId, source: 'whatsapp_bot_document', enforceBudget: true })
+  }, { workspaceId, projectId, source: 'whatsapp_bot_document', enforceBudget: true })
   return msg.content.find(b => b.type === 'text')?.text?.trim() || null
 }
 
@@ -68,7 +68,9 @@ function buildTextResult(raw, summary) {
  * guarda (para que el admin vea qué subió) pero con `status:'error'` — nunca
  * rompe la subida en sí. Devuelve la fila creada.
  */
-async function uploadDocument({ workspaceId, uploadedById, buffer, originalName }) {
+// `projectId`: ámbito del bot (lib/whatsappScope.js), null = Ventas. Documentos,
+// tope de cantidad y base de conocimiento son de cada ámbito.
+async function uploadDocument({ workspaceId, projectId = null, uploadedById, buffer, originalName }) {
   const declaredExt = (path.extname(originalName || '').slice(1) || '').toLowerCase()
   const kind = detectDocumentType(buffer, declaredExt)
   if (!kind) {
@@ -85,7 +87,7 @@ async function uploadDocument({ workspaceId, uploadedById, buffer, originalName 
   }
 
   const maxCount = await getSetting('whatsappBotDocumentMaxCount')
-  const currentCount = await prisma.whatsappBotDocument.count({ where: { workspaceId } })
+  const currentCount = await prisma.whatsappBotDocument.count({ where: { workspaceId, projectId } })
   if (currentCount >= maxCount) {
     const err = new Error(`Ya hay ${maxCount} documentos cargados (el máximo). Eliminá alguno antes de subir otro.`)
     err.status = 400
@@ -106,7 +108,7 @@ async function uploadDocument({ workspaceId, uploadedById, buffer, originalName 
     let summary = null
     if (raw.length > MAX_CHARS_PER_DOC) {
       try {
-        summary = await summarizeText(workspaceId, raw)
+        summary = await summarizeText(workspaceId, raw, projectId)
       } catch (err) {
         console.error('[WhatsApp Bot] Error resumiendo documento con IA, cae a truncado crudo:', err.message)
       }
@@ -125,6 +127,7 @@ async function uploadDocument({ workspaceId, uploadedById, buffer, originalName 
   return prisma.whatsappBotDocument.create({
     data: {
       workspaceId,
+      projectId,
       uploadedById,
       fileName: (originalName || 'documento').slice(0, 200),
       mimeType,
@@ -148,16 +151,16 @@ const DOCUMENT_LIST_SELECT = {
   charCount: true, truncated: true, summarized: true, status: true, errorMsg: true, createdAt: true,
 }
 
-async function listDocuments(workspaceId) {
+async function listDocuments(workspaceId, projectId = null) {
   return prisma.whatsappBotDocument.findMany({
-    where: { workspaceId },
+    where: { workspaceId, projectId },
     select: DOCUMENT_LIST_SELECT,
     orderBy: { createdAt: 'desc' },
   })
 }
 
-async function deleteDocument(workspaceId, id) {
-  const doc = await prisma.whatsappBotDocument.findFirst({ where: { id: Number(id), workspaceId } })
+async function deleteDocument(workspaceId, id, projectId = null) {
+  const doc = await prisma.whatsappBotDocument.findFirst({ where: { id: Number(id), workspaceId, projectId } })
   if (!doc) return null
   if (doc.objectKey) await objectStorage.deleteObject(doc.objectKey)
   await prisma.whatsappBotDocument.delete({ where: { id: doc.id } })
@@ -167,14 +170,14 @@ async function deleteDocument(workspaceId, id) {
 /**
  * Arma el bloque de "base de conocimiento" para el system prompt del bot,
  * concatenando el texto ya extraído de todos los documentos `status:'ready'`
- * del workspace, con un tope TOTAL agregado (además del tope por documento ya
+ * del ámbito (Ventas o el proyecto), con un tope TOTAL agregado (además del tope por documento ya
  * aplicado al subir) para no descontrolar el costo por mensaje aunque haya
  * varios documentos grandes. Devuelve '' si no hay documentos — el caller lo
  * concatena condicionalmente, igual que servicesBlock.
  */
-async function buildKnowledgeBlock(workspaceId) {
+async function buildKnowledgeBlock(workspaceId, projectId = null) {
   const docs = await prisma.whatsappBotDocument.findMany({
-    where: { workspaceId, status: 'ready' },
+    where: { workspaceId, projectId, status: 'ready' },
     select: { fileName: true, extractedText: true },
     orderBy: { createdAt: 'asc' },
   })

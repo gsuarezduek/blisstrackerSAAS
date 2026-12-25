@@ -3,7 +3,7 @@ import api from '../../api/client'
 import { useFeatureFlag } from '../../hooks/useFeatureFlag'
 import useMembers from '../../hooks/useMembers'
 import { connectSocket } from '../../lib/socket'
-import { fetchLatestMessages, mergeMessages, removeMessages, applyReactionResult, postReaction } from '../../lib/whatsappRealtime'
+import { fetchLatestMessages, mergeMessages, removeMessages, applyReactionResult, postReaction, isOtherScope } from '../../lib/whatsappRealtime'
 import WhatsappMessageList from './WhatsappMessageList'
 import WhatsappMessageInput from './WhatsappMessageInput'
 import WhatsappBotToggle from './WhatsappBotToggle'
@@ -144,7 +144,9 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
     if (!socket) return
 
     // El evento trae solo ids (ver lib/whatsappRealtime.js): el mensaje se pide.
-    function onMessage({ conversationId }) {
+    function onMessage(payload) {
+      if (isOtherScope(payload)) return // el WhatsApp de un proyecto
+      const { conversationId } = payload
       if (conversationId !== conversationIdRef.current) return
       fetchLatestMessages(conversationId)
         .then(latest => {
@@ -156,14 +158,20 @@ export default function WhatsappLeadCard({ leadId, lead, onChanged }) {
         api.post(`/whatsapp/conversations/${conversationId}/read`).catch(() => {})
       }
     }
-    function onStatus({ waMessageId, status }) {
+    function onStatus(payload) {
+      if (isOtherScope(payload)) return
+      const { waMessageId, status } = payload
       setMessages(prev => prev.map(m => (m.waMessageId === waMessageId ? { ...m, status } : m)))
     }
     // Reacciones reemplazadas o sacadas (ver lib/whatsappReactions.js).
-    function onRemoved({ conversationId, messageIds }) {
+    function onRemoved(payload) {
+      if (isOtherScope(payload)) return
+      const { conversationId, messageIds } = payload
       if (conversationId === conversationIdRef.current) setMessages(prev => removeMessages(prev, messageIds))
     }
-    function onBot({ conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote }) {
+    function onBot(payload) {
+      if (isOtherScope(payload)) return
+      const { conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote } = payload
       if (conversationId !== conversationIdRef.current) return
       setConversation(c => (c ? {
         ...c, botEnabled, agentControl: agentControl ?? null, agentControlName: agentControlName ?? null,

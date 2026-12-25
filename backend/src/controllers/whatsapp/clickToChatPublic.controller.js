@@ -1,4 +1,5 @@
 const prisma = require('../../lib/prisma')
+const { activeAccount } = require('../../lib/whatsappScope')
 const { isFlagEnabledForWorkspace } = require('../../lib/featureFlags')
 const { normalizeClickParams, hostOf } = require('../../lib/whatsappAttribution')
 const { recordClick, buildWhatsappUrl } = require('../../services/whatsappAttribution.service')
@@ -22,8 +23,8 @@ async function resolveTarget(slug) {
   const flag = await prisma.featureFlag.findUnique({ where: { key: 'whatsapp' } })
   const disabledKeys = JSON.parse(workspace.disabledFeatureKeys ?? '[]')
   if (!isFlagEnabledForWorkspace(flag, workspace.id, disabledKeys)) return null
-  const account = await prisma.whatsappAccount.findFirst({
-    where: { workspaceId: workspace.id },
+  // El link de seguimiento es del número de Ventas (lib/whatsappScope.js).
+  const account = await activeAccount(workspace.id, null, {
     select: { id: true, displayPhoneNumber: true, clickToChatPhone: true, clickToChatMessage: true },
   })
   if (!account) return null

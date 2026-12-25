@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { DISCONNECTED, scopeRecipientIds } = require('../lib/whatsappScope')
 const { emitTo } = require('../lib/socket')
 const { isDisconnectEvent, isReconnectEvent, disconnectReasonKey, describeDisconnect } = require('../lib/whatsappDisconnect')
 
@@ -56,6 +57,8 @@ const BAD_SIGNATURE_NOTIFY_AFTER_MS = 15 * MIN
 function healthPayload(account) {
   return {
     accountId: account.id,
+    // Ámbito (lib/whatsappScope.js): cada pantalla descarta lo de otro número.
+    projectId: account.projectId ?? null,
     webhookHealth: account.webhookHealth,
     webhookHealthSince: account.webhookHealthSince,
     lastWebhookAt: account.lastWebhookAt,
@@ -252,13 +255,18 @@ function notificationMessage(account, health) {
 }
 
 /**
- * Campana a los admins y owners activos del workspace y, si viene `email`
+ * Campana a los admins y owners activos del workspace —y, si el número es de un
+ * proyecto, también a su equipo (lib/whatsappScope.js)— y, si viene `email`
  * ({ subject, title, paragraphs, steps, tone? }), también un mail a cada uno. Lo
  * usa también el recordatorio de la app del celular (whatsappAppActivity.service.js).
  */
 async function notifyAccountAdmins(account, { type = 'WHATSAPP_CONNECTION', message, email = null }) {
+  const projectTeam = account.projectId != null ? await scopeRecipientIds(account.workspaceId, account.projectId) : []
   const admins = await prisma.workspaceMember.findMany({
-    where: { workspaceId: account.workspaceId, active: true, role: { in: ['admin', 'owner'] } },
+    where: {
+      workspaceId: account.workspaceId, active: true,
+      OR: [{ role: { in: ['admin', 'owner'] } }, ...(projectTeam.length ? [{ userId: { in: projectTeam } }] : [])],
+    },
     select: email ? { userId: true, user: { select: { email: true, name: true } } } : { userId: true },
   })
   if (admins.length === 0) return
@@ -275,8 +283,9 @@ async function notifyAccountAdmins(account, { type = 'WHATSAPP_CONNECTION', mess
     where: { id: account.workspaceId },
     select: { name: true, slug: true },
   })
-  // Los destinatarios son admins: su Ventas vive en /admin/ventas.
-  const url = workspaceUrl(workspace?.slug, '/admin/ventas?tab=whatsapp')
+  // El de Ventas: los destinatarios son admins y su Ventas vive en /admin/ventas.
+  // El de un proyecto: el módulo WhatsApp (Fase 4 del plan).
+  const url = workspaceUrl(workspace?.slug, account.projectId != null ? `/whatsapp?project=${account.projectId}` : '/admin/ventas?tab=whatsapp')
   for (const { user } of admins) {
     if (!user?.email) continue
     await sendWhatsappAccountAlertEmail(user.email, {
@@ -324,7 +333,8 @@ async function checkAccount(account, now = new Date()) {
 
 /** Cron: todas las cuentas. Cada una aislada — un error no corta las demás. */
 async function checkAllWebhookHealth(now = new Date()) {
-  const accounts = await prisma.whatsappAccount.findMany()
+  // Un número desconectado a mano no recibe nada a propósito: no se vigila.
+  const accounts = await prisma.whatsappAccount.findMany({ where: { status: { not: DISCONNECTED } } })
   for (const account of accounts) {
     try {
       await checkAccount(account, now)

@@ -3,6 +3,7 @@ const { ACTIVE_LEAD_STATUS_KEYS } = require('../../lib/salesCatalog')
 const { logLeadEvent } = require('../ventas/_shared')
 const { syncTemplates: syncTemplatesFromProvider, createTemplateForAccount, sendTemplateToConversation, deleteTemplateForAccount } = require('../../services/whatsappTemplates.service')
 const { assertConversation } = require('./_shared')
+const { isSalesScope, sendingAccountFor } = require('../../lib/whatsappScope')
 
 /**
  * GET /api/whatsapp/templates  ?status=APPROVED
@@ -13,8 +14,11 @@ const { assertConversation } = require('./_shared')
  */
 async function listTemplates(req, res, next) {
   try {
+    // Las del número activo del ámbito: una plantilla es de un número de Meta.
+    const account = req.waScope.account
+    if (!account) return res.json([])
     const templates = await prisma.whatsappTemplate.findMany({
-      where: { workspaceId: req.workspace.id, ...(req.query.status ? { status: req.query.status } : {}) },
+      where: { workspaceId: req.workspace.id, accountId: account.id, ...(req.query.status ? { status: req.query.status } : {}) },
       orderBy: { name: 'asc' },
     })
     res.json(templates)
@@ -29,7 +33,8 @@ async function listTemplates(req, res, next) {
  */
 async function syncTemplates(req, res, next) {
   try {
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    // Las plantillas son del número activo del ámbito (req.waScope).
+    const account = req.waScope.account
     if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
     if (!account.wabaId) return res.status(400).json({ error: 'A la cuenta le falta el WABA ID — completalo desde "Editar".', code: 'WHATSAPP_MISSING_WABA_ID' })
 
@@ -42,7 +47,7 @@ async function syncTemplates(req, res, next) {
       return res.status(502).json({ error: `No se pudieron sincronizar las plantillas: ${detail}` })
     }
 
-    const templates = await prisma.whatsappTemplate.findMany({ where: { workspaceId: req.workspace.id }, orderBy: { name: 'asc' } })
+    const templates = await prisma.whatsappTemplate.findMany({ where: { workspaceId: req.workspace.id, accountId: account.id }, orderBy: { name: 'asc' } })
     res.json({ synced: count, templates })
   } catch (err) { next(err) }
 }
@@ -57,7 +62,8 @@ async function syncTemplates(req, res, next) {
  */
 async function createTemplate(req, res, next) {
   try {
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
+    // Las plantillas son del número activo del ámbito (req.waScope).
+    const account = req.waScope.account
     if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
     if (!account.wabaId) return res.status(400).json({ error: 'A la cuenta le falta el WABA ID — completalo desde "Editar".', code: 'WHATSAPP_MISSING_WABA_ID' })
 
@@ -86,7 +92,7 @@ async function createTemplate(req, res, next) {
 async function deleteTemplate(req, res, next) {
   try {
     const template = await prisma.whatsappTemplate.findFirst({
-      where: { id: Number(req.params.id), workspaceId: req.workspace.id },
+      where: { id: Number(req.params.id), workspaceId: req.workspace.id, account: { projectId: req.waScope.projectId } },
       include: { account: true },
     })
     if (!template) return res.status(404).json({ error: 'Plantilla no encontrada' })
@@ -124,15 +130,15 @@ async function reopenConversation(req, res, next) {
     if (!templateId) return res.status(400).json({ error: 'templateId es obligatorio' })
 
     const conversation = await assertConversation(req)
-    const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id } })
+    // La plantilla y el envío son del número de ESTA conversación: Meta solo
+    // manda una plantilla por el número que la tiene aprobada. Antes se buscaban
+    // por separado ("una" plantilla del workspace y "la" cuenta).
+    const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id, accountId: conversation.accountId } })
     if (!template) return res.status(404).json({ error: 'Plantilla no encontrada' })
     if (template.status !== 'APPROVED') return res.status(400).json({ error: 'Esta plantilla no está aprobada por Meta.' })
 
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId: req.workspace.id } })
-    if (!account) return res.status(400).json({ error: 'No hay ninguna cuenta de WhatsApp conectada', code: 'WHATSAPP_NOT_CONNECTED' })
-    if (!account.pluginId) {
-      return res.status(400).json({ error: 'A la cuenta le falta el Plugin ID — completalo desde "Editar" antes de responder.', code: 'WHATSAPP_MISSING_PLUGIN_ID' })
-    }
+    const { account, error } = await sendingAccountFor(conversation)
+    if (error) return res.status(error.status).json(error.body)
 
     const vars = Array.isArray(variables) ? variables.map(v => String(v ?? '')) : []
     if (vars.length !== template.variableCount) {
@@ -151,7 +157,7 @@ async function reopenConversation(req, res, next) {
       return res.status(502).json({ error: `No se pudo mandar la plantilla: ${detail}`, code: 'WHATSAPP_SEND_FAILED' })
     }
 
-    if (conversation.contactId) {
+    if (conversation.contactId && isSalesScope(req.waScope.projectId)) {
       const lead = await prisma.lead.findFirst({
         where: { workspaceId: req.workspace.id, primaryContactId: conversation.contactId, status: { in: ACTIVE_LEAD_STATUS_KEYS } },
         select: { id: true },

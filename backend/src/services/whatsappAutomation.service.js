@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { activeAccount } = require('../lib/whatsappScope')
 const { enabledWorkspaceIds } = require('../lib/featureFlags')
 const { ACTIVE_LEAD_STATUS_KEYS } = require('../lib/salesCatalog')
 const { MERGE_TOKENS } = require('../lib/whatsappAutomationCatalog')
@@ -81,7 +82,8 @@ async function runRule(rule, workspaceId, account) {
   // isBlocked=false: una conversación marcada como spam no debe reabrirse
   // sola con una plantilla — mismo espíritu que apagar el bot ahí, ver
   // toggleBlock en conversations.controller.js.
-  const conversations = await prisma.whatsappConversation.findMany({ where: { workspaceId, contactId: { in: contactIds }, isBlocked: false } })
+  // Las de ESTE número: una conversación de un número anterior no se reabre por el actual.
+  const conversations = await prisma.whatsappConversation.findMany({ where: { workspaceId, accountId: account.id, contactId: { in: contactIds }, isBlocked: false } })
   const conversationByContact = new Map(conversations.map(c => [c.contactId, c]))
 
   let processed = 0
@@ -142,11 +144,15 @@ async function runWorkspaceAutomations(workspaceId) {
   const rules = await prisma.whatsappAutomationRule.findMany({ where: { workspaceId, active: true }, include: { template: true } })
   if (rules.length === 0) return { sent: 0, failed: 0 }
 
-  const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId } })
+  // El número de Ventas (las automatizaciones son del CRM, lib/whatsappScope.js).
+  const account = await activeAccount(workspaceId, null)
   if (!account || !account.pluginId) return { sent: 0, failed: 0 } // sin cuenta operativa, ningún envío puede salir
 
   let sent = 0, failed = 0
   for (const rule of rules) {
+    // Una plantilla solo sale por el número que la tiene aprobada: la de un
+    // número anterior (ya desconectado) no se puede mandar por el actual.
+    if (rule.template?.accountId !== account.id) continue
     const r = await runRule(rule, workspaceId, account)
     sent += r.sent
     failed += r.failed

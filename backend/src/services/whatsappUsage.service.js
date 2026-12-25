@@ -41,11 +41,12 @@ function aggregateMessages(messages) {
   return { messagesIn, messagesOut, templatesSent, conversationsActive: byConversation.size, avgFirstResponseMins }
 }
 
-// Uso de WhatsApp de UN workspace en un mes — para MetricsTab de Ventas.
-async function computeWorkspaceWhatsappUsage(workspaceId, month) {
+// Uso de WhatsApp de UN workspace en un mes, de los números de un ámbito
+// (`projectId`: null = Ventas, lib/whatsappScope.js) — para MetricsTab de Ventas.
+async function computeWorkspaceWhatsappUsage(workspaceId, month, { projectId = null } = {}) {
   const { start, end } = monthRange(month)
   const messages = await prisma.whatsappMessage.findMany({
-    where: { workspaceId, createdAt: { gte: start, lte: end } },
+    where: { workspaceId, createdAt: { gte: start, lte: end }, conversation: { account: { projectId } } },
     select: { conversationId: true, direction: true, viaTemplate: true, createdAt: true },
     orderBy: { createdAt: 'asc' },
   })
@@ -54,19 +55,28 @@ async function computeWorkspaceWhatsappUsage(workspaceId, month) {
 
 // Uso de WhatsApp de TODOS los workspaces en un mes, en un solo query — para
 // la vista de costo/uso de SuperAdmin (mirror de GET /superadmin/ai-tokens).
+// Cada workspace trae además `accounts`: lo mismo por número (Ventas y cada
+// proyecto tienen el suyo), con `accountId`.
 async function computeAllWorkspacesWhatsappUsage(month) {
   const { start, end } = monthRange(month)
   const messages = await prisma.whatsappMessage.findMany({
     where: { createdAt: { gte: start, lte: end } },
-    select: { workspaceId: true, conversationId: true, direction: true, viaTemplate: true, createdAt: true },
+    select: { workspaceId: true, conversationId: true, direction: true, viaTemplate: true, createdAt: true, conversation: { select: { accountId: true } } },
     orderBy: { createdAt: 'asc' },
   })
   const byWorkspace = new Map()
   for (const m of messages) {
-    if (!byWorkspace.has(m.workspaceId)) byWorkspace.set(m.workspaceId, [])
-    byWorkspace.get(m.workspaceId).push(m)
+    if (!byWorkspace.has(m.workspaceId)) byWorkspace.set(m.workspaceId, new Map())
+    const accounts = byWorkspace.get(m.workspaceId)
+    const accountId = m.conversation?.accountId ?? null
+    if (!accounts.has(accountId)) accounts.set(accountId, [])
+    accounts.get(accountId).push(m)
   }
-  return [...byWorkspace.entries()].map(([workspaceId, msgs]) => ({ workspaceId, ...aggregateMessages(msgs) }))
+  return [...byWorkspace.entries()].map(([workspaceId, accounts]) => ({
+    workspaceId,
+    ...aggregateMessages([...accounts.values()].flat()),
+    accounts: [...accounts.entries()].map(([accountId, msgs]) => ({ accountId, ...aggregateMessages(msgs) })),
+  }))
 }
 
 module.exports = { computeWorkspaceWhatsappUsage, computeAllWorkspacesWhatsappUsage, aggregateMessages, monthRange }

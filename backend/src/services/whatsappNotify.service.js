@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma')
 const { emitTo } = require('../lib/socket')
 const { memberHasModuleAccess } = require('../lib/moduleAccess')
+const { scopeRecipientIds } = require('../lib/whatsappScope')
 
 // Avisos de la campana por chats de WhatsApp sin leer (WHATSAPP_MESSAGE).
 //
@@ -36,18 +37,20 @@ async function salesRecipientIds(workspaceId) {
 /**
  * @param {object} p
  * @param {number} p.workspaceId
+ * @param {number|null} [p.projectId]  ámbito (lib/whatsappScope.js): null = Ventas
  * @param {{ id: number, assignedToId?: number|null }} p.conversation
  * @param {{ id: number, ownerId?: number|null } | null} p.lead  lead activo del contacto, si hay
  * @param {string} p.message  texto autocontenido (quien escribe no es un User)
  * @param {boolean} [p.ownerOnly]  avisar solo si hay responsable (ej. una reacción)
  */
-async function notifyWhatsappConversation({ workspaceId, conversation, lead = null, message, ownerOnly = false }) {
+async function notifyWhatsappConversation({ workspaceId, projectId = null, conversation, lead = null, message, ownerOnly = false }) {
   try {
     const ownerId = conversation.assignedToId || lead?.ownerId || null
     let recipients
     if (ownerId) recipients = [ownerId]
     else if (ownerOnly) return
-    else recipients = await salesRecipientIds(workspaceId)
+    // Sin responsable: Ventas avisa a todo el equipo comercial; un proyecto, a su equipo.
+    else recipients = await scopeRecipientIds(workspaceId, projectId)
     if (recipients.length === 0) return
 
     const existing = await prisma.notification.findMany({

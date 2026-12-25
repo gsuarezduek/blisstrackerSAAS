@@ -3,7 +3,7 @@
 // retiro del bot cuando responde una persona.
 jest.mock('../../src/lib/prisma', () => ({
   workspace:            { findUnique: jest.fn() },
-  whatsappBotConfig:    { findUnique: jest.fn(), updateMany: jest.fn() },
+  whatsappBotConfig:    { findFirst: jest.fn(), updateMany: jest.fn() },
   whatsappConversation: { updateMany: jest.fn() },
   notification:         { createMany: jest.fn() },
 }))
@@ -143,13 +143,13 @@ describe('tope mensual', () => {
 
 describe('stopBotOnHumanReply', () => {
   it('con la regla apagada no toca la conversación', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ stopOnHumanReply: false })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ stopOnHumanReply: false })
     expect(await rules.stopBotOnHumanReply({ workspaceId: 9, conversationId: 3, reason: 'human_reply' })).toBe(false)
     expect(prisma.whatsappConversation.updateMany).not.toHaveBeenCalled()
   })
 
   it('con la regla prendida, el bot se retira con el motivo y se avisa en tiempo real', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ stopOnHumanReply: true })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ stopOnHumanReply: true })
     prisma.whatsappConversation.updateMany.mockResolvedValue({ count: 1 })
     expect(await rules.stopBotOnHumanReply({ workspaceId: 9, conversationId: 3, reason: 'app_echo' })).toBe(true)
     expect(prisma.whatsappConversation.updateMany.mock.calls[0][0]).toEqual({
@@ -160,14 +160,14 @@ describe('stopBotOnHumanReply', () => {
   })
 
   it('si el bot ya no la atendía, no avisa de nuevo', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ stopOnHumanReply: true })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ stopOnHumanReply: true })
     prisma.whatsappConversation.updateMany.mockResolvedValue({ count: 0 })
     expect(await rules.stopBotOnHumanReply({ workspaceId: 9, conversationId: 3, reason: 'human_reply' })).toBe(false)
     expect(emitTo).not.toHaveBeenCalled()
   })
 
   it('un error no rompe el envío', async () => {
-    prisma.whatsappBotConfig.findUnique.mockRejectedValue(new Error('db'))
+    prisma.whatsappBotConfig.findFirst.mockRejectedValue(new Error('db'))
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
     expect(await rules.stopBotOnHumanReply({ workspaceId: 9, conversationId: 3, reason: 'human_reply' })).toBe(false)
     spy.mockRestore()

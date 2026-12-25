@@ -248,7 +248,7 @@ model Workspace {
   whatsappMessages           WhatsappMessage[]
   whatsappConversationReads  WhatsappConversationRead[]
   whatsappMedia              WhatsappMedia[]
-  whatsappBotConfig          WhatsappBotConfig?
+  whatsappBotConfigs         WhatsappBotConfig[]
   whatsappTemplates          WhatsappTemplate[]
   whatsappAutomationRules    WhatsappAutomationRule[]
   whatsappAutomationLogs     WhatsappAutomationLog[]
@@ -810,6 +810,12 @@ model Project {
   monthlyReports           MonthlyReport[]
   reportGenerationLogs     ReportGenerationLog[]
   searchConsoleSnapshots   SearchConsoleSnapshot[]
+  // WhatsApp del proyecto (ámbito, ver lib/whatsappScope.js): su número, la
+  // config del bot, la base de conocimiento y los escalamientos.
+  whatsappAccounts         WhatsappAccount[]
+  whatsappBotConfigs       WhatsappBotConfig[]
+  whatsappBotDocuments     WhatsappBotDocument[]
+  whatsappBotEscalations   WhatsappBotEscalation[]
   domainRatingReadings     DomainRatingReading[]
   seoAiInsights            SeoAiInsight[]
   cannibalReports          CannibalReport[]
@@ -5087,13 +5093,19 @@ model WhatsappAccount {
   id          Int       @id @default(autoincrement())
   workspaceId Int
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  // Ámbito del número (lib/whatsappScope.js): null = Ventas (el número de la
+  // agencia, atado al CRM); un id = el WhatsApp de ese proyecto. Un solo número
+  // activo por ámbito (lo controla account.controller.js, no la base: los
+  // desconectados quedan, con sus conversaciones).
+  projectId   Int?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   provider           String  @default("chakra") // clave del adaptador en lib/whatsappProvider/
-  // Clave GLOBAL (no scoped a workspace) para resolver el workspace destino
-  // cuando llega un webhook sin ningún contexto de sesión — el payload de
-  // Chakra identifica el mensaje por `wabaId`, no por phoneNumberId. Ver
-  // whatsapp.webhook.js.
-  wabaId             String? @unique
+  // Respaldo del webhook para resolver la cuenta cuando el evento no trae
+  // `metadata.phone_number_id` (formato propio de Chakra, avisos de la cuenta).
+  // Sin @unique: dos números del mismo WABA tienen que poder convivir. Ver
+  // resolveWebhookAccounts en whatsapp.webhook.js.
+  wabaId             String?
   phoneNumberId      String // id del número en el BSP (Chakra: whatsappPhoneNumberId)
   displayPhoneNumber String? // número en formato legible, informativo
   pluginId           String? // Chakra: identifica la conexión/plugin de este cliente final
@@ -5144,6 +5156,9 @@ model WhatsappAccount {
 
   @@unique([workspaceId, phoneNumberId])
   @@index([workspaceId])
+  @@index([projectId])
+  @@index([wabaId])
+  @@index([phoneNumberId])
 }
 
 // Una fila por número de teléfono con el que se habló, no por Lead — un mismo
@@ -5261,6 +5276,14 @@ model WhatsappConversation {
   escalations   WhatsappBotEscalation[]
   notifications Notification[]
 
+  // Lo que el bot fue sabiendo del contacto en un proyecto (rubro, web, email,
+  // resumen): en Ventas va al lead (applyLeadInsights); en un proyecto no hay lead.
+  botInsights Json?
+
+  // Única por número del negocio + teléfono del contacto. El @@unique viejo por
+  // workspace sigue hasta el segundo deploy (docs/claude/migrations.md,
+  // 20261225120000_whatsapp_scopes): los datos de hoy cumplen los dos.
+  @@unique([accountId, phoneE164])
   @@unique([workspaceId, phoneE164])
   @@index([workspaceId, attributionOrigin])
   @@index([workspaceId, lastMessageAt])
@@ -5413,8 +5436,15 @@ model WhatsappConversationRead {
 // solo on/off + takeover manual por conversación (ver plan, "Fase 4").
 model WhatsappBotConfig {
   id          Int       @id @default(autoincrement())
-  workspaceId Int       @unique
+  workspaceId Int
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  // Por ÁMBITO, no por cuenta: así el bot se entrena y se prueba antes de
+  // conectar el número. Una por proyecto (@unique; Postgres admite varios NULL)
+  // y una de Ventas por workspace: índice parcial único
+  // `whatsapp_bot_config_one_sales_per_workspace` (workspaceId) WHERE
+  // projectId IS NULL, en SQL crudo como one_active_task_per_user.
+  projectId   Int?      @unique
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   enabled Boolean @default(false)
   prompt  String? @db.Text
@@ -5479,6 +5509,8 @@ model WhatsappBotConfig {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([workspaceId])
 }
 
 // Documentos de contexto del bot de WhatsApp (base de conocimiento) — el texto
@@ -5492,6 +5524,8 @@ model WhatsappBotDocument {
   id          Int       @id @default(autoincrement())
   workspaceId Int
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId   Int? // ámbito del bot: null = Ventas (ver WhatsappBotConfig.projectId)
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   fileName  String
   mimeType  String
@@ -5517,7 +5551,7 @@ model WhatsappBotDocument {
 
   createdAt DateTime @default(now())
 
-  @@index([workspaceId])
+  @@index([workspaceId, projectId])
 }
 
 // Registro de cada vez que el bot pasa una conversación a un humano (baja
@@ -5531,6 +5565,8 @@ model WhatsappBotEscalation {
   id          Int       @id @default(autoincrement())
   workspaceId Int
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId   Int? // ámbito del bot: null = Ventas (ver WhatsappBotConfig.projectId)
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   conversationId Int
   conversation   WhatsappConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -5542,6 +5578,7 @@ model WhatsappBotEscalation {
   createdAt DateTime @default(now())
 
   @@index([workspaceId, createdAt])
+  @@index([projectId, createdAt])
 }
 
 // Cache local de plantillas aprobadas por Meta (Fase 5 del plan) — de solo

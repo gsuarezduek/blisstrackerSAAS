@@ -4,7 +4,7 @@ import api from '../../api/client'
 import { notifyNavCountsChanged } from '../../hooks/useNavCounts'
 import { useAuth } from '../../context/AuthContext'
 import { connectSocket } from '../../lib/socket'
-import { fetchLatestMessages, mergeMessages, removeMessages, applyReactionResult, postReaction } from '../../lib/whatsappRealtime'
+import { fetchLatestMessages, mergeMessages, removeMessages, applyReactionResult, postReaction, isOtherScope } from '../../lib/whatsappRealtime'
 import LoadingSpinner from '../LoadingSpinner'
 import WhatsappConnectForm from './WhatsappConnectForm'
 import WhatsappConversationList, { CONVERSATION_FILTERS } from './WhatsappConversationList'
@@ -255,7 +255,9 @@ export default function WhatsappTab({ onOpenLead }) {
     if (!socket) return
 
     // El evento trae solo ids (ver lib/whatsappRealtime.js): el mensaje se pide.
-    function onMessage({ conversationId }) {
+    function onMessage(payload) {
+      if (isOtherScope(payload)) return // el WhatsApp de un proyecto
+      const { conversationId } = payload
       if (conversationId === activeIdRef.current) {
         fetchLatestMessages(conversationId)
           .then(latest => {
@@ -272,18 +274,24 @@ export default function WhatsappTab({ onOpenLead }) {
       loadConversations()
     }
     // Reacciones reemplazadas o sacadas (ver lib/whatsappReactions.js).
-    function onRemoved({ conversationId, messageIds }) {
+    function onRemoved(payload) {
+      if (isOtherScope(payload)) return
+      const { conversationId, messageIds } = payload
       if (conversationId === activeIdRef.current) setMessages(prev => removeMessages(prev, messageIds))
       loadConversations()
     }
     // Otra persona del equipo leyó o marcó como no leído un chat.
-    function onRead() { loadConversations() }
-    function onStatus({ waMessageId, status }) {
+    function onRead(payload) { if (!isOtherScope(payload)) loadConversations() }
+    function onStatus(payload) {
+      if (isOtherScope(payload)) return
+      const { waMessageId, status } = payload
       setMessages(prev => prev.map(m => (m.waMessageId === waMessageId ? { ...m, status } : m)))
     }
     // Cambio del toggle bot/humano/agente hecho desde otro lado (otra persona
     // o un agente de IA por MCP).
-    function onBot({ conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote }) {
+    function onBot(payload) {
+      if (isOtherScope(payload)) return
+      const { conversationId, botEnabled, agentControl, agentControlName, botStoppedReason, botNote } = payload
       if (conversationId !== activeIdRef.current) return
       setActiveConversation(c => (c ? {
         ...c, botEnabled, agentControl: agentControl ?? null, agentControlName: agentControlName ?? null,
@@ -298,7 +306,7 @@ export default function WhatsappTab({ onOpenLead }) {
     socket.on('whatsapp:read', onRead)
     // El backend detectó que el webhook se cayó o volvió, o cambió el seguimiento de
     // la app del celular (services/whatsappWebhookHealth.service.js y whatsappAppActivity.service.js).
-    function onHealth(payload) { setHealth(pickHealth(payload)) }
+    function onHealth(payload) { if (!isOtherScope(payload)) setHealth(pickHealth(payload)) }
     socket.on('whatsapp:health', onHealth)
     return () => {
       socket.off('whatsapp:health', onHealth)

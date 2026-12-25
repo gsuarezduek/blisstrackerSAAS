@@ -1,4 +1,3 @@
-const prisma = require('../../lib/prisma')
 const { DEFAULT_PROMPT, DEFAULT_HANDOFF_MESSAGE, MAX_AGENT_WAIT_MINS, generateBotReply, buildTranscript, listEscalations } = require('../../services/whatsappBot.service')
 const botDocuments = require('../../services/whatsappBotDocument.service')
 const { isBotModel, botModelCatalog, DEFAULT_BOT_MODEL } = require('../../lib/aiModels')
@@ -7,16 +6,22 @@ const { estimateMetaCost } = require('../../services/whatsappMetaCost.service')
 const { todayString } = require('../../utils/dates')
 const { getTokenBudget } = require('../../lib/tokenBudget')
 const rules = require('../../services/whatsappBotRules.service')
+const { findBotConfig, upsertBotConfig } = require('../../lib/whatsappScope')
+
+// Todo es del ámbito de la ruta (req.waScope, middleware/whatsappScope.js): el
+// bot de Ventas o el de un proyecto. La config es por ámbito, no por cuenta.
+const scopeOf = req => ({ workspaceId: req.workspace.id, projectId: req.waScope?.projectId ?? null })
 
 /**
  * GET /api/whatsapp/bot
- * Config del bot del workspace (Fase 4 del plan) — siempre devuelve algo,
+ * Config del bot del ámbito (Fase 4 del plan) — siempre devuelve algo,
  * aunque nunca se haya guardado (fila inexistente = bot deshabilitado con el
  * prompt default, para que el frontend tenga un placeholder editable).
  */
 async function getBotConfig(req, res, next) {
   try {
-    const config = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id } })
+    const { workspaceId, projectId } = scopeOf(req)
+    const config = await findBotConfig(workspaceId, projectId)
     res.json(config || {
       enabled: false, onlyNewConversations: false, agentWaitMins: 0, prompt: DEFAULT_PROMPT, blockedWords: [], escalationWords: [], examples: [],
       handoffMessage: DEFAULT_HANDOFF_MESSAGE, model: DEFAULT_BOT_MODEL,
@@ -85,7 +90,7 @@ async function saveBotConfig(req, res, next) {
       rulesData.schedule = parsed.schedule
     }
     if (rulesData.scheduleMode === 'hours') {
-      const ranges = rulesData.schedule ?? (await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { schedule: true } }))?.schedule
+      const ranges = rulesData.schedule ?? (await findBotConfig(req.workspace.id, scopeOf(req).projectId, { select: { schedule: true } }))?.schedule
       if (!Array.isArray(ranges) || ranges.length === 0) {
         return res.status(400).json({ error: 'Para atender solo en horario, cargá al menos una franja', code: 'INVALID_SCHEDULE' })
       }
@@ -110,11 +115,8 @@ async function saveBotConfig(req, res, next) {
       ...(model !== undefined ? { model } : {}),
       ...rulesData,
     }
-    const config = await prisma.whatsappBotConfig.upsert({
-      where: { workspaceId: req.workspace.id },
-      update: data,
-      create: { workspaceId: req.workspace.id, ...data },
-    })
+    const { workspaceId, projectId } = scopeOf(req)
+    const config = await upsertBotConfig(workspaceId, projectId, data)
     res.json(config)
   } catch (err) { next(err) }
 }
@@ -136,9 +138,10 @@ async function testBotConfig(req, res, next) {
     if (!config || !Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'Falta config o messages' })
     }
-    const saved = await prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { model: true, monthlyCostCapUsd: true } })
+    const { workspaceId, projectId } = scopeOf(req)
+    const saved = await findBotConfig(workspaceId, projectId, { select: { model: true, monthlyCostCapUsd: true } })
     // Las pruebas son plata real: cuentan para el tope y se frenan al llegar.
-    const cap = await rules.capStatus(saved, req.workspace.id, { tz: req.workspace.timezone })
+    const cap = await rules.capStatus(saved, workspaceId, { projectId, tz: req.workspace.timezone })
     if (cap.reached) {
       return res.status(429).json({ error: `El bot llegó a su tope mensual de USD ${cap.capUsd}: subilo en "Horario y reglas" para seguir probando.`, code: 'BOT_COST_CAP_REACHED' })
     }
@@ -160,7 +163,7 @@ async function testBotConfig(req, res, next) {
     const lastClientMessage = [...history].reverse().find(m => m.direction === 'in')?.content || ''
 
     const result = await generateBotReply({
-      workspaceId: req.workspace.id, config: safeConfig, transcript, contact: null, lastClientMessage, source: 'whatsapp_bot_test',
+      workspaceId, projectId, config: safeConfig, transcript, contact: null, lastClientMessage, source: 'whatsapp_bot_test',
     })
     if (!result?.replyText) return res.status(502).json({ error: 'No se pudo generar una respuesta de prueba (revisá el presupuesto de IA del workspace).' })
     res.json(result)
@@ -173,7 +176,7 @@ async function testBotConfig(req, res, next) {
 /** GET /api/whatsapp/bot/documents — lista la base de conocimiento del bot. */
 async function listBotDocuments(req, res, next) {
   try {
-    res.json(await botDocuments.listDocuments(req.workspace.id))
+    res.json(await botDocuments.listDocuments(req.workspace.id, scopeOf(req).projectId))
   } catch (err) { next(err) }
 }
 
@@ -186,7 +189,7 @@ async function uploadBotDocument(req, res, next) {
   try {
     if (!req.file) return res.status(400).json({ error: 'Archivo requerido' })
     const doc = await botDocuments.uploadDocument({
-      workspaceId: req.workspace.id,
+      ...scopeOf(req),
       uploadedById: req.user.userId,
       buffer: req.file.buffer,
       originalName: req.file.originalname,
@@ -201,7 +204,7 @@ async function uploadBotDocument(req, res, next) {
 /** DELETE /api/whatsapp/bot/documents/:id */
 async function deleteBotDocument(req, res, next) {
   try {
-    const doc = await botDocuments.deleteDocument(req.workspace.id, req.params.id)
+    const doc = await botDocuments.deleteDocument(req.workspace.id, req.params.id, scopeOf(req).projectId)
     if (!doc) return res.status(404).json({ error: 'Documento no encontrado' })
     res.json({ ok: true })
   } catch (err) { next(err) }
@@ -215,7 +218,7 @@ async function deleteBotDocument(req, res, next) {
  */
 async function listBotEscalations(req, res, next) {
   try {
-    res.json(await listEscalations(req.workspace.id))
+    res.json(await listEscalations(req.workspace.id, scopeOf(req).projectId))
   } catch (err) { next(err) }
 }
 
@@ -234,9 +237,10 @@ function currentMonth(req) {
  */
 async function getBotModels(req, res, next) {
   try {
+    const { workspaceId, projectId } = scopeOf(req)
     const [config, { profile, source, sampleSize }] = await Promise.all([
-      prisma.whatsappBotConfig.findUnique({ where: { workspaceId: req.workspace.id }, select: { model: true } }),
-      replyProfile(req.workspace.id),
+      findBotConfig(workspaceId, projectId, { select: { model: true } }),
+      replyProfile(workspaceId, { projectId }),
     ])
     res.json({ current: config?.model || DEFAULT_BOT_MODEL, models: botModelCatalog(profile), profile: { ...profile, source, sampleSize } })
   } catch (err) { next(err) }
@@ -254,9 +258,11 @@ async function getBotUsage(req, res, next) {
     const thisMonth = currentMonth(req)
     const month = req.query.month || thisMonth
     if (!MONTH_RE.test(month)) return res.status(400).json({ error: 'Mes inválido (YYYY-MM)' })
+    const { workspaceId, projectId } = scopeOf(req)
     const [ai, meta, budget] = await Promise.all([
-      monthlyUsage(req.workspace.id, month),
-      estimateMetaCost(req.workspace.id, month),
+      monthlyUsage(workspaceId, month, { projectId }),
+      // Lo que cobra Meta por los números de ESTE ámbito (los desconectados también: el mes ya se facturó).
+      estimateMetaCost(workspaceId, month, { projectId }),
       month === thisMonth ? getTokenBudget(req.workspace.id) : null,
     ])
     res.json({ month, ai, meta, budget })

@@ -17,9 +17,10 @@ const { emitTo } = require('./socket')
 /**
  * Borra las reacciones de `direction` sobre el mensaje `targetId`, salvo
  * `keepId` (la que se acaba de guardar). Avisa por socket qué ids salieron del
- * hilo — solo ids, mismo criterio que `whatsapp:message`.
+ * hilo — solo ids, mismo criterio que `whatsapp:message`. `projectId` es el ámbito
+ * de la conversación (lib/whatsappScope.js), para que cada pantalla descarte lo ajeno.
  */
-async function clearReactions({ workspaceId, conversationId, targetId, direction, keepId = null }) {
+async function clearReactions({ workspaceId, projectId = null, conversationId, targetId, direction, keepId = null }) {
   const stale = await prisma.whatsappMessage.findMany({
     where: {
       workspaceId, reactionToId: targetId, direction, reactionEmoji: { not: null },
@@ -30,7 +31,7 @@ async function clearReactions({ workspaceId, conversationId, targetId, direction
   if (stale.length === 0) return []
   const ids = stale.map(m => m.id)
   await prisma.whatsappMessage.deleteMany({ where: { id: { in: ids }, workspaceId } })
-  emitTo(`workspace:${workspaceId}`, 'whatsapp:messages-removed', { conversationId, messageIds: ids })
+  emitTo(`workspace:${workspaceId}`, 'whatsapp:messages-removed', { conversationId, projectId, messageIds: ids })
   return ids
 }
 

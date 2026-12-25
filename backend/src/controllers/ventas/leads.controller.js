@@ -1,4 +1,5 @@
 const prisma = require('../../lib/prisma')
+const { activeAccount, conversationScopeWhere } = require('../../lib/whatsappScope')
 const { privateTaskError } = require('../../lib/projectAccess')
 const { isValidStatus, isValidOrigin, statusMeta } = require('../../lib/salesCatalog')
 const { assertActiveMember } = require('../../lib/assertActiveMember')
@@ -607,12 +608,15 @@ async function getLeadWhatsapp(req, res, next) {
     const lead = await findLead(req.params.id, workspaceId, { primaryContact: { select: { id: true, name: true, phone: true } } })
     if (!lead) return res.status(404).json({ error: 'Lead no encontrado' })
 
-    const account = await prisma.whatsappAccount.findFirst({ where: { workspaceId }, select: { id: true } })
+    const account = await activeAccount(workspaceId, null, { select: { id: true } })
     if (!account) return res.json({ hasAccount: false, contact: lead.primaryContact, conversation: null })
     if (!lead.primaryContactId) return res.json({ hasAccount: true, contact: null, conversation: null })
 
+    // La del número de Ventas; si el contacto escribió a más de uno (uno viejo,
+    // ya desconectado), la del número actual primero.
     const conversation = await prisma.whatsappConversation.findFirst({
-      where: { workspaceId, contactId: lead.primaryContactId },
+      where: { ...conversationScopeWhere(workspaceId, null), contactId: lead.primaryContactId },
+      orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }],
       include: { assignedTo: { select: { id: true, name: true, avatar: true } } },
     })
     res.json({ hasAccount: true, contact: lead.primaryContact, conversation })

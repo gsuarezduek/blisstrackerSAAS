@@ -166,7 +166,17 @@ async function getWhatsappUsageStats(req, res, next) {
       prisma.workspace.findMany({ select: { id: true, name: true, slug: true, status: true } }),
     ])
     const wsMap = Object.fromEntries(workspaces.map(w => [w.id, w]))
-    const aiByWorkspace = new Map(await Promise.all(rows.map(async r => [r.workspaceId, (await monthlyUsage(r.workspaceId, month)).cost.total])))
+    // La IA de todos los bots del workspace (Ventas y proyectos).
+    const aiByWorkspace = new Map(await Promise.all(rows.map(async r => [r.workspaceId, (await monthlyUsage(r.workspaceId, month, { allScopes: true })).cost.total])))
+    // Datos de cada número, para el desglose por cuenta (Ventas o el proyecto).
+    const accountIds = [...new Set(rows.flatMap(r => r.accounts.map(a => a.accountId)).filter(Boolean))]
+    const accountRows = accountIds.length
+      ? await prisma.whatsappAccount.findMany({
+          where: { id: { in: accountIds } },
+          select: { id: true, displayPhoneNumber: true, status: true, projectId: true, project: { select: { name: true } } },
+        })
+      : []
+    const accountMap = new Map(accountRows.map(a => [a.id, a]))
     // 4 decimales: el costo de IA de un workspace chico son fracciones de centavo.
     const round4 = n => Math.round(n * 10000) / 10000
 
@@ -174,8 +184,21 @@ async function getWhatsappUsageStats(req, res, next) {
       .map(r => {
         const metaCost = meta.workspaces.get(r.workspaceId)?.totalUsd || 0
         const aiCost = aiByWorkspace.get(r.workspaceId) || 0
+        const metaByAccount = new Map((meta.workspaces.get(r.workspaceId)?.accounts || []).map(a => [a.accountId, a.totalUsd]))
+        const accounts = r.accounts.map(a => {
+          const info = accountMap.get(a.accountId)
+          return {
+            ...a,
+            displayPhoneNumber: info?.displayPhoneNumber ?? null,
+            status: info?.status ?? null,
+            projectId: info?.projectId ?? null,
+            projectName: info?.project?.name ?? null,
+            metaCostUsd: round4(metaByAccount.get(a.accountId) || 0),
+          }
+        })
         return {
           ...r,
+          accounts,
           name: wsMap[r.workspaceId]?.name ?? `Workspace #${r.workspaceId}`,
           slug: wsMap[r.workspaceId]?.slug ?? '',
           status: wsMap[r.workspaceId]?.status ?? 'unknown',

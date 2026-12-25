@@ -2,8 +2,8 @@
 // y el retiro del bot cuando responde una persona desde la app (sendMessage),
 // controllers/whatsapp/conversations.controller.js.
 jest.mock('../../src/lib/prisma', () => ({
-  whatsappAccount:      { findFirst: jest.fn() },
-  whatsappBotConfig:    { findUnique: jest.fn() },
+  whatsappAccount:      { findUnique: jest.fn() },
+  whatsappBotConfig:    { findFirst: jest.fn() },
   whatsappMessage:      { create: jest.fn(), findFirst: jest.fn() },
   whatsappConversation: { update: jest.fn(), updateMany: jest.fn() },
   contact:              { findFirst: jest.fn() },
@@ -40,8 +40,9 @@ beforeEach(() => {
   prisma.whatsappConversation.update.mockImplementation(({ data }) => Promise.resolve({
     id: 3, contactId: null, isBlocked: false, lastInboundAt: new Date(Date.now() - HOUR), agentControl: null, ...data,
   }))
-  prisma.whatsappAccount.findFirst.mockResolvedValue({ id: 1, workspaceId: 1, provider: 'chakra', pluginId: 'p1' })
-  prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: true, stopOnHumanReply: false })
+  // La cuenta de la conversación (lib/whatsappScope.js sendingAccountFor).
+  prisma.whatsappAccount.findUnique.mockResolvedValue({ id: 1, workspaceId: 1, projectId: null, status: 'active', provider: 'chakra', pluginId: 'p1' })
+  prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: true, stopOnHumanReply: false })
   prisma.whatsappMessage.findFirst.mockResolvedValue({ direction: 'in' })
 })
 
@@ -68,7 +69,7 @@ describe('devolver al bot', () => {
 
   it.each([
     ['el último mensaje ya es nuestro', () => prisma.whatsappMessage.findFirst.mockResolvedValue({ direction: 'out' })],
-    ['el bot del workspace está apagado', () => prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: false })],
+    ['el bot del workspace está apagado', () => prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: false })],
     ['la ventana de 24 h venció', () => prisma.whatsappConversation.update.mockImplementation(({ data }) => Promise.resolve({ id: 3, isBlocked: false, lastInboundAt: new Date(Date.now() - 25 * HOUR), ...data }))],
   ])('"responder ahora" no responde si %s', async (_, setup) => {
     setup()
@@ -92,7 +93,7 @@ describe('una persona responde desde la app', () => {
   })
 
   it('con la regla prendida, el bot se retira de la conversación', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ stopOnHumanReply: true })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ stopOnHumanReply: true })
     prisma.whatsappConversation.updateMany.mockResolvedValue({ count: 1 })
     await sendMessage(makeReq({ content: 'Hola, te escribo yo' }), makeRes(), jest.fn())
     expect(prisma.whatsappConversation.updateMany.mock.calls[0][0]).toMatchObject({

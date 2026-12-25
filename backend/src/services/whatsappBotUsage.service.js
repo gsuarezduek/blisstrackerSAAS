@@ -2,7 +2,7 @@ const prisma = require('../lib/prisma')
 const { costBreakdown, DEFAULT_REPLY_PROFILE } = require('../lib/aiModels')
 const { monthRange } = require('./whatsappUsage.service')
 
-// Consumo de IA del bot de WhatsApp de un ámbito (hoy, Ventas: projectId null),
+// Consumo de IA del bot de WhatsApp de un ámbito (Ventas: projectId null, o un proyecto),
 // a partir de AiTokenLog. Tres servicios: las respuestas reales, las pruebas
 // del playground y el resumen de los documentos de la base de conocimiento.
 const BOT_SERVICES = ['whatsapp_bot', 'whatsapp_bot_test', 'whatsapp_bot_document']
@@ -54,11 +54,12 @@ async function replyProfile(workspaceId, { projectId = null, now = new Date() } 
  * actual, así que si Anthropic cambia un precio a mitad de mes puede diferir
  * por centavos del total.
  */
-async function monthlyUsage(workspaceId, month, { projectId = null } = {}) {
+// `allScopes`: todos los bots del workspace (Ventas y proyectos), para SuperAdmin.
+async function monthlyUsage(workspaceId, month, { projectId = null, allScopes = false } = {}) {
   const { start, end } = monthRange(month)
   const rows = await prisma.aiTokenLog.groupBy({
     by: ['service', 'model'],
-    where: { workspaceId, projectId, service: { in: BOT_SERVICES }, createdAt: { gte: start, lte: end } },
+    where: { workspaceId, ...(allScopes ? {} : { projectId }), service: { in: BOT_SERVICES }, createdAt: { gte: start, lte: end } },
     _sum: { inputTokens: true, outputTokens: true, cacheWriteTokens: true, cacheReadTokens: true, costUsd: true },
     _count: { _all: true },
   })

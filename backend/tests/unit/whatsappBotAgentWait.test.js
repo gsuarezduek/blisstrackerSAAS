@@ -2,7 +2,7 @@
 // responder (handleInboundForBot agenda botReplyDueAt) y el cron
 // runDueBotReplies responde solo si nadie tomó ni contestó la conversación.
 jest.mock('../../src/lib/prisma', () => ({
-  whatsappBotConfig:    { findUnique: jest.fn() },
+  whatsappBotConfig:    { findFirst: jest.fn() },
   whatsappConversation: { findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
   whatsappMessage:      { findFirst: jest.fn(), findMany: jest.fn() },
   mcpToken:             { count: jest.fn() },
@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe('handleInboundForBot', () => {
   it('con espera configurada y agentes conectados, agenda la respuesta en vez de responder', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: true, agentWaitMins: 5 })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: true, agentWaitMins: 5 })
     prisma.mcpToken.count.mockResolvedValue(2)
     const before = Date.now()
 
@@ -40,21 +40,21 @@ describe('handleInboundForBot', () => {
     expect(due).toBeGreaterThanOrEqual(before + 5 * 60 * 1000)
     expect(due).toBeLessThan(before + 5 * 60 * 1000 + 5000)
     // No pasó a responder (maybeRespondWithBot vuelve a leer la config)
-    expect(prisma.whatsappBotConfig.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.whatsappBotConfig.findFirst).toHaveBeenCalledTimes(1)
   })
 
   it('sin agentes conectados responde como siempre', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: true, agentWaitMins: 5 })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: true, agentWaitMins: 5 })
     prisma.mcpToken.count.mockResolvedValue(0)
 
     await handleInboundForBot({ account, conversation, contact: null })
 
     expect(prisma.whatsappConversation.updateMany).not.toHaveBeenCalled()
-    expect(prisma.whatsappBotConfig.findUnique).toHaveBeenCalledTimes(2)
+    expect(prisma.whatsappBotConfig.findFirst).toHaveBeenCalledTimes(2)
   })
 
   it('sin espera configurada no mira los agentes', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: true, agentWaitMins: 0 })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: true, agentWaitMins: 0 })
 
     await handleInboundForBot({ account, conversation, contact: null })
 
@@ -63,7 +63,7 @@ describe('handleInboundForBot', () => {
   })
 
   it('con el bot apagado en el workspace no hace nada', async () => {
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: false, agentWaitMins: 5 })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: false, agentWaitMins: 5 })
 
     await handleInboundForBot({ account, conversation, contact: null })
 
@@ -79,7 +79,7 @@ describe('runDueBotReplies', () => {
   beforeEach(() => {
     prisma.whatsappConversation.findMany.mockResolvedValue([{ id: 3, botReplyDueAt: dueAt }])
     prisma.whatsappConversation.updateMany.mockResolvedValue({ count: 1 })
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: true })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: true })
   })
 
   function mockConversation(overrides = {}) {
@@ -97,7 +97,7 @@ describe('runDueBotReplies', () => {
 
     expect(prisma.whatsappConversation.findMany.mock.calls[0][0].where).toEqual({ botReplyDueAt: { lte: now } })
     expect(prisma.whatsappConversation.updateMany).toHaveBeenCalledWith({ where: { id: 3, botReplyDueAt: dueAt }, data: { botReplyDueAt: null } })
-    expect(prisma.whatsappBotConfig.findUnique).toHaveBeenCalled()
+    expect(prisma.whatsappBotConfig.findFirst).toHaveBeenCalled()
     expect(result).toEqual({ due: 1, responded: 1 })
   })
 
@@ -109,7 +109,7 @@ describe('runDueBotReplies', () => {
 
     expect(prisma.whatsappMessage.findFirst.mock.calls[0][0].where).toEqual({ conversationId: 3, reactionEmoji: null, senderType: { not: 'bot' } })
     // La config se leyó una sola vez (la del cron); maybeRespondWithBot no se llamó.
-    expect(prisma.whatsappBotConfig.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.whatsappBotConfig.findFirst).toHaveBeenCalledTimes(1)
     expect(result.responded).toBe(0)
   })
 
@@ -122,7 +122,7 @@ describe('runDueBotReplies', () => {
 
   it('no responde si el bot del workspace se apagó', async () => {
     mockConversation()
-    prisma.whatsappBotConfig.findUnique.mockResolvedValue({ enabled: false })
+    prisma.whatsappBotConfig.findFirst.mockResolvedValue({ enabled: false })
     const result = await runDueBotReplies(now)
     expect(prisma.whatsappMessage.findFirst).not.toHaveBeenCalled()
     expect(result.responded).toBe(0)
@@ -134,7 +134,7 @@ describe('runDueBotReplies', () => {
     await runDueBotReplies(now)
 
     expect(prisma.whatsappMessage.findFirst).not.toHaveBeenCalled()
-    expect(prisma.whatsappBotConfig.findUnique).not.toHaveBeenCalled()
+    expect(prisma.whatsappBotConfig.findFirst).not.toHaveBeenCalled()
   })
 
   it('si entró otro mensaje y corrió la hora (o la tomó otra corrida), la saltea', async () => {

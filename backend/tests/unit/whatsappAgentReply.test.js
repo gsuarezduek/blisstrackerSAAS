@@ -2,7 +2,7 @@
 // y tiene prioridad sobre el bot (mandar o tomar el control lo apaga en esa
 // conversación y la deja a nombre del agente).
 jest.mock('../../src/lib/prisma', () => ({
-  whatsappAccount:          { findFirst: jest.fn() },
+  whatsappAccount:          { findUnique: jest.fn() },
   whatsappMessage:          { create: jest.fn() },
   whatsappConversation:     { update: jest.fn() },
   lead:                     { findFirst: jest.fn() },
@@ -50,7 +50,8 @@ beforeEach(() => {
     id: 3, phoneE164: '+5491100000000', contactId: 9,
     lastInboundAt: new Date(Date.now() - 60 * 60 * 1000), // hace 1h: ventana abierta
   })
-  prisma.whatsappAccount.findFirst.mockResolvedValue({ id: 1, provider: 'chakra', pluginId: 'p1' })
+  // La cuenta de la conversación (lib/whatsappScope.js sendingAccountFor).
+  prisma.whatsappAccount.findUnique.mockResolvedValue({ id: 1, projectId: null, status: 'active', provider: 'chakra', pluginId: 'p1' })
   sendSessionMessage.mockResolvedValue({ waMessageId: 'wamid.1' })
   getProvider.mockReturnValue({ sendSessionMessage })
   prisma.whatsappMessage.create.mockImplementation(({ data }) => Promise.resolve({
@@ -67,10 +68,10 @@ describe('sendMessage vía agente', () => {
     expect(res.status).toHaveBeenCalledWith(201)
     expect(prisma.whatsappMessage.create.mock.calls[0][0].data).toMatchObject({ senderType: 'user', senderUserId: 2, senderAgentId: AGENT.id })
     expect(prisma.whatsappConversation.update.mock.calls[0][0].data).toMatchObject({ botEnabled: false, agentControlId: AGENT.id, botReplyDueAt: null })
-    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:bot', { conversationId: 3, botEnabled: false, agentControl: AGENT, agentControlName: null, botStoppedReason: 'agent', botNote: null })
+    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:bot', { conversationId: 3, projectId: null, botEnabled: false, agentControl: AGENT, agentControlName: null, botStoppedReason: 'agent', botNote: null })
     // El mensaje no viaja por el socket (la sala es de todo el workspace, no solo
     // de quien tiene Ventas): solo los ids, y el cliente lo pide por HTTP.
-    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:message', { conversationId: 3, messageId: 50 })
+    expect(emitTo).toHaveBeenCalledWith('workspace:1', 'whatsapp:message', { conversationId: 3, projectId: null, messageId: 50 })
     // No marca leída la conversación para el dueño
     expect(markConversationRead).not.toHaveBeenCalled()
     expect(logLeadEvent.mock.calls[0][0].content).toContain('vía su agente «Grok ventas»')

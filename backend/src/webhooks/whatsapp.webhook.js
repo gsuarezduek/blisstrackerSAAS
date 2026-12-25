@@ -12,6 +12,7 @@ const { markWebhookAlive, markBadSignature, handleAccountUpdate } = require('../
 const { markAppActivity } = require('../services/whatsappAppActivity.service')
 const { attributeInboundMessage } = require('../services/whatsappAttribution.service')
 const { clearReactions } = require('../lib/whatsappReactions')
+const { DISCONNECTED, isSalesScope } = require('../lib/whatsappScope')
 
 /**
  * Matchea contra un Contact existente. `Contact.phone` ya se normaliza al
@@ -46,7 +47,7 @@ async function removeReaction(account, event, direction) {
     select: { id: true, conversationId: true },
   })
   if (!target) return
-  await clearReactions({ workspaceId: account.workspaceId, conversationId: target.conversationId, targetId: target.id, direction })
+  await clearReactions({ workspaceId: account.workspaceId, projectId: account.projectId ?? null, conversationId: target.conversationId, targetId: target.id, direction })
 }
 
 async function handleInboundMessage(account, event) {
@@ -64,18 +65,20 @@ async function handleInboundMessage(account, event) {
   const phoneE164 = normalizePhone(event.from)
   if (!phoneE164) return
 
-  const contact = await findMatchingContact(account.workspaceId, phoneE164)
+  // Los contactos son del CRM: solo el número de Ventas los vincula.
+  const contact = isSalesScope(account.projectId) ? await findMatchingContact(account.workspaceId, phoneE164) : null
   const now = new Date()
 
   // ¿Es el primer mensaje de esta conversación? Decide la atribución del origen
   // (una conversación nueva sin señal queda "directo_desconocido"; una vieja no).
+  // La conversación es de ESTE número (cada número del workspace tiene las suyas).
   const previous = await prisma.whatsappConversation.findUnique({
-    where: { workspaceId_phoneE164: { workspaceId: account.workspaceId, phoneE164 } },
+    where: { accountId_phoneE164: { accountId: account.id, phoneE164 } },
     select: { id: true },
   })
 
   const conversation = await prisma.whatsappConversation.upsert({
-    where: { workspaceId_phoneE164: { workspaceId: account.workspaceId, phoneE164 } },
+    where: { accountId_phoneE164: { accountId: account.id, phoneE164 } },
     update: {
       lastMessageAt: now,
       lastInboundAt: now,
@@ -155,14 +158,15 @@ async function handleInboundMessage(account, event) {
     }
   }
 
-  // Solo ids: la sala es de todo el workspace y los chats de WhatsApp son de Ventas.
+  // Solo ids: la sala es de todo el workspace y los chats de WhatsApp son de Ventas
+  // o de un proyecto (`projectId`, para que cada pantalla descarte lo ajeno).
   // Quien tiene el chat abierto pide los mensajes nuevos por HTTP, que valida el
   // acceso (ver docs/claude/chat.md, "Qué viaja por el socket").
-  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, projectId: account.projectId ?? null, messageId: message.id })
 
   // Una reacción nueva del contacto reemplaza la que tenía sobre ese mensaje.
   if (isReaction && reactionTarget) {
-    await clearReactions({ workspaceId: account.workspaceId, conversationId: conversation.id, targetId: reactionTarget.id, direction: 'in', keepId: message.id })
+    await clearReactions({ workspaceId: account.workspaceId, projectId: account.projectId ?? null, conversationId: conversation.id, targetId: reactionTarget.id, direction: 'in', keepId: message.id })
   }
 
   // Conversación marcada como spam (ver toggleBlock en conversations.controller.js):
@@ -172,7 +176,7 @@ async function handleInboundMessage(account, event) {
   // explícito para no depender de que nadie haya tocado ese campo después.
   if (conversation.isBlocked) return
 
-  await notifyInboundMessage({ workspaceId: account.workspaceId, contact, conversation, event })
+  await notifyInboundMessage({ workspaceId: account.workspaceId, projectId: account.projectId ?? null, contact, conversation, event })
 
   // Bot (Fase 4 del plan) — una reacción no es una consulta que responder
   // (generaría respuestas raras tipo "¡gracias por tu 👍!" sin que el
@@ -204,9 +208,10 @@ async function handleInboundMessage(account, event) {
  * justifica avisarle a todos. Best-effort: nunca debe romper el procesamiento
  * del mensaje entrante.
  */
-async function notifyInboundMessage({ workspaceId, contact, conversation, event }) {
+async function notifyInboundMessage({ workspaceId, projectId = null, contact, conversation, event }) {
   try {
-    const lead = contact
+    // En un proyecto no hay contacto del CRM (ni lead): el aviso va a su equipo.
+    const lead = contact && isSalesScope(projectId)
       ? await prisma.lead.findFirst({
           where: { workspaceId, primaryContactId: contact.id, status: { in: ACTIVE_LEAD_STATUS_KEYS } },
           select: { id: true, ownerId: true },
@@ -234,7 +239,7 @@ async function notifyInboundMessage({ workspaceId, contact, conversation, event 
     const message = isReaction
       ? `${contactLabel} reaccionó con ${event.reactionEmoji} a tu mensaje por WhatsApp`
       : `${contactLabel} te escribió por WhatsApp: "${(event.text || event.mediaCaption || '[mensaje]').slice(0, 120)}"`
-    await notifyWhatsappConversation({ workspaceId, conversation, lead, message, ownerOnly: isReaction })
+    await notifyWhatsappConversation({ workspaceId, projectId, conversation, lead, message, ownerOnly: isReaction })
   } catch (err) {
     console.error('[WhatsApp Webhook] Error notificando el mensaje:', err.message)
   }
@@ -271,11 +276,11 @@ async function handleOutboundEcho(account, event) {
   const phoneE164 = normalizePhone(event.to)
   if (!phoneE164) return
 
-  const contact = await findMatchingContact(account.workspaceId, phoneE164)
+  const contact = isSalesScope(account.projectId) ? await findMatchingContact(account.workspaceId, phoneE164) : null
   const now = new Date()
 
   const conversation = await prisma.whatsappConversation.upsert({
-    where: { workspaceId_phoneE164: { workspaceId: account.workspaceId, phoneE164 } },
+    where: { accountId_phoneE164: { accountId: account.id, phoneE164 } },
     update: {
       lastMessageAt: now,
       ...(contact ? { contactId: contact.id } : {}),
@@ -334,16 +339,16 @@ async function handleOutboundEcho(account, event) {
     }
   }
 
-  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, messageId: message.id })
+  emitTo(`workspace:${account.workspaceId}`, 'whatsapp:message', { conversationId: conversation.id, projectId: account.projectId ?? null, messageId: message.id })
 
   // Alguien respondió desde el celular: con "retirarse cuando responde una
   // persona", el bot deja la conversación. Una reacción no es una respuesta.
-  if (!isReaction) await stopBotOnHumanReply({ workspaceId: account.workspaceId, conversationId: conversation.id, reason: 'app_echo' })
+  if (!isReaction) await stopBotOnHumanReply({ workspaceId: account.workspaceId, projectId: account.projectId ?? null, conversationId: conversation.id, reason: 'app_echo' })
 
   // Nuestro número tiene una sola reacción por mensaje: la de la app reemplaza
   // a la que se haya puesto desde BlissTracker, y al revés.
   if (isReaction && reactionTarget) {
-    await clearReactions({ workspaceId: account.workspaceId, conversationId: conversation.id, targetId: reactionTarget.id, direction: 'out', keepId: message.id })
+    await clearReactions({ workspaceId: account.workspaceId, projectId: account.projectId ?? null, conversationId: conversation.id, targetId: reactionTarget.id, direction: 'out', keepId: message.id })
   }
 }
 
@@ -358,8 +363,49 @@ async function handleStatusUpdate(account, event) {
     data: { status },
   })
   if (updated.count) {
-    emitTo(`workspace:${account.workspaceId}`, 'whatsapp:status', { waMessageId: event.waMessageId, status })
+    emitTo(`workspace:${account.workspaceId}`, 'whatsapp:status', { waMessageId: event.waMessageId, projectId: account.projectId ?? null, status })
   }
+}
+
+/**
+ * Las cuentas conectadas a las que puede ir un evento: primero por el número que
+ * lo recibió (`metadata.phone_number_id`, ver chakra.js); si no viene —el
+ * formato propio de Chakra, los avisos de la cuenta— o no matchea ninguna (un
+ * phoneNumberId cargado mal al conectar), por el WABA. Un número desconectado a
+ * mano no recibe nada: lo que llegue para él se ignora.
+ */
+async function resolveWebhookAccounts(event) {
+  const connected = { status: { not: DISCONNECTED } }
+  if (event.phoneNumberId) {
+    const byPhone = await prisma.whatsappAccount.findMany({ where: { phoneNumberId: String(event.phoneNumberId), ...connected } })
+    if (byPhone.length > 0) return byPhone
+  }
+  if (!event.wabaId) return []
+  return prisma.whatsappAccount.findMany({ where: { wabaId: event.wabaId, ...connected } })
+}
+
+/**
+ * Firma X-Chakra-Signature-256 contra el Webhook Secret de cada candidata.
+ * Confirmado contra un webhook real el 2026-08-23 (modo pass-through): la "HMAC
+ * Verification Secret" matchea igual que en el formato propio de Chakra. Una
+ * cuenta con secret solo acepta el evento con firma válida. Una cuenta VIEJA sin
+ * secret (antes era opcional; hoy conectar un número lo exige,
+ * account.controller.js) se sigue aceptando sin verificar para no romperla —
+ * pero si alguna candidata verificó con su secret, se usan solo esas.
+ */
+function verifySignatures(chakra, rawBody, signature, candidates) {
+  const signed = [], unsigned = [], rejected = []
+  for (const account of candidates) {
+    const secret = decryptAccount(account).webhookSecret
+    if (!secret) unsigned.push(account)
+    else if (chakra.verifyWebhookSignature(rawBody, signature, secret)) signed.push(account)
+    else rejected.push(account)
+  }
+  if (signed.length > 0) return { verified: signed, rejected }
+  if (unsigned.length > 0) {
+    console.warn('[WhatsApp Webhook] Cuenta sin Webhook Secret configurado — no se puede verificar la firma del evento entrante.')
+  }
+  return { verified: unsigned, rejected }
 }
 
 /**
@@ -392,47 +438,41 @@ async function handleChakraWebhook(req, res) {
       return res.json({ received: true })
     }
 
-    // wabaId sale del evento ya parseado (soporta tanto el pass-through crudo
-    // de Meta como el formato propio de Chakra, ver chakra.js) — el webhook
-    // llega sin ningún contexto de sesión, no hay JWT ni header de workspace.
-    const wabaId = event.wabaId
-    const account = wabaId ? await prisma.whatsappAccount.findUnique({ where: { wabaId } }) : null
-    if (!account) {
-      console.warn('[WhatsApp Webhook] wabaId sin cuenta asociada:', wabaId)
+    // El webhook llega sin ningún contexto de sesión (ni JWT ni workspace): la
+    // cuenta se resuelve por el número que recibió el evento, con el WABA de
+    // respaldo (ver resolveWebhookAccounts).
+    const candidates = await resolveWebhookAccounts(event)
+    if (candidates.length === 0) {
+      console.warn('[WhatsApp Webhook] Evento sin cuenta conectada:', event.phoneNumberId || '(sin phone_number_id)', event.wabaId || '(sin wabaId)')
       return res.json({ received: true }) // 200 igual — reintentar no va a resolver una cuenta que no existe
     }
 
-    // Confirmado contra un webhook real el 2026-08-23 (modo pass-through, el
-    // que usa esta cuenta): X-Chakra-Signature-256 con la "HMAC Verification
-    // Secret" matchea igual que en el formato propio de Chakra — no hacía
-    // falta un esquema distinto. A partir de acá se rechaza en firme si no
-    // coincide (antes solo se logueaba, en modo diagnóstico, mientras no
-    // había evidencia real contra la que confirmar). Si la cuenta nunca
-    // configuró un Webhook Secret (campo opcional al conectar), no hay nada
-    // contra qué verificar — se sigue procesando igual que antes para no
-    // romper integraciones que jamás lo cargaron.
-    const decrypted = decryptAccount(account)
-    const sig = req.headers['x-chakra-signature-256']
-    if (decrypted.webhookSecret) {
-      const sigValid = chakra.verifyWebhookSignature(req.body.toString('utf8'), sig, decrypted.webhookSecret)
-      if (!sigValid) {
-        console.warn('[WhatsApp Webhook] Firma inválida — evento rechazado. Header recibido:', sig || '(ninguno)')
-        await markBadSignature(account)
-        return res.status(401).json({ error: 'Firma inválida' })
-      }
-    } else {
-      console.warn('[WhatsApp Webhook] Cuenta sin Webhook Secret configurado — no se puede verificar la firma del evento entrante.')
+    const rawBody = req.body.toString('utf8')
+    const { verified, rejected } = verifySignatures(chakra, rawBody, req.headers['x-chakra-signature-256'], candidates)
+    if (verified.length === 0) {
+      console.warn('[WhatsApp Webhook] Firma inválida — evento rechazado. Header recibido:', req.headers['x-chakra-signature-256'] || '(ninguno)')
+      for (const account of rejected) await markBadSignature(account)
+      return res.status(401).json({ error: 'Firma inválida' })
     }
 
-    // Aviso de Meta sobre la cuenta (lib/whatsappDisconnect.js): cortó o restableció
-    // la conexión del número. No pasa por markWebhookAlive: que llegue un aviso de
-    // desconexión no prueba que los mensajes estén entrando.
+    // Aviso de Meta sobre la cuenta (account_update): llega por WABA, así que
+    // aplica a todos sus números conectados.
     if (event.kind === 'account_update') {
-      const outcome = await handleAccountUpdate(account, event)
-      // Reconectar un número con Coexistence pasa por la app del celular.
-      if (outcome === 'reconnected') await markAppActivity(account)
+      for (const account of verified) {
+        const outcome = await handleAccountUpdate(account, event)
+        // Reconectar un número con Coexistence pasa por la app del celular.
+        if (outcome === 'reconnected') await markAppActivity(account)
+      }
       return res.json({ received: true })
     }
+
+    // Un mensaje es de un solo número. Si el evento no dice cuál y el WABA
+    // tiene varios, no hay forma segura de elegir: se descarta con aviso.
+    if (verified.length > 1) {
+      console.warn('[WhatsApp Webhook] Evento ambiguo: el WABA', event.wabaId, 'tiene', verified.length, 'números conectados y el evento no trae phone_number_id — descartado.')
+      return res.json({ received: true })
+    }
+    const account = verified[0]
 
     // Cualquier evento válido (mensaje, eco o confirmación de entrega, incluso uno
     // que después se ignora) prueba que el webhook anda — ver
