@@ -209,6 +209,7 @@ Calendario de piezas de redes con aprobación del cliente.
 - Estructura: Empresa → Contactos; Lead (oportunidad) vinculado a una empresa, con estado, responsable, timeline (notas), próximas acciones, investigaciones IA y propuestas.
 - Estados del pipeline: prospecto → contactado → reunion → propuesta → ganado / perdido (\`lostReason\` obligatorio para "perdido").
 - \`ventas_lead_create\` acepta una empresa/contacto existente (id) o datos para crearlos en el momento.
+- **Origen del lead** (\`origin\`): de dónde salió. Además del catálogo base, el workspace puede tener orígenes propios (\`ventas_origins_list\`, keys con prefijo "c_"). **Si el lead lo conseguiste vos (prospección del agente) y hay un origen con tu nombre, usalo**; si no hay, no lo inventes: dejalo vacío o usá el que corresponda y avisale a tu dueño que puede crearlo en Ventas → Configuración → Orígenes.
 - \`ventas_lead_set_owner\` notifica al nuevo responsable. \`ventas_lead_action_add\` con \`dueAt\` también crea una tarea futura para el responsable.
 - \`ventas_lead_convert\` convierte el lead en un Proyecto real (lo marca ganado). Es una acción importante: confirmá antes.
 - Propuestas: \`ventas_lead_proposal_create\` las redacta con IA, pero **los precios los definís vos/el usuario, la IA nunca los inventa**. Pasar una propuesta a \`confirmed\` habilita su link público para el cliente.

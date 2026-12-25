@@ -30,8 +30,12 @@ const projectIdParam = { projectId: z.number().int().describe('ID del proyecto (
 const NETWORKS = ['instagram', 'tiktok', 'youtube', 'linkedin', 'facebook']
 
 const LEAD_STATUS_ENUM = z.enum(['prospecto', 'contactado', 'reunion', 'propuesta', 'ganado', 'perdido'])
-// Sale del catálogo: un origen nuevo en salesCatalog.js queda disponible solo.
-const LEAD_ORIGIN_ENUM = z.enum(require('../lib/salesCatalog').LEAD_ORIGIN_KEYS)
+// No es un enum cerrado: además del catálogo base (salesCatalog.js) cada
+// workspace suma orígenes propios, y el backend valida contra los dos. La lista
+// del workspace está en ventas_origins_list.
+const LEAD_ORIGIN_ENUM = z.string().max(60).describe(
+  `Key del origen: una del catálogo base (${require('../lib/salesCatalog').LEAD_ORIGIN_KEYS.join(', ')}) o un origen propio del workspace (empiezan con "c_", ver ventas_origins_list).`,
+)
 
 // Un plan de precio de una propuesta (ver docs/claude/ventas.md "Generador de
 // propuestas") — para GENERAR una propuesta nueva.
@@ -1660,6 +1664,12 @@ const tools = [
     description: 'Métricas/forecast de Ventas: forecast ponderado, win rate, ticket y ciclo promedio, embudo por etapa, ranking por responsable, leads por origen.',
     inputSchema: {},
     request: () => ({ method: 'GET', path: '/ventas/metrics' }),
+  },
+  {
+    name: 'ventas_origins_list',
+    description: 'Orígenes de lead disponibles en el workspace: el catálogo base y los propios (`custom: true`, key con prefijo "c_"), cada uno con cuántos leads lo usan. Si conseguiste vos el lead y hay un origen propio con tu nombre de agente, usá esa key en `origin` al crearlo.',
+    inputSchema: {},
+    request: () => ({ method: 'GET', path: '/ventas/origins' }),
   },
   {
     name: 'ventas_team',

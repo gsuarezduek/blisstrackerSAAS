@@ -3,8 +3,28 @@ import api from '../../api/client'
 import LoadingSpinner from '../LoadingSpinner'
 import { fmtMoney } from './StatusBadge'
 import ReasonModal from './ReasonModal'
-import { LEAD_STATUSES, LEAD_ORIGINS, originLabel, statusMeta, STATUS_BADGE } from './salesCatalog'
+import { LEAD_STATUSES, statusMeta, STATUS_BADGE } from './salesCatalog'
+import { useLeadOrigins } from './LeadOriginsContext'
 import { avatarUrl } from '../../utils/avatarUrl'
+import { LEAD_COLUMNS, sortLeadsByColumn, nextSort } from './leadTableSort'
+import { ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react'
+import { Icon } from '../ui/Icon'
+
+// Título de columna que ordena la tabla (mismo look que MovementsTable de Finanzas).
+function SortHeader({ column, sort, onSort }) {
+  const active = sort?.key === column.key
+  const icon = active ? (sort.dir === 'asc' ? ChevronUp : ChevronDown) : ChevronsUpDown
+  return (
+    <th className={`px-4 py-3 font-medium ${column.align === 'right' ? 'text-right' : ''}`}
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={() => onSort(column)}
+        className={`group inline-flex items-center gap-0.5 uppercase tracking-wide hover:text-gray-700 dark:hover:text-gray-200 ${active ? 'text-gray-700 dark:text-gray-200' : ''}`}>
+        {column.label}
+        <Icon as={icon} size={12} className={active ? '' : 'opacity-0 group-hover:opacity-60'} />
+      </button>
+    </th>
+  )
+}
 
 // Select de estado con look de badge — permite cambiar el estado de un lead
 // directo desde la tabla, sin entrar a su ficha. Pasar a "Perdido" pide el
@@ -96,6 +116,7 @@ function ActionsPanel({ title, items, onOpenLead, overdue }) {
 }
 
 export default function DashboardTab({ team, onOpenLead, onDataChange }) {
+  const { origins: leadOrigins, originLabel } = useLeadOrigins()
   const [dash, setDash] = useState(null)
   const [leads, setLeads] = useState([])
   const [loading, setLoading] = useState(true)
@@ -115,8 +136,12 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
   // 'recent': todos ordenados por `lastActivityAt` (última actualización real,
   // ver columna homónima) sin distinguir WhatsApp.
   const [sortMode, setSortMode] = useState('whatsapp')
+  // Orden por columna (click en un título): tiene prioridad sobre `sortMode`;
+  // elegir algo en el select "Ordenar por" lo vuelve a apagar. No se recuerda.
+  const [columnSort, setColumnSort] = useState(null) // { key, dir } | null
 
   const sortedLeads = useMemo(() => {
+    if (columnSort) return sortLeadsByColumn(leads, columnSort, originLabel)
     const byLastActivity = (a, b) => new Date(b.lastActivityAt || 0) - new Date(a.lastActivityAt || 0)
     if (sortMode === 'recent') return [...leads].sort(byLastActivity)
     const withWa = leads.filter(l => l.whatsapp?.connected)
@@ -127,7 +152,7 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
     })
     withoutWa.sort(byLastActivity)
     return [...withWa, ...withoutWa]
-  }, [leads, sortMode])
+  }, [leads, sortMode, columnSort, originLabel])
 
   const loadLeads = useCallback(async () => {
     const params = new URLSearchParams()
@@ -216,9 +241,10 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
           <input className={`${input} flex-1`} placeholder="Buscar por empresa o título…" value={filters.search} onChange={e => setFilter('search', e.target.value)} />
           <div className="flex items-center gap-2 shrink-0">
             <span className="text-xs text-gray-500 dark:text-gray-400">Ordenar por</span>
-            <select className={input} value={sortMode} onChange={e => setSortMode(e.target.value)}>
+            <select className={input} value={columnSort ? 'column' : sortMode} onChange={e => { setColumnSort(null); setSortMode(e.target.value) }}>
               <option value="whatsapp">WhatsApp sin leer primero</option>
               <option value="recent">Más recientes</option>
+              {columnSort && <option value="column" disabled>Columna: {LEAD_COLUMNS.find(c => c.key === columnSort.key)?.label}</option>}
             </select>
           </div>
         </div>
@@ -234,7 +260,7 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
           </select>
           <select className={input} value={filters.origin} onChange={e => setFilter('origin', e.target.value)}>
             <option value="">Todos los orígenes</option>
-            {LEAD_ORIGINS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
+            {leadOrigins.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
           </select>
           <input type="date" className={input} value={filters.from} onChange={e => setFilter('from', e.target.value)} title="Creados desde" />
           <input type="date" className={input} value={filters.to} onChange={e => setFilter('to', e.target.value)} title="Creados hasta" />
@@ -256,13 +282,9 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 dark:bg-gray-900/40 text-left text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wide">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Empresa / Oportunidad</th>
-                  <th className="px-4 py-3 font-medium">Estado</th>
-                  <th className="px-4 py-3 font-medium">Responsable</th>
-                  <th className="px-4 py-3 font-medium">Origen</th>
-                  <th className="px-4 py-3 font-medium text-right">Valor</th>
-                  <th className="px-4 py-3 font-medium">Próx. contacto</th>
-                  <th className="px-4 py-3 font-medium">Actualización</th>
+                  {LEAD_COLUMNS.map(c => (
+                    <SortHeader key={c.key} column={c} sort={columnSort} onSort={col => setColumnSort(prev => nextSort(prev, col))} />
+                  ))}
                   {filters.archived && <th className="px-4 py-3 font-medium"></th>}
                 </tr>
               </thead>

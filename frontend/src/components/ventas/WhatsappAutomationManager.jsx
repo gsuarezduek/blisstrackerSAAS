@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import api from '../../api/client'
 import LoadingSpinner from '../LoadingSpinner'
-import { LEAD_STATUSES, LEAD_ORIGINS } from './salesCatalog'
+import { LEAD_STATUSES } from './salesCatalog'
+import { useLeadOrigins } from './LeadOriginsContext'
 import { TRIGGER_TYPES, MERGE_TOKENS, triggerLabel } from './whatsappAutomationCatalog'
 import { X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
@@ -20,6 +21,7 @@ const chip = (active) => `text-xs px-2 py-1 rounded-full border font-medium ${ac
 // independiente — varias reglas simples cubren casos distintos en vez de un
 // armador de condiciones AND/OR.
 export default function WhatsappAutomationManager({ onClose }) {
+  const { origins: leadOrigins } = useLeadOrigins()
   const [rules, setRules] = useState([])
   const [templates, setTemplates] = useState([])
   const [loading, setLoading] = useState(true)
@@ -211,7 +213,7 @@ export default function WhatsappAutomationManager({ onClose }) {
               <div>
                 <span className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Solo para origen… <span className="text-gray-400">(vacío = todos)</span></span>
                 <div className="flex flex-wrap gap-1.5">
-                  {LEAD_ORIGINS.map(o => (
+                  {leadOrigins.map(o => (
                     <button type="button" key={o.key} onClick={() => setForm(f => ({ ...f, originFilter: toggleInArray(f.originFilter, o.key) }))} className={chip(form.originFilter.includes(o.key))}>{o.label}</button>
                   ))}
                 </div>

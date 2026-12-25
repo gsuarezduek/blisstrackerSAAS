@@ -3,7 +3,9 @@
 // Espejo en el frontend: frontend/src/components/ventas/salesCatalog.js
 // (mantener ambos en sync — el frontend usa labels/colores para el render).
 //
-// Para agregar un estado/origen nuevo: sumarlo acá y en el espejo. Nada más
+// Para agregar un estado/origen nuevo: sumarlo acá y en el espejo. Además del
+// catálogo base, cada workspace puede sumar orígenes propios (ver "Orígenes
+// personalizados" más abajo). Nada más
 // del sistema depende de valores hardcodeados (los controllers validan contra
 // estas listas), por eso el CRM puede crecer sin tocar el resto del código.
 
@@ -49,8 +51,61 @@ const LEAD_ORIGIN_KEYS = LEAD_ORIGINS.map(o => o.key)
 const ACTIVE_LEAD_STATUS_KEYS = LEAD_STATUSES.filter(s => !s.isWon && !s.isLost).map(s => s.key)
 
 function isValidStatus(key) { return LEAD_STATUS_KEYS.includes(key) }
+// Solo el catálogo base. Donde haya un workspace a mano, usar isValidOriginFor
+// (incluye los orígenes personalizados).
 function isValidOrigin(key) { return key == null || LEAD_ORIGIN_KEYS.includes(key) }
 function statusMeta(key)    { return LEAD_STATUSES.find(s => s.key === key) || null }
+
+// ── Orígenes personalizados del workspace ───────────────────────────────────
+// `Workspace.salesCustomOrigins` = [{ key, label }] se suma al catálogo base
+// (ej. "Claude Duet", "Grok": agentes que consiguen leads). La key es fija —
+// es lo que guarda Lead.origin — y el label se puede renombrar. Las keys
+// personalizadas llevan el prefijo `c_` para no chocar nunca con una key base
+// que se agregue después.
+const CUSTOM_ORIGIN_PREFIX = 'c_'
+const MAX_CUSTOM_ORIGINS = 50
+const MAX_ORIGIN_LABEL = 60
+
+/** Los orígenes personalizados del workspace, saneados (tolera JSON roto o viejo). */
+function customOriginsOf(workspace) {
+  const raw = Array.isArray(workspace?.salesCustomOrigins) ? workspace.salesCustomOrigins : []
+  const seen = new Set()
+  const out = []
+  for (const o of raw) {
+    const key = typeof o?.key === 'string' ? o.key : ''
+    const label = typeof o?.label === 'string' ? o.label.trim() : ''
+    if (!key.startsWith(CUSTOM_ORIGIN_PREFIX) || !label || seen.has(key)) continue
+    seen.add(key)
+    out.push({ key, label: label.slice(0, MAX_ORIGIN_LABEL) })
+  }
+  return out
+}
+
+/** Catálogo completo del workspace: el base y después los personalizados (`custom: true`). */
+function leadOriginsFor(workspace) {
+  return [
+    ...LEAD_ORIGINS.map(o => ({ key: o.key, label: o.label, custom: false })),
+    ...customOriginsOf(workspace).map(o => ({ ...o, custom: true })),
+  ]
+}
+
+function originKeysFor(workspace) { return leadOriginsFor(workspace).map(o => o.key) }
+
+function isValidOriginFor(workspace, key) {
+  return key == null || LEAD_ORIGIN_KEYS.includes(key) || customOriginsOf(workspace).some(o => o.key === key)
+}
+
+/** Key nueva para un label: `c_` + slug, con sufijo si ya existe. */
+function makeCustomOriginKey(label, existingKeys = []) {
+  const slug = String(label || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+    .slice(0, 40) || 'origen'
+  const base = `${CUSTOM_ORIGIN_PREFIX}${slug}`
+  const taken = new Set(existingKeys)
+  if (!taken.has(base)) return base
+  for (let i = 2; ; i++) if (!taken.has(`${base}_${i}`)) return `${base}_${i}`
+}
 
 module.exports = {
   LEAD_STATUSES,
@@ -61,4 +116,12 @@ module.exports = {
   isValidStatus,
   isValidOrigin,
   statusMeta,
+  CUSTOM_ORIGIN_PREFIX,
+  MAX_CUSTOM_ORIGINS,
+  MAX_ORIGIN_LABEL,
+  customOriginsOf,
+  leadOriginsFor,
+  originKeysFor,
+  isValidOriginFor,
+  makeCustomOriginKey,
 }

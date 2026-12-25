@@ -1,10 +1,12 @@
 import { useSearchParams } from 'react-router-dom'
 import ConfiguracionGeneral from './ConfiguracionGeneral'
 import ConfiguracionSitioWeb from './ConfiguracionSitioWeb'
+import ConfiguracionOrigenes from './ConfiguracionOrigenes'
 
 const SECTIONS = [
   { id: 'general',    label: 'General' },
   { id: 'sitio-web',  label: 'Sitio web' },
+  { id: 'origenes',   label: 'Orígenes' },
 ]
 // Links viejos (?section=formulario) siguen abriendo la sección que la reemplazó.
 const LEGACY_SECTIONS = { formulario: 'sitio-web' }
@@ -41,6 +43,7 @@ export default function ConfiguracionTab({ onSaved }) {
       <div className="flex-1 min-w-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5">
         {section === 'general'    && <ConfiguracionGeneral onSaved={onSaved} />}
         {section === 'sitio-web'  && <ConfiguracionSitioWeb />}
+        {section === 'origenes'   && <ConfiguracionOrigenes />}
       </div>
     </div>
   )

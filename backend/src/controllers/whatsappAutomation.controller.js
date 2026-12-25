@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma')
 const { activeAccount } = require('../lib/whatsappScope')
-const { LEAD_STATUS_KEYS, LEAD_ORIGIN_KEYS } = require('../lib/salesCatalog')
+const { LEAD_STATUS_KEYS, originKeysFor } = require('../lib/salesCatalog')
 const { TRIGGER_TYPES, TRIGGER_TYPE_KEYS, MERGE_TOKENS } = require('../lib/whatsappAutomationCatalog')
 const { runRule } = require('../services/whatsappAutomation.service')
 
@@ -36,7 +36,7 @@ async function listRules(req, res, next) {
   } catch (err) { next(err) }
 }
 
-function buildRuleData(body, template) {
+function buildRuleData(body, template, workspace) {
   const { name, active, triggerType, triggerDays, statusFilter, originFilter, cooldownDays, variableMapping } = body
 
   if (!name?.trim()) { const err = new Error('El nombre es obligatorio'); err.status = 400; throw err }
@@ -59,7 +59,7 @@ function buildRuleData(body, template) {
     triggerType,
     triggerDays: days,
     statusFilter: JSON.stringify(parseJsonArrayField(statusFilter, LEAD_STATUS_KEYS, 'statusFilter')),
-    originFilter: JSON.stringify(parseJsonArrayField(originFilter, LEAD_ORIGIN_KEYS, 'originFilter')),
+    originFilter: JSON.stringify(parseJsonArrayField(originFilter, originKeysFor(workspace), 'originFilter')),
     cooldownDays: cooldown,
     variableMapping: JSON.stringify(mapping),
   }
@@ -73,7 +73,7 @@ async function createRule(req, res, next) {
     const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id, account: { projectId: null } } })
     if (!template) return res.status(404).json({ error: 'Plantilla no encontrada' })
 
-    const data = buildRuleData(req.body, template)
+    const data = buildRuleData(req.body, template, req.workspace)
     const rule = await prisma.whatsappAutomationRule.create({
       data: { ...data, workspaceId: req.workspace.id, templateId: template.id, createdById: req.user.userId },
       select: RULE_SELECT,
@@ -102,7 +102,7 @@ async function updateRule(req, res, next) {
     const template = await prisma.whatsappTemplate.findFirst({ where: { id: Number(templateId), workspaceId: req.workspace.id, account: { projectId: null } } })
     if (!template) return res.status(404).json({ error: 'Plantilla no encontrada' })
 
-    const data = buildRuleData(req.body, template)
+    const data = buildRuleData(req.body, template, req.workspace)
     const rule = await prisma.whatsappAutomationRule.update({
       where: { id: existing.id },
       data: { ...data, templateId: template.id },

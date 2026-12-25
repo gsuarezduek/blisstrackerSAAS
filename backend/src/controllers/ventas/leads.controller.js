@@ -1,7 +1,7 @@
 const prisma = require('../../lib/prisma')
 const { activeAccount, conversationScopeWhere } = require('../../lib/whatsappScope')
 const { privateTaskError } = require('../../lib/projectAccess')
-const { isValidStatus, isValidOrigin, statusMeta } = require('../../lib/salesCatalog')
+const { isValidStatus, isValidOriginFor, statusMeta } = require('../../lib/salesCatalog')
 const { assertActiveMember } = require('../../lib/assertActiveMember')
 const { normalizePhone } = require('../../lib/phone')
 const { LEAD_LIST_INCLUDE, LEAD_DETAIL_INCLUDE, logLeadEvent, assertContactAvailable, attachWhatsappStatus, attachLastActivity } = require('./_shared')
@@ -104,7 +104,7 @@ async function createLead(req, res, next) {
     } = req.body
 
     if (status && !isValidStatus(status)) return res.status(400).json({ error: 'Estado inválido' })
-    if (!isValidOrigin(origin ?? null))   return res.status(400).json({ error: 'Origen inválido' })
+    if (!isValidOriginFor(req.workspace, origin ?? null)) return res.status(400).json({ error: 'Origen inválido' })
     if (ownerId != null && !(await assertActiveMember(ownerId, workspaceId)))
       return res.status(400).json({ error: 'El responsable no es un miembro activo del workspace' })
 
@@ -207,7 +207,7 @@ async function updateLead(req, res, next) {
     const { title, origin, estimatedValue, currency, nextContactAt, notes, primaryContactId, companyId } = req.body
     const data = {}
     if (title !== undefined) data.title = title?.trim() || null
-    if (origin !== undefined) { if (!isValidOrigin(origin || null)) return res.status(400).json({ error: 'Origen inválido' }); data.origin = origin || null }
+    if (origin !== undefined) { if (!isValidOriginFor(req.workspace, origin || null)) return res.status(400).json({ error: 'Origen inválido' }); data.origin = origin || null }
     if (currency !== undefined) data.currency = currency || 'ARS'
     if (estimatedValue !== undefined) data.estimatedValue = estimatedValue != null && estimatedValue !== '' ? Number(estimatedValue) : null
     if (nextContactAt !== undefined) { const d = parseDate(nextContactAt); if (d === undefined) return res.status(400).json({ error: 'Fecha inválida' }); data.nextContactAt = d }

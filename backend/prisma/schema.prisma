@@ -104,6 +104,9 @@ model Workspace {
   // Firmas / datos de contacto que pueden cerrar la propuesta en el PDF. JSON: [{ id, label, closing, name, role, email, phone, note, showLogo }]
   // Al generar/editar una propuesta se elige una (Proposal.signatureId).
   salesSignatures                 Json            @default("[]")
+  // Orígenes de lead propios del workspace, sumados al catálogo base (salesCatalog.js).
+  // JSON: [{ key, label }] — `key` fija (es lo que guarda Lead.origin), `label` editable.
+  salesCustomOrigins              Json            @default("[]")
   // Proyecto donde se crean las tareas futuras auto-generadas por las próximas acciones
   // de leads (que todavía no tienen proyecto propio). null = no se auto-crean tareas.
   salesTasksProjectId             Int?

@@ -11,6 +11,7 @@ const research    = require('../controllers/ventas/leadResearch.controller')
 const proposals   = require('../controllers/ventas/proposals.controller')
 const metrics     = require('../controllers/ventas/salesMetrics.controller')
 const leadWebhook = require('../controllers/ventas/leadWebhook.controller')
+const origins     = require('../controllers/ventas/origins.controller')
 
 // Todo el módulo Ventas requiere: autenticación + workspace + pertenecer al equipo
 // comercial (o ser admin/owner) + que el feature flag `ventas` esté habilitado
@@ -28,6 +29,12 @@ router.get('/team',      dashboard.getTeam)
 router.get('/lead-webhook',             workspaceAdminOnly, leadWebhook.getStatus)
 router.post('/lead-webhook/regenerate', workspaceAdminOnly, leadWebhook.regenerate)
 router.delete('/lead-webhook',          workspaceAdminOnly, leadWebhook.revoke)
+
+// Orígenes de lead (catálogo base + los propios del workspace). Editar, admin-only.
+router.get('/origins',          origins.listOrigins)
+router.post('/origins',         workspaceAdminOnly, origins.createOrigin)
+router.patch('/origins/:key',   workspaceAdminOnly, origins.renameOrigin)
+router.delete('/origins/:key',  workspaceAdminOnly, origins.deleteOrigin)
 
 // Empresas
 router.get('/companies',        companies.listCompanies)

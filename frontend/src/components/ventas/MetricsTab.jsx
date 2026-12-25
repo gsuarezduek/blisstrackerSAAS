@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react'
 import api from '../../api/client'
 import LoadingSpinner from '../LoadingSpinner'
 import { fmtMoney } from './StatusBadge'
-import { statusMeta, STATUS_BADGE, originLabel } from './salesCatalog'
+import { statusMeta, STATUS_BADGE } from './salesCatalog'
+import { useLeadOrigins } from './LeadOriginsContext'
 
 const card = 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5'
 
 export default function MetricsTab() {
+  const { originLabel } = useLeadOrigins()
   const [m, setM] = useState(null)
   const [loading, setLoading] = useState(true)
 

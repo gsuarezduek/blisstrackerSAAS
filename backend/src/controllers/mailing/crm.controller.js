@@ -8,7 +8,7 @@
 const prisma = require('../../lib/prisma')
 const { isFlagEnabledForWorkspace } = require('../../lib/featureFlags')
 const { hasModuleAccess } = require('../../lib/moduleAccess')
-const { LEAD_STATUSES, LEAD_ORIGINS, LEAD_STATUS_KEYS, LEAD_ORIGIN_KEYS } = require('../../lib/salesCatalog')
+const { LEAD_STATUSES, LEAD_STATUS_KEYS, leadOriginsFor, originKeysFor } = require('../../lib/salesCatalog')
 const { importRows } = require('../../services/mailing/importer')
 const { resolveCtx, intParam, sendError, rejectAgent } = require('./_shared')
 
@@ -20,11 +20,12 @@ async function ventasAvailable(req) {
   return isFlagEnabledForWorkspace(flag, req.workspace.id, disabled) && hasModuleAccess(req, 'ventas')
 }
 
-function cleanFilter(raw = {}) {
+// `workspace`: para aceptar también sus orígenes personalizados.
+function cleanFilter(raw = {}, workspace = null) {
   const pick = (arr, valid) => [...new Set((Array.isArray(arr) ? arr : []).filter(v => valid.includes(v)))]
   return {
     statuses: pick(raw.statuses, LEAD_STATUS_KEYS),
-    origins: pick(raw.origins, LEAD_ORIGIN_KEYS),
+    origins: pick(raw.origins, originKeysFor(workspace)),
     onlyPrimary: raw.onlyPrimary === true,
     includeArchived: raw.includeArchived === true,
   }
@@ -77,7 +78,7 @@ async function crmOptions(req, res, next) {
     res.json({
       available: await ventasAvailable(req),
       statuses: LEAD_STATUSES.map(s => ({ key: s.key, label: s.label })),
-      origins: LEAD_ORIGINS.map(o => ({ key: o.key, label: o.label })),
+      origins: leadOriginsFor(req.workspace).map(o => ({ key: o.key, label: o.label })),
     })
   } catch (err) { next(err) }
 }
@@ -107,7 +108,7 @@ async function runImport(req, res, next, { listId, filter }) {
 
 /** POST /projects/:id/mailing/crm/import { listId, filter, dryRun, consent } */
 function crmImport(req, res, next) {
-  return runImport(req, res, next, { listId: intParam(req.body?.listId), filter: cleanFilter(req.body?.filter) })
+  return runImport(req, res, next, { listId: intParam(req.body?.listId), filter: cleanFilter(req.body?.filter, req.workspace) })
 }
 
 /** POST /projects/:id/mailing/lists/:listId/crm-sync { dryRun, consent } — repite con el filtro guardado. */
@@ -117,7 +118,7 @@ async function crmSync(req, res, next) {
     const list = listId && await prisma.mailingList.findFirst({ where: { id: listId, projectId: req.project?.id }, select: { crmFilter: true } })
     if (!list) return res.status(404).json({ error: 'Base no encontrada' })
     if (!list.crmFilter) return res.status(400).json({ error: 'Esta base no se armó desde Ventas' })
-    return runImport(req, res, next, { listId, filter: cleanFilter(list.crmFilter) })
+    return runImport(req, res, next, { listId, filter: cleanFilter(list.crmFilter, req.workspace) })
   } catch (err) { next(err) }
 }
 

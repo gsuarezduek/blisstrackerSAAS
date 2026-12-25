@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../api/client'
-import { LEAD_STATUSES, LEAD_ORIGINS } from './salesCatalog'
+import { LEAD_STATUSES } from './salesCatalog'
+import { useLeadOrigins } from './LeadOriginsContext'
 import CompanyPicker from './CompanyPicker'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
@@ -10,6 +11,7 @@ const label = 'block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1'
 // Alta: soporta empresa existente o nueva + contacto principal existente o nuevo (flujo del CRM).
 // Edición: solo campos del lead (empresa/contacto/responsable/estado se gestionan desde la vista del lead).
 export default function LeadModal({ lead, companies = [], team = [], onClose, onSaved }) {
+  const { origins: leadOrigins } = useLeadOrigins()
   const editing = !!lead
 
   const [companyMode, setCompanyMode] = useState('existing') // 'existing' | 'new'
@@ -173,7 +175,7 @@ export default function LeadModal({ lead, companies = [], team = [], onClose, on
               <label className={label}>Origen</label>
               <select className={input} value={form.origin} onChange={e => set('origin', e.target.value)}>
                 <option value="">—</option>
-                {LEAD_ORIGINS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
+                {leadOrigins.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
               </select>
             </div>
             <div>

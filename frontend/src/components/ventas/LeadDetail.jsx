@@ -15,7 +15,8 @@ import ProposalsPanel from './ProposalsPanel'
 import WhatsappLeadCard from './WhatsappLeadCard'
 import LeadNotes from './LeadNotes'
 import CollapsibleSectionHeader from './CollapsibleSectionHeader'
-import { LEAD_STATUSES, originLabel, statusMeta } from './salesCatalog'
+import { LEAD_STATUSES, statusMeta } from './salesCatalog'
+import { useLeadOrigins } from './LeadOriginsContext'
 import AttributionDetail from './AttributionDetail'
 import { Archive, ArchiveRestore, ArrowRightLeft, CalendarDays, CircleCheck, Dot, FileText, Lightbulb, Megaphone, MessageCircle, PartyPopper, Pin, Repeat, Rocket, Search, Sparkles, StickyNote, UserRound, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
@@ -56,6 +57,7 @@ function BotBadge() {
 }
 
 export default function LeadDetail({ leadId, team, companies, onBack, onChanged }) {
+  const { originLabel } = useLeadOrigins()
   const { user } = useAuth()
   const [lead, setLead] = useState(null)
   const [loading, setLoading] = useState(true)

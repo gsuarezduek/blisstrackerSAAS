@@ -348,6 +348,10 @@ GET    /api/ventas/team                           # responsables comerciales asi
 GET    /api/ventas/lead-webhook                   # admin: estado del intake público de Leads (token + url, o null)
 POST   /api/ventas/lead-webhook/regenerate        # admin: genera/regenera el token (invalida el anterior)
 DELETE /api/ventas/lead-webhook                   # admin: desactiva (token = null)
+GET    /api/ventas/origins                        # catálogo de orígenes: base + propios del workspace [{ key, label, custom, leadCount }]
+POST   /api/ventas/origins                        # admin: { label } → crea un origen propio (key `c_<slug>`, fija); 409 si el nombre ya existe
+PATCH  /api/ventas/origins/:key                   # admin: { label } → renombra (los leads no cambian); 404 para los del catálogo base
+DELETE /api/ventas/origins/:key                   # admin: borra uno propio; 409 si lo usa algún lead
 GET    /api/ventas/companies                      # ?search=
 POST   /api/ventas/companies
 GET    /api/ventas/companies/:id

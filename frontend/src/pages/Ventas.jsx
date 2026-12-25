@@ -15,6 +15,7 @@ import WhatsappTab from '../components/ventas/WhatsappTab'
 import LeadDetail from '../components/ventas/LeadDetail'
 import LeadModal from '../components/ventas/LeadModal'
 import ConfiguracionTab from '../components/ventas/ConfiguracionTab'
+import { LeadOriginsProvider } from '../components/ventas/LeadOriginsContext'
 import { Lock } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
 
@@ -93,6 +94,7 @@ export default function Ventas() {
   }
 
   return (
+    <LeadOriginsProvider enabled={enabled}>
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <Navbar />
       <main className="max-w-6xl mx-auto px-4 py-8">
@@ -144,5 +146,6 @@ export default function Ventas() {
         {showNewLead && <LeadModal companies={companies} team={team} onClose={() => setShowNewLead(false)} onSaved={handleLeadCreated} />}
       </main>
     </div>
+    </LeadOriginsProvider>
   )
 }
