@@ -88,6 +88,12 @@ function endpointBase(req) {
  * atributo `data-bt-whatsapp`) para que pase por el link de seguimiento. Si el
  * link original traía `?text=`, ese texto se respeta (viaja como `msg`).
  * También expone `window.BlissTrackerWhatsapp.url(texto?)` para botones armados por JS.
+ *
+ * Además completa los campos ocultos del formulario de contacto (inputs con
+ * name utm_*, gclid, gbraid, wbraid, fbclid, bt_referrer, bt_landing) con los
+ * mismos datos de la primera visita, para que el intake del formulario
+ * (publicLeadIntake.controller.js) atribuya el lead. Solo los que estén vacíos.
+ * Sin WhatsApp disponible se sirve solo esta parte (`endpoint` null).
  */
 async function snippet(req, res, next) {
   try {
@@ -97,16 +103,22 @@ async function snippet(req, res, next) {
     // Cargado desde otro dominio (el sitio del cliente): el CORP same-origin de
     // helmet lo bloquearía.
     res.set('Cross-Origin-Resource-Policy', 'cross-origin')
-    if (!target) return res.send('/* BlissTracker: link de WhatsApp no disponible para este workspace */')
-    res.send(buildSnippet(endpointBase(req)))
+    if (target) return res.send(buildSnippet(endpointBase(req)))
+    // Sin WhatsApp (módulo apagado o sin número), el script igual sirve para
+    // completar los campos ocultos del formulario de contacto: solo esa parte.
+    const exists = /^[a-z0-9-]{1,63}$/.test(req.params.slug || '')
+      && await prisma.workspace.findUnique({ where: { slug: req.params.slug }, select: { id: true } })
+    if (!exists) return res.send('/* BlissTracker: workspace no disponible */')
+    res.send(buildSnippet(null))
   } catch (err) { next(err) }
 }
 
 function buildSnippet(endpoint) {
-  return `/* BlissTracker — atribución de WhatsApp */
+  return `/* BlissTracker — atribución de WhatsApp y del formulario web */
 (function () {
   if (window.BlissTrackerWhatsapp) return;
   var ENDPOINT = ${JSON.stringify(endpoint)};
+  var FORM_FIELDS = { bt_referrer: 'referrer', bt_landing: 'landing' };
   var KEY = 'bt_wa_attr';
   var PARAMS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid'];
   var WA_RE = /^(https?:)?\\/\\/(wa\\.me|api\\.whatsapp\\.com|web\\.whatsapp\\.com)\\//i;
@@ -154,15 +166,32 @@ function buildSnippet(endpoint) {
     for (var i = 0; i < links.length; i++) if (isWhatsappLink(links[i])) rewrite(links[i]);
   }
 
-  // Botones que aparecen después (popups, widgets): se reescriben al hacer clic.
-  document.addEventListener('click', function (e) {
-    var a = e.target && e.target.closest ? e.target.closest('a') : null;
-    if (a && isWhatsappLink(a)) rewrite(a);
-  }, true);
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan); else scan();
+  // Campos ocultos del formulario de contacto: se completan solo si están vacíos
+  // (un valor puesto por el propio sitio manda).
+  function fillForm(root) {
+    var names = PARAMS.concat(Object.keys(FORM_FIELDS));
+    for (var i = 0; i < names.length; i++) {
+      var value = data[FORM_FIELDS[names[i]] || names[i]];
+      if (!value) continue;
+      var inputs = (root || document).querySelectorAll('input[name="' + names[i] + '"]');
+      for (var j = 0; j < inputs.length; j++) if (!inputs[j].value) inputs[j].value = value;
+    }
+  }
+  function init() { fillForm(document); if (ENDPOINT) scan(); }
+
+  // Formularios que aparecen después (popups): se completan al enviarlos.
+  document.addEventListener('submit', function (e) { if (e.target && e.target.querySelectorAll) fillForm(e.target); }, true);
+  if (ENDPOINT) {
+    // Botones que aparecen después (popups, widgets): se reescriben al hacer clic.
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a') : null;
+      if (a && isWhatsappLink(a)) rewrite(a);
+    }, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   window.BlissTrackerWhatsapp = {
-    url: function (text) { return buildUrl(text ? 'https://wa.me/?text=' + encodeURIComponent(text) : ''); },
+    url: function (text) { return ENDPOINT ? buildUrl(text ? 'https://wa.me/?text=' + encodeURIComponent(text) : '') : null; },
     data: function () { return data; }
   };
 })();

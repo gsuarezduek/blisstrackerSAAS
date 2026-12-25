@@ -1,7 +1,9 @@
 // Detalle de la atribución del origen (campaña, anuncio, página…) de una
 // conversación de WhatsApp o del lead que nació de ella. El shape lo arma
 // backend/src/lib/whatsappAttribution.js: `kind` 'meta_referral' (anuncio
-// click-to-WhatsApp de Meta) o 'click' (link de seguimiento del sitio).
+// click-to-WhatsApp de Meta) o 'click' (link de seguimiento del sitio); 'form'
+// es un lead del formulario web con sus campos ocultos (mismos campos que
+// 'click', ver publicLeadIntake.controller.js `formAttribution`).
 
 function fmtDateTime(value) {
   if (!value) return null
@@ -43,7 +45,9 @@ export function attributionRows(detail) {
     ['Página', detail.landingPage && shortUrl(detail.landingPage), detail.landingPage],
     ['Venía de', detail.referrer && shortUrl(detail.referrer), detail.referrer],
     ['ID de clic', clickIds],
-    ['Clic', [detail.code && `ref ${detail.code}`, fmtDateTime(detail.clickedAt)].filter(Boolean).join(' · ')],
+    detail.kind === 'form'
+      ? ['Formulario', fmtDateTime(detail.submittedAt)]
+      : ['Clic', [detail.code && `ref ${detail.code}`, fmtDateTime(detail.clickedAt)].filter(Boolean).join(' · ')],
   ].filter(r => r[1])
 }
 

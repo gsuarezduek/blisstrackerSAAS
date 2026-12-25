@@ -101,9 +101,17 @@ describe('GET /api/public/wa/:slug/snippet.js', () => {
     expect(() => new Function(res.text)).not.toThrow()
   })
 
-  it('sin cuenta conectada devuelve un comentario, no un error que rompa el sitio', async () => {
+  it('sin cuenta conectada sirve solo la parte del formulario (sin endpoint de WhatsApp)', async () => {
     prisma.whatsappAccount.findFirst.mockResolvedValueOnce(null)
     const res = await request(app).get('/api/public/wa/bliss/snippet.js')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('var ENDPOINT = null;')
+    expect(() => new Function(res.text)).not.toThrow()
+  })
+
+  it('workspace inexistente: un comentario, no un error que rompa el sitio', async () => {
+    prisma.workspace.findUnique.mockResolvedValue(null)
+    const res = await request(app).get('/api/public/wa/nada/snippet.js')
     expect(res.status).toBe(200)
     expect(res.text).toMatch(/^\/\*/)
   })

@@ -1,11 +1,13 @@
 import { useSearchParams } from 'react-router-dom'
 import ConfiguracionGeneral from './ConfiguracionGeneral'
-import ConfiguracionFormularioWeb from './ConfiguracionFormularioWeb'
+import ConfiguracionSitioWeb from './ConfiguracionSitioWeb'
 
 const SECTIONS = [
   { id: 'general',    label: 'General' },
-  { id: 'formulario', label: 'Formulario web' },
+  { id: 'sitio-web',  label: 'Sitio web' },
 ]
+// Links viejos (?section=formulario) siguen abriendo la sección que la reemplazó.
+const LEGACY_SECTIONS = { formulario: 'sitio-web' }
 
 // Página de Configuración de Ventas: reemplaza al viejo modal SalesTeamModal —
 // vive como una pestaña más de Ventas.jsx (?tab=configuracion) con su propio
@@ -13,7 +15,8 @@ const SECTIONS = [
 // en vez de un modal largo con todo mezclado.
 export default function ConfiguracionTab({ onSaved }) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const section = SECTIONS.some(s => s.id === searchParams.get('section')) ? searchParams.get('section') : 'general'
+  const requested = LEGACY_SECTIONS[searchParams.get('section')] || searchParams.get('section')
+  const section = SECTIONS.some(s => s.id === requested) ? requested : 'general'
 
   function setSection(id) {
     setSearchParams({ tab: 'configuracion', section: id }, { replace: true })
@@ -37,7 +40,7 @@ export default function ConfiguracionTab({ onSaved }) {
       </nav>
       <div className="flex-1 min-w-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5">
         {section === 'general'    && <ConfiguracionGeneral onSaved={onSaved} />}
-        {section === 'formulario' && <ConfiguracionFormularioWeb />}
+        {section === 'sitio-web'  && <ConfiguracionSitioWeb />}
       </div>
     </div>
   )

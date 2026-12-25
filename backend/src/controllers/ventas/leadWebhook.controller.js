@@ -11,6 +11,14 @@ function buildUrl(token) {
   return `${base}/api/public/leads/${token}`
 }
 
+// Script de seguimiento del sitio (clickToChatPublic.controller.js `snippet`):
+// completa los campos ocultos del formulario con los UTM de la visita, haya o no
+// WhatsApp conectado.
+function buildSnippetUrl(slug) {
+  const base = (process.env.BACKEND_URL || 'http://localhost:3001').replace(/\/$/, '')
+  return `${base}/api/public/wa/${slug}/snippet.js`
+}
+
 // GET /api/ventas/lead-webhook
 async function getStatus(req, res, next) {
   try {
@@ -18,7 +26,11 @@ async function getStatus(req, res, next) {
       where: { id: req.workspace.id },
       select: { leadWebhookToken: true },
     })
-    res.json({ token: ws?.leadWebhookToken || null, url: buildUrl(ws?.leadWebhookToken) })
+    res.json({
+      token: ws?.leadWebhookToken || null,
+      url: buildUrl(ws?.leadWebhookToken),
+      snippetUrl: buildSnippetUrl(req.workspace.slug),
+    })
   } catch (err) { next(err) }
 }
 

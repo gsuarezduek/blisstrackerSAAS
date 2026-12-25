@@ -36,6 +36,16 @@ describe('attributionRows', () => {
     expect(byLabel['ID del anuncio']).toBe('1202')
   })
 
+  test('lead del formulario web: campaña, página y fecha del envío (sin "Clic")', () => {
+    const rows = attributionRows({ kind: 'form', submittedAt: '2026-12-25T15:00:00Z', utmCampaign: 'verano', gclid: 'G-1', landingPage: 'https://blissmkt.ar/servicios' })
+    const byLabel = Object.fromEntries(rows.map(([l, v]) => [l, v]))
+    expect(byLabel['Campaña']).toBe('verano')
+    expect(byLabel['Página']).toBe('blissmkt.ar/servicios')
+    expect(byLabel['ID de clic']).toBe('gclid')
+    expect(byLabel['Formulario']).toBeTruthy()
+    expect(byLabel['Clic']).toBeUndefined()
+  })
+
   test('sin detalle no muestra nada', () => {
     expect(attributionRows(null)).toEqual([])
     const { container } = render(<AttributionDetail detail={null} />)

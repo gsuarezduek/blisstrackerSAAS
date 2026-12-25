@@ -1,22 +1,41 @@
 import { useState, useEffect } from 'react'
 import api from '../../api/client'
+import CopyBox from './CopyBox'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
 
-// Sección "Formulario web" de Configuración de Ventas: generar/copiar/regenerar/
-// desactivar el link que crea Leads automáticamente (Workspace.leadWebhookToken).
+// Bloque "Formulario de contacto" de Configuración → Sitio web: generar/copiar/regenerar/
+// desactivar el link que crea Leads automáticamente (Workspace.leadWebhookToken),
+// y los campos ocultos que el script del sitio completa para atribuir el origen.
 // Cuando llega un lead nuevo por acá se avisa a todo el equipo con acceso al
 // módulo Ventas (notificación LEAD_CREATED) y, si el email/teléfono ya tenía un
 // lead activo, se fusiona en vez de duplicar (ver publicLeadIntake.controller.js).
-export default function ConfiguracionFormularioWeb() {
-  const [webhookUrl, setWebhookUrl] = useState(null)
+// Campos ocultos para Contact Form 7. Los completa el script del sitio con la
+// primera visita; el intake los usa para el origen del lead
+// (publicLeadIntake.controller.js `formAttribution`).
+export const HIDDEN_FIELDS_CF7 = [
+  '[hidden utm_source]', '[hidden utm_medium]', '[hidden utm_campaign]', '[hidden utm_term]', '[hidden utm_content]',
+  '[hidden gclid]', '[hidden fbclid]', '[hidden bt_referrer]', '[hidden bt_landing]',
+].join('\n')
+
+// `initialUrl`: el link ya cargado por ConfiguracionSitioWeb (undefined = buscarlo acá).
+export default function ConfiguracionFormularioWeb({ initialUrl }) {
+  const [webhookUrl, setWebhookUrl] = useState(initialUrl ?? null)
   const [webhookLoading, setWebhookLoading] = useState(false)
   const [webhookCopied, setWebhookCopied] = useState(false)
+  const [fieldsCopied, setFieldsCopied] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (initialUrl !== undefined) return
     api.get('/ventas/lead-webhook').then(({ data }) => setWebhookUrl(data.url || null)).catch(() => {})
-  }, [])
+  }, [initialUrl])
+
+  function handleCopyFields() {
+    navigator.clipboard?.writeText(HIDDEN_FIELDS_CF7)
+    setFieldsCopied(true)
+    setTimeout(() => setFieldsCopied(false), 1500)
+  }
 
   async function handleGenerateWebhook(confirmMsg) {
     if (confirmMsg && !window.confirm(confirmMsg)) return
@@ -52,7 +71,7 @@ export default function ConfiguracionFormularioWeb() {
 
   return (
     <div>
-      <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1">Formulario web → Leads automáticos</h3>
+      <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1">Formulario de contacto → Leads automáticos</h3>
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
         Un link que, al recibir un envío, crea un Lead automáticamente en este workspace (o lo fusiona con uno ya abierto del mismo contacto). Pensado para conectar el formulario de contacto de tu sitio (ej. Contact Form 7 + el plugin "WP Webhooks" en WordPress, mapeando los campos <code>name</code>, <code>email</code>, <code>phone</code>, <code>company</code> y <code>message</code>). Todo el equipo con acceso a Ventas recibe un aviso cuando llega uno nuevo.
       </p>
@@ -83,6 +102,16 @@ export default function ConfiguracionFormularioWeb() {
           {webhookLoading ? 'Generando…' : '+ Generar link'}
         </button>
       )}
+
+      <div className="mt-5">
+        <p className="text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Campos ocultos para saber de dónde vino</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+          Agregalos al formulario (en Contact Form 7, en cualquier lugar de la pestaña "Formulario"). El script del sitio los completa
+          con los UTM, el gclid y la página de la visita, y el lead entra con su origen real (Google Ads, orgánico, redes, email…)
+          en vez de "Sitio web". Los que ya tengas no hace falta repetirlos.
+        </p>
+        <CopyBox text={HIDDEN_FIELDS_CF7} copied={fieldsCopied} onCopy={handleCopyFields} />
+      </div>
     </div>
   )
 }

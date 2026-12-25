@@ -7,6 +7,7 @@ const { normalizePhone, countryFromTimezone } = require('../../lib/phone')
 const { logLeadEvent } = require('./_shared')
 const { ACTIVE_LEAD_STATUS_KEYS } = require('../../lib/salesCatalog')
 const { resolveModuleAccess, memberRoleNames } = require('../../lib/moduleAccess')
+const { normalizeClickParams, classifyClick, hostOf } = require('../../lib/whatsappAttribution')
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -24,10 +25,44 @@ const FIELD_ALIASES = {
   company: ['company', 'empresa'],
   message: ['message', 'mensaje'],
 }
-// Campos de tracking (UTM/ads) que WP Webhooks suele mandar como hidden fields de
-// CF7 — no son contenido útil para la nota del lead, se ignoran aunque vengan vacíos
-// (que es lo normal cuando no hay parámetros de campaña en la URL).
-const NOISE_KEYS = new Set(['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'fbclid'])
+// Campos de tracking (UTM/ids de clic/de dónde venía) que llegan como hidden fields
+// del formulario — los completa el script de seguimiento del sitio
+// (clickToChatPublic.controller.js `buildSnippet`). No van a la nota del lead:
+// alimentan el origen (`formAttribution`).
+const TRACKING_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'bt_referrer', 'bt_landing']
+const NOISE_KEYS = new Set(TRACKING_KEYS)
+
+// Orígenes que un envío del formulario con datos de campaña puede mejorar en un
+// lead abierto que se fusiona: los "sin señal". Nunca pisa uno elegido a mano.
+const UPGRADABLE_ORIGINS = new Set(['sitio_web', 'directo_desconocido'])
+
+/**
+ * Origen del lead a partir de los campos ocultos del formulario. Mismo criterio
+ * que el link de seguimiento de WhatsApp (`classifyClick`): gclid → google_ads,
+ * utm de email → email, referrer de buscador → organico, etc. Sin ningún dato,
+ * `sitio_web` y sin detalle (lo de siempre).
+ * @returns {{ origin: string, detail: object|null }}
+ */
+function formAttribution(body, now = new Date()) {
+  const raw = {}
+  for (const src of [body.form_submit_data, body]) {
+    if (!src || typeof src !== 'object') continue
+    for (const key of TRACKING_KEYS) {
+      if (raw[key] == null && src[key] != null && String(src[key]).trim()) raw[key] = src[key]
+    }
+  }
+  const params = normalizeClickParams({ ...raw, referrer: raw.bt_referrer, landing: raw.bt_landing })
+  // Un referrer que es el propio sitio no dice de dónde vino la visita.
+  if (params.referrer && params.landingPage && hostOf(params.referrer) === hostOf(params.landingPage)) {
+    params.referrer = null
+  }
+  const fields = Object.entries(params).filter(([, v]) => v)
+  if (!fields.length) return { origin: 'sitio_web', detail: null }
+  return {
+    origin: classifyClick(params),
+    detail: { kind: 'form', submittedAt: now.toISOString(), ...Object.fromEntries(fields) },
+  }
+}
 
 function pickField(sources, aliases) {
   for (const src of sources) {
@@ -142,6 +177,7 @@ async function createPublicLead(req, res, next) {
     // un Contact/Company con el email como "nombre".
     const cleanName     = (pickField(sources, FIELD_ALIASES.name) || cleanEmail || cleanPhoneRaw).slice(0, 160)
     const notesHtml     = textToHtml(buildNotesSeed(body))
+    const attribution   = formAttribution(body)
 
     if (!cleanEmail && !cleanPhoneRaw) return res.status(400).json({ error: 'Indicá un email o teléfono de contacto' })
     if (!cleanName) return res.status(400).json({ error: 'El nombre es requerido' })
@@ -171,11 +207,14 @@ async function createPublicLead(req, res, next) {
 
       if (activeLead) {
         // Ya tiene un lead abierto: fusiona en vez de duplicar — no crea nada nuevo.
-        const current = await prisma.lead.findUnique({ where: { id: activeLead.id }, select: { notes: true } })
-        lead = await prisma.lead.update({
-          where: { id: activeLead.id },
-          data: { notes: appendHtml(current?.notes, notesHtml) },
-        })
+        const current = await prisma.lead.findUnique({ where: { id: activeLead.id }, select: { notes: true, origin: true, originDetail: true } })
+        const data = { notes: appendHtml(current?.notes, notesHtml) }
+        // Si el lead no sabía de dónde venía y este envío sí lo dice, lo completa.
+        if (attribution.detail && !current?.originDetail && UPGRADABLE_ORIGINS.has(current?.origin)) {
+          data.origin = attribution.origin
+          data.originDetail = attribution.detail
+        }
+        lead = await prisma.lead.update({ where: { id: activeLead.id }, data })
         await logLeadEvent({
           workspaceId, leadId: lead.id, userId: null, type: 'form_resubmitted',
           content: 'volvió a completar el formulario web',
@@ -189,7 +228,8 @@ async function createPublicLead(req, res, next) {
             workspaceId,
             companyId: existingContact.companyId,
             primaryContactId: existingContact.id,
-            origin: 'sitio_web',
+            origin: attribution.origin,
+            originDetail: attribution.detail ?? undefined,
             createdById: null,
             notes: notesHtml,
           },
@@ -204,7 +244,10 @@ async function createPublicLead(req, res, next) {
           data: { workspaceId, companyId: c.id, name: cleanName, email: cleanEmail || null, phone: cleanPhone },
         })
         return tx.lead.create({
-          data: { workspaceId, companyId: c.id, primaryContactId: contact.id, origin: 'sitio_web', createdById: null, notes: notesHtml },
+          data: {
+            workspaceId, companyId: c.id, primaryContactId: contact.id, createdById: null, notes: notesHtml,
+            origin: attribution.origin, originDetail: attribution.detail ?? undefined,
+          },
         })
       })
       companyNameForNotify = cleanCompany || cleanName
@@ -218,4 +261,4 @@ async function createPublicLead(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { createPublicLead }
+module.exports = { createPublicLead, formAttribution }

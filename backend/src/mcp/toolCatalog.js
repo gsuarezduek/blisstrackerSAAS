@@ -1760,7 +1760,7 @@ const tools = [
   },
   {
     name: 'ventas_lead_get',
-    description: 'Detalle completo de un lead: empresa, contactos, timeline, próximas acciones, propuestas e investigaciones. `origin` es el canal por el que llegó (google_ads, meta_ads, organico, redes_sociales, email, directo_desconocido, sitio_web, referido…) y `originDetail`, si vino de una conversación de WhatsApp atribuida, el detalle: `kind` "meta_referral" (anuncio de Meta: headline, sourceUrl, sourceId, ctwaClid) o "click" (link de seguimiento: utmSource/utmMedium/utmCampaign, gclid/gbraid/wbraid/fbclid, referrer, landingPage, clickedAt).',
+    description: 'Detalle completo de un lead: empresa, contactos, timeline, próximas acciones, propuestas e investigaciones. `origin` es el canal por el que llegó (google_ads, meta_ads, organico, redes_sociales, email, directo_desconocido, sitio_web, referido…) y `originDetail`, el detalle de esa atribución: `kind` "meta_referral" (anuncio de Meta: headline, sourceUrl, sourceId, ctwaClid), "click" (link de seguimiento de WhatsApp: utmSource/utmMedium/utmCampaign, gclid/gbraid/wbraid/fbclid, referrer, landingPage, clickedAt) o "form" (formulario web con sus campos ocultos: los mismos campos que "click" + submittedAt).',
     inputSchema: { leadId: z.number().int() },
     request: ({ leadId }) => ({ method: 'GET', path: `/ventas/leads/${leadId}` }),
   },
