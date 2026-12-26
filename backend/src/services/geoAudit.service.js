@@ -9,6 +9,8 @@ const { parseLooseJson } = require('../lib/jsonRepair')
 const { isOrgLikeSchema, missingSchemaTypes } = require('../lib/schemaOrgTypes')
 const { buildBusinessFacts, formatBusinessFactsBlock } = require('../lib/businessFacts')
 const { guardAuditFacts } = require('../lib/geoFactGuard')
+const { METHODOLOGY_VERSION, normalizeComponents, computeGeoScore } = require('../lib/geoScore')
+const { extractDates, detectAuthor, findResponsiblePerson, countStaticReviews } = require('../lib/geoPageSignals')
 
 const { anthropic } = require('../lib/claude')
 
@@ -156,9 +158,11 @@ function extractPageData(html, url) {
 
   // Dynamic widget detection — must run BEFORE removing scripts/iframes
   // These load content via JS so cheerio sees them as empty, but they ARE present
+  // Google Maps NO va acá: el iframe de Maps es el mapa de ubicación, no muestra reseñas.
+  // Con él en la lista, la auditoría decía que las reseñas de mdzrentacar.com estaban "en
+  // un iframe no rastreable" cuando están escritas en el HTML (#507 y #508).
   const REVIEW_WIDGET_PATTERNS = [
     { pattern: /elfsight/i,            label: 'Elfsight widget' },
-    { pattern: /maps\.google|google\.com\/maps/i, label: 'Google Maps/Reviews iframe' },
     { pattern: /widget\.trustpilot/i, label: 'Trustpilot widget' },
     { pattern: /reviews\.io/i,        label: 'Reviews.io widget' },
     { pattern: /birdeye\.com/i,        label: 'Birdeye widget' },
@@ -228,6 +232,9 @@ function extractPageData(html, url) {
   // y acotado. `fullText` es la fuente contra la que geoFactGuard valida los datos duros
   // de la respuesta: tiene que incluir header y footer.
   $('script, style, noscript').remove()
+  // Antes de sacar el footer: el "Actualizado el…" suele vivir ahí.
+  const { hasDates, latestDate, dateSources } = extractDates($, schemas)
+  const staticReviews = countStaticReviews($)
   const fullText   = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 30000)
   const footerText = $('footer').text().replace(/\s+/g, ' ').trim().slice(0, 800)
   $('nav, footer, header, aside').remove()
@@ -247,10 +254,8 @@ function extractPageData(html, url) {
     || schemaTypes.includes('FAQPage')
 
   // Author / E-E-A-T signals
-  const hasAuthor = $('[rel="author"], [itemprop="author"], [class*="author"], [class*="byline"]').length > 0
-  const dateElems = $('time[datetime], [itemprop="datePublished"], [itemprop="dateModified"]')
-  const hasDates  = dateElems.length > 0
-  const latestDate = dateElems.first().attr('datetime') ?? dateElems.first().text().trim() ?? ''
+  const hasAuthor         = detectAuthor($, schemas)
+  const responsiblePerson = findResponsiblePerson(schemas, isOrgLikeSchema)
 
   // Statistics detection
   const statsMatches = (bodyText.match(/\d+[\.,]?\d*\s*(%|€|\$|mil\b|millones|billion|million|usuarios|clientes|clients)/gi) ?? []).length
@@ -260,8 +265,8 @@ function extractPageData(html, url) {
     isNoindex, isNofollow, likelySPA,
     h1, h2, h3, bodyText, fullText, footerText,
     schemas, schemaTypes, orgFields,
-    hasAuthor, hasDates, latestDate,
-    hasDynamicReviewWidget, dynamicWidgets: [...new Set(dynamicWidgets)],
+    hasAuthor, responsiblePerson, hasDates, latestDate, dateSources,
+    staticReviews, hasDynamicReviewWidget, dynamicWidgets: [...new Set(dynamicWidgets)],
     og: { title: ogTitle, description: ogDescription, image: ogImage },
     twitterCard, rssLink, hasFaq, statsMatches,
     internalLinks: [...new Set(internalLinks)].slice(0, 20),
@@ -442,6 +447,9 @@ EN CURSO = hay una tarea en progreso/pausada/bloqueada, PENDIENTE = sin avance r
 ${lines}
 
 REGLAS para usar este contexto:
+- Los DATOS DEL SITIO de esta corrida mandan: si dicen que una señal (fechas, autoría,
+  responsable, reseñas en texto, un schema) está presente, el hallazgo anterior que la daba
+  por ausente quedó desmentido. No lo repitas ni en items ni en negativeSignals.
 - Las reglas de este prompt mandan sobre estas recomendaciones: algunas son de antes de
   esas reglas. Nunca copies de acá un dato duro (horario, tiempo, precio, cantidad), un
   schema que no corresponde a esta página ni una fuente externa.
@@ -522,6 +530,38 @@ function guardAiFacts(result, site, { project = null, briefs = [] } = {}) {
   return guarded
 }
 
+// Autoría, responsable, fechas y reseñas en texto, dichas como hechos: la IA recibe el
+// contenido recortado (4.000 caracteres) y sin el footer, así que si no se le dice que algo
+// está, concluye que falta.
+function formatPeopleAndDates(pageData, extraPages = []) {
+  const pages  = [pageData, ...extraPages.filter(p => !p.error)]
+  const person = pages.map(p => p.responsiblePerson).find(Boolean)
+  const { schemaPublished, schemaModified, html } = pageData.dateSources ?? {}
+
+  const author = pages.some(p => p.hasAuthor)
+    ? 'detectada (byline visible o author en el JSON-LD, en el home o en otra página rastreada). No la reportes como ausente'
+    : 'NO detectada en ninguna de las páginas rastreadas — ausencia de autoría reduce score E-E-A-T'
+  const responsible = person
+    ? `${person.name}${person.jobTitle ? `, ${person.jobTitle}` : ' (sin cargo declarado)'}${person.hasProfile ? ', con perfil externo enlazado (sameAs)' : ', sin perfil externo enlazado'} — schema Person vinculado al negocio. Prueba quién está detrás de la empresa, no quién escribió el contenido: es una señal aparte de AUTORÍA`
+    : 'no hay un schema Person vinculado al negocio en las páginas rastreadas'
+  const dates = pageData.hasDates
+    ? `detectadas. La más reciente es "${pageData.latestDate}": calculá la antigüedad contra la fecha de hoy; si tiene más de 12-18 meses, es una señal de contenido desactualizado aunque "tenga fecha"
+  • datePublished en el JSON-LD de la página: ${schemaPublished ?? 'ausente'}
+  • dateModified en el JSON-LD de la página: ${schemaModified ?? 'ausente'}
+  • fecha marcada en el HTML (<time> o itemprop): ${html ?? 'ausente'}
+  Solo podés decir que falta una fecha si acá figura "ausente"`
+    : 'NO detectadas — sin fechas los LLMs no pueden validar frescura del contenido'
+  const reviews = pageData.staticReviews
+    ? `${pageData.staticReviews} bloque(s) de reseñas o testimonios escritos en el HTML, legibles sin JavaScript. NO digas que las reseñas no son rastreables ni que están solo en un widget o iframe`
+    : `no se detectaron en el HTML${pageData.orgFields?.aggregateRating ? '. El JSON-LD declara un AggregateRating, pero un promedio no reemplaza a reseñas que se puedan leer' : ''}`
+
+  return `AUTORÍA: ${author}
+RESPONSABLE DEL NEGOCIO: ${responsible}
+FECHA DE HOY (para evaluar frescura real, no solo presencia/ausencia): ${new Date().toISOString().slice(0, 10)}
+FECHAS DE LA PÁGINA: ${dates}
+RESEÑAS EN TEXTO: ${reviews}`
+}
+
 function buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousRunContext = '', project = null, extraPages = [], napRows = [], briefs = []) {
   const blockedCitation = robotsData.citation.filter(c => c.blocked)
   const blockedTraining = robotsData.training.filter(c => c.blocked)
@@ -549,7 +589,6 @@ function buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousR
   return `Analizá el siguiente sitio web para GEO y devolvé un JSON con este formato exacto:
 
 {
-  "score": <número 0-100, calculado como: round(citability*0.25 + brandAuthority*0.20 + eeat*0.20 + technical*0.15 + schema*0.10 + platforms*0.10)>,
   "components": {
     "citability": <0-100>,
     "brandAuthority": <0-100>,
@@ -599,13 +638,27 @@ como promesas de resultado.
   /ai/summary.json) tienen evidencia de que los crawlers de IA reales casi nunca los leen — no
   los trates como palancas de alto impacto.
 
-BANDAS DE SCORE:
-• 86-100: Excelente — plenamente optimizado para citación IA
-• 68-85: Bueno — bien optimizado con gaps menores
-• 36-67: Base — visible pero faltan señales clave
-• 0-35: Crítico — no puede ser citado de forma confiable
-
-PESOS componentes: citability=25%, brandAuthority=20%, eeat=20%, technical=15%, schema=10%, platforms=10%
+RÚBRICA DE PUNTAJE (cada componente suma hasta 100). Para cada criterio otorgá SOLO el
+total, la mitad o 0 — nunca un valor intermedio —, según los DATOS DEL SITIO de abajo, y
+devolvé la suma. No ajustes el resultado por impresión general ni por la corrida anterior:
+los mismos datos tienen que dar siempre el mismo puntaje.
+• citability: respuesta directa en las primeras 150 palabras (20) · párrafos autónomos con
+  datos concretos (25) · FAQ (15) · enlaces a fuentes de autoridad (15) · cifras y datos (10)
+  · fecha de la página: total si tiene menos de 12 meses, mitad si es más vieja, 0 si no hay (15)
+• brandAuthority: Domain Rating, única excepción a total/mitad/0: 0-9 = 5, 10-29 = 15,
+  30-49 = 25, 50 o más = 40, no disponible = 20 (40) · entidad del negocio con sameAs (20)
+  · nombre, dirección y teléfono consistentes (15) · reseñas legibles en texto (15)
+  · trayectoria comprobable en la página (10)
+• eeat: autoría del contenido (25) · responsable identificado con cargo o perfil (15) · datos
+  de contacto (15) · experiencia demostrada con hechos concretos (15) · afirmaciones con
+  fuente (15) · fecha de la página, mismo criterio que en citability (15)
+• technical: indexable (25) · contenido legible sin JavaScript (20) · bots de citación
+  permitidos (25) · sitemap (10) · título y meta descripción (10) · canonical e idioma (10)
+• schema: Organization/LocalBusiness o subtipo (35) · campos de ese schema completos (25)
+  · WebSite o WebPage (15) · FAQPage u otro tipo propio del contenido (15) · datos sin
+  contradicciones entre páginas (10)
+• platforms: bots de cada plataforma permitidos (35) · Open Graph y Twitter Card (20)
+  · jerarquía clara de H1/H2/H3 (20) · respuestas extraíbles (15) · RSS (10)
 ═══════════════════════════════════════════════════════════
 
 ⚠ IMPORTANTE — LIMITACIÓN DEL ANÁLISIS ESTÁTICO:
@@ -618,7 +671,7 @@ DATOS DEL SITIO:
 URL: ${url}
 ${pageData.isNoindex ? '⛔ NOINDEX DETECTADO: la página tiene meta robots noindex — ningún motor de búsqueda ni IA puede indexarla ni citarla. Este es el hallazgo más crítico posible.' : ''}
 ${pageData.likelySPA ? '⚠ POSIBLE SPA/CSR: el HTML inicial tiene muy poco contenido (<150 palabras, sin H1, sin schemas). El sitio podría renderizarse con JavaScript en el cliente, lo que impide que los crawlers de IA lean el contenido real.' : ''}
-${pageData.hasDynamicReviewWidget ? `⚠ WIDGETS DINÁMICOS DE RESEÑAS DETECTADOS: ${pageData.dynamicWidgets.join(', ')}. Estas reseñas son invisibles para crawlers de IA (y para este análisis estático). Aunque el sitio SÍ tiene reseñas, no son rastreables. NO lo reportes como "ausencia de testimonios"; la recomendación correcta es mostrar algunas reseñas reales como texto en el HTML (citadas, con nombre y fecha) y enlazar al perfil público donde viven. NO recomiendes AggregateRating ni Review (ver regla de reseñas abajo).` : ''}
+${pageData.hasDynamicReviewWidget && !pageData.staticReviews ? `⚠ WIDGETS DINÁMICOS DE RESEÑAS DETECTADOS: ${pageData.dynamicWidgets.join(', ')}. Estas reseñas son invisibles para crawlers de IA (y para este análisis estático). Aunque el sitio SÍ tiene reseñas, no son rastreables. NO lo reportes como "ausencia de testimonios"; la recomendación correcta es mostrar algunas reseñas reales como texto en el HTML (citadas, con nombre y fecha) y enlazar al perfil público donde viven. NO recomiendes AggregateRating ni Review (ver regla de reseñas abajo).` : ''}
 
 ═══ AUTORIDAD EXTERNA (fuente de terceros, no el HTML de esta página) ═══
 ${project?.domainRating != null
@@ -634,9 +687,7 @@ ESTADÍSTICAS/DATOS detectados: ${pageData.statsMatches} ocurrencias
 SECCIÓN FAQ: ${pageData.hasFaq ? 'presente' : 'no detectada'}
 RSS/ATOM FEED: ${pageData.rssLink ? `presente (${pageData.rssLink})` : 'no detectado'}
 
-AUTORÍA: ${(pageData.hasAuthor || extraPages.some(p => p.hasAuthor)) ? 'detectada (rel=author / itemprop=author / clase byline, en el home o en otra página rastreada)' : 'NO detectada en ninguna de las páginas rastreadas — ausencia de autoría reduce score E-E-A-T'}
-FECHA DE HOY (para evaluar frescura real, no solo presencia/ausencia): ${new Date().toISOString().slice(0, 10)}
-FECHAS DE PUBLICACIÓN: ${pageData.hasDates ? `detectadas${pageData.latestDate ? ` (fecha más reciente encontrada en la página: "${pageData.latestDate}" — calculá vos la antigüedad real contra la fecha de hoy de arriba; si tiene más de 12-18 meses, es una señal de contenido desactualizado aunque "tenga fecha")` : ', sin una fecha específica legible'}` : 'NO detectadas — sin fechas los LLMs no pueden validar frescura del contenido'}
+${formatPeopleAndDates(pageData, extraPages)}
 
 H1: ${pageData.h1.join(' | ') || '(sin H1)'}
 H2: ${pageData.h2.join(' | ') || '(ninguno)'}
@@ -792,7 +843,9 @@ function computeGeoSignals(site) {
     likelySPA:           !!pageData.likelySPA,
     hasFaq:              all.some(p => p.hasFaq),
     hasAuthor:           all.some(p => p.hasAuthor),
+    hasResponsiblePerson: all.some(p => p.responsiblePerson),
     hasDates:            all.some(p => p.hasDates),
+    staticReviews:       pageData.staticReviews ?? 0,
     statsMatches:        pageData.statsMatches ?? 0,
     externalLinks:       (pageData.externalLinks ?? []).length,
     hasRss:              !!pageData.rssLink,
@@ -808,9 +861,9 @@ function computeGeoSignals(site) {
 }
 
 // Una corrida de la IA sobre los datos ya leídos: devuelve el JSON parseado
-// ({ score, components, items, negativeSignals }) y los tokens gastados. Si la IA
-// devuelve JSON inválido (comas colgantes, comillas sin escapar) se reintenta UNA vez
-// antes de fallar.
+// ({ score, components, items, negativeSignals }) y los tokens gastados. El score se
+// calcula acá (lib/geoScore.js): la IA solo puntúa los componentes. Si devuelve JSON
+// inválido o le falta un componente se reintenta UNA vez antes de fallar.
 async function analyzeWithAi(prompt, { workspaceId, userId, logTag }) {
   // Suficiente para 5-10 items con descripción/acción/impacto + negativeSignals sin
   // truncar a mitad del JSON (4096 se quedaba corto y producía "Unexpected end of
@@ -825,6 +878,9 @@ async function analyzeWithAi(prompt, { workspaceId, userId, logTag }) {
     const message = await anthropic.messages.create({
       model:      'claude-haiku-4-5-20251001',
       max_tokens: MAX_OUTPUT_TOKENS,
+      // 0 para que los mismos datos puntúen parecido. En el reintento sube apenas: con 0,
+      // el mismo prompt tiende a devolver el mismo JSON roto.
+      temperature: attempt === 1 ? 0 : 0.3,
       system:     SYSTEM_PROMPT,
       messages:   [{ role: 'user', content: prompt }],
     })
@@ -832,12 +888,14 @@ async function analyzeWithAi(prompt, { workspaceId, userId, logTag }) {
     totalTokens += (message.usage.input_tokens ?? 0) + (message.usage.output_tokens ?? 0)
     lastTruncated = message.stop_reason === 'max_tokens'
     try {
-      result = parseAuditResult(message.content[0].text)
+      const parsed = parseAuditResult(message.content[0].text)
+      const components = normalizeComponents(parsed.components)
+      result = { ...parsed, components, score: computeGeoScore(components) }
       lastParseErr = null
       break
     } catch (err) {
       lastParseErr = err
-      console.error(`[GeoAudit] JSON inválido de la IA (intento ${attempt}/${MAX_ATTEMPTS}) en ${logTag}${lastTruncated ? ' — respuesta TRUNCADA por max_tokens' : ''}: ${err.message}`)
+      console.error(`[GeoAudit] Respuesta inválida de la IA (intento ${attempt}/${MAX_ATTEMPTS}) en ${logTag}${lastTruncated ? ' — respuesta TRUNCADA por max_tokens' : ''}: ${err.message}`)
       if (err.rawText) console.error(`[GeoAudit] Respuesta cruda (intento ${attempt}):`, err.rawText.slice(0, 2000))
     }
   }
@@ -924,7 +982,8 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
       // v1 = metodología original (llms.txt/endpoints inventados como alta prioridad, % fijos
       // de Princeton KDD 2024); v2 = reponderada 2026 (ver METODOLOGÍA GEO en buildPrompt).
       // Permite explicar saltos de score entre corridas que no vienen de un cambio real del sitio.
-      methodologyVersion: 2,
+      // v3 = score calculado en código, rúbrica por puntos y señales corregidas (lib/geoScore.js).
+      methodologyVersion: METHODOLOGY_VERSION,
       // Multi-página (#4/#9): schemasPresent/schemasMissing de arriba siguen siendo SOLO del
       // home a propósito (generateLlmsTxt/generateSchemaOrg asumen esa página semilla) — esto
       // es aparte, el agregado de todas las páginas rastreadas.

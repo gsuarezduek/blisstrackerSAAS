@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const {
   collectSiteData, computeGeoSignals, analyzeWithAi, componentColumns, buildPrompt, guardAiFacts,
 } = require('./geoAudit.service')
+const { METHODOLOGY_VERSION } = require('../lib/geoScore')
 const { normalizeSiteUrl } = require('../lib/geoCompetitorUrl')
 
 // Diagnóstico GEO de un competidor (GeoCompetitorAudit). El mismo motor que el del
@@ -86,6 +87,7 @@ async function runCompetitorAnalysis(id, { workspaceId, projectId, userId, url, 
           ownUrl,
           ownAudit,
           negativeSignals:   result.negativeSignals ?? [],
+          methodologyVersion: METHODOLOGY_VERSION,
         }),
         tokensUsed: totalTokens,
         errorMsg:   null,

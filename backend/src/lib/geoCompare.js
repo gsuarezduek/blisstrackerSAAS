@@ -25,7 +25,10 @@ const SIGNALS = [
   { key: 'hasFaq',         kind: 'bool', label: 'Sección de preguntas frecuentes',
     task: 'Agregar una sección de preguntas frecuentes con respuestas directas' },
   { key: 'hasAuthor',      kind: 'bool', label: 'Autoría visible',
-    task: 'Mostrar el autor de los contenidos (byline o schema Person)' },
+    task: 'Mostrar el autor de los contenidos (byline o author en el JSON-LD)' },
+  // `since`: señal agregada después; las comparaciones guardadas sin ella no la muestran.
+  { key: 'hasResponsiblePerson', kind: 'bool', label: 'Responsable del negocio identificado', since: true,
+    task: 'Identificar al responsable del negocio con un schema Person vinculado a la organización' },
   { key: 'hasDates',       kind: 'bool', label: 'Fechas de publicación',
     task: 'Mostrar fechas de publicación y actualización en los contenidos' },
   { key: 'statsMatches',   kind: 'count', label: 'Datos y cifras en el home', min: 3,
@@ -97,7 +100,9 @@ function compareSignals(own, comp) {
   if (!comp) return { rows: [], schemaTypes: null, summary: null }
   if (!own)  return { rows: [], schemaTypes: { both: [], onlyOwn: [], onlyCompetitor: comp.schemaTypes ?? [] }, summary: null }
 
-  const rows = SIGNALS.map(def => compareRow(def, own, comp))
+  const rows = SIGNALS
+    .filter(def => !def.since || (def.key in own && def.key in comp))
+    .map(def => compareRow(def, own, comp))
 
   const ownTypes  = new Set(own.schemaTypes ?? [])
   const compTypes = new Set(comp.schemaTypes ?? [])
