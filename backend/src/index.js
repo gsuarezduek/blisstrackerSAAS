@@ -22,6 +22,7 @@ const { PLATFORM_SETTINGS } = require('./config/platformSettings')
 const { DEFAULT_TZ } = require('./utils/dates')
 const { initSocket } = require('./lib/socket')
 const { initCollabServer, shutdownCollabServer } = require('./lib/collab/hocuspocusServer')
+const { sweepStaleJobs } = require('./lib/staleJobs')
 
 const PORT = process.env.PORT || 3001
 const server = app.listen(PORT, async () => {
@@ -54,6 +55,9 @@ const server = app.listen(PORT, async () => {
     }).catch(err => console.error(`[PlatformSettings] Error sync '${setting.key}':`, err.message))
   }
   console.log(`[PlatformSettings] ${PLATFORM_SETTINGS.length} setting(s) sincronizado(s).`)
+
+  // Trabajos colgados (auditoría 8.4): lo que un reinicio anterior dejó en curso.
+  await sweepStaleJobs().catch(err => console.error('[StaleJobs] Error al arrancar:', err.message))
 })
 
 // Cierre ordenado: Railway manda SIGTERM en cada deploy. Orden, topes y por qué en
@@ -353,6 +357,11 @@ async function recoverMonthlyChain() {
 }
 cron.schedule('30 2-23 1 * *', () => runCron('monthlyChain', MONTHLY_CHAIN_LEASE_MS, recoverMonthlyChain), { timezone: DEFAULT_TZ })
 cron.schedule('30 * 2-3 * *', () => runCron('monthlyChain', MONTHLY_CHAIN_LEASE_MS, recoverMonthlyChain), { timezone: DEFAULT_TZ })
+
+// Trabajos colgados: además del barrido al arrancar, cada 15 min. En un deploy la
+// instancia nueva arranca mientras la vieja trabaja; lo que la vieja deja cortado
+// recién supera el umbral un rato después. Detalle en lib/staleJobs.js.
+cron.schedule('7,22,37,52 * * * *', () => runCron('staleJobs', 10 * 60 * 1000, () => sweepStaleJobs()), { timezone: DEFAULT_TZ })
 
 // Cron: aviso semanal de Productividad a admins/owners — lunes 08:00 ART
 cron.schedule('0 8 * * 1', () => runCron('productivityDigest', 30 * 60 * 1000, async () => {

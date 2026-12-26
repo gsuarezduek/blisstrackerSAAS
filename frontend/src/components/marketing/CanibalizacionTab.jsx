@@ -10,6 +10,8 @@ import BrandTermsModal from './BrandTermsModal'
 import ResolveConflictModal, { ACTION_LABEL } from './ResolveConflictModal'
 import { matchesSearch } from '../../utils/textSearch'
 
+const MAX_POLL_MS = 10 * 60 * 1000
+
 const LANGUAGE_LABELS = { default: 'Principal (sin prefijo)' }
 function languageLabel(lang) {
   return LANGUAGE_LABELS[lang] ?? (lang || '').toUpperCase()
@@ -354,6 +356,7 @@ export default function CanibalizacionTab({ projectId }) {
   const [showBrandQueries, setShowBrandQueries] = useState(false)
   const [undoing,        setUndoing]        = useState(false)
   const [brandHint,      setBrandHint]      = useState(null)   // sugerencias de marca sin confirmar
+  const [timedOut,       setTimedOut]       = useState(false)   // el polling agotó su tope
   const pollRef = useRef(null)
 
   // ── Sugerencias de marca pendientes ───────────────────────────────────────────
@@ -383,6 +386,7 @@ export default function CanibalizacionTab({ projectId }) {
 
   async function loadList() {
     setLoadingList(true)
+    setTimedOut(false)
     try {
       const { data } = await api.get(`/marketing/projects/${projectId}/cannibal?limit=10`)
       setReports(data.reports ?? [])
@@ -410,10 +414,21 @@ export default function CanibalizacionTab({ projectId }) {
   }
 
   // ── Polling ─────────────────────────────────────────────────────────────────
+  // Tope (auditoría 8.4): un análisis que el servidor dejó cortado (un deploy) no
+  // puede consultar cada 3 s para siempre. El backend lo pasa a "failed" a los 30 min
+  // (lib/staleJobs.js); acá se deja de preguntar antes y se avisa.
   function startPolling(rid) {
     setRunning(true)
+    setTimedOut(false)
     clearInterval(pollRef.current)
+    const startedAt = Date.now()
     pollRef.current = setInterval(async () => {
+      if (Date.now() - startedAt > MAX_POLL_MS) {
+        clearInterval(pollRef.current)
+        setRunning(false)
+        setTimedOut(true)
+        return
+      }
       try {
         const { data } = await api.get(`/marketing/projects/${projectId}/cannibal/${rid}`)
         if (data.status === 'completed' || data.status === 'failed') {
@@ -621,6 +636,12 @@ export default function CanibalizacionTab({ projectId }) {
           >
             Revisar
           </button>
+        </div>
+      )}
+
+      {timedOut && !running && !activeReport && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-5 text-sm text-red-700 dark:text-red-300">
+          El análisis está tardando más de lo esperado. Volvé a abrir esta pestaña en unos minutos.
         </div>
       )}
 
