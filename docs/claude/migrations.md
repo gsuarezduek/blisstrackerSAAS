@@ -101,6 +101,9 @@ Valor `CONTENT_RETENTION` de `NotificationType` (va solo, por el ADD VALUE). Tab
 ### `20261226200000_job_run`
 Tabla `JobRun` (auditoría 8.2): registro por paso y por proyecto/workspace de la cadena mensual, único `(job, period, scopeId)` e índice `(period, status)`. Sin backfill. Ver `crons.md`.
 
+### `20261226213000_finance_export_job`
+Valor `FINANCE_EXPORT` de `NotificationType` y tabla `FinanceExportJob` (auditoría 8.6): zip de facturas en segundo plano, sin relaciones, índices `(workspaceId, userId, createdAt)` y `(expiresAt)`. El valor de enum convive con el `CREATE TABLE` porque la migración no lo usa. Sin backfill. Ver `finanzas.md`.
+
 ### `20261221200000_chat_channel_last_message`
 Columnas `ChatChannel.lastMessageId` (INTEGER, sin FK) y `lastMessageAt`, con backfill desde el mensaje de id más alto de cada canal (`DISTINCT ON`), e índice `ChatMessage(channelId, id)` para los no leídos (`id > lastReadMessageId`). Auditoría 7.4: `GET /chat/channels` deja de traer todos los mensajes para quedarse con el último. Ver `lib/chatLastMessage.js` y `chat.md`.
 

@@ -2,7 +2,7 @@
  * Trabajos colgados: corridas que quedaron en `pending`/`running` para siempre.
  *
  * Los análisis largos (auditoría GEO, investigación de un lead, verificación de
- * backlinks, etc.) crean su fila en `pending`/`running` y corren con `setImmediate`
+ * backlinks, zip de facturas, etc.) crean su fila en `pending`/`running` y corren con `setImmediate`
  * DENTRO del proceso web. Si el proceso muere a mitad (un deploy, un crash), nadie
  * los termina: la fila queda "en curso" para siempre, la UI muestra el spinner sin
  * fin y algunos botones se traban porque creen que ya hay una corrida activa.
@@ -39,6 +39,7 @@ const STALE_JOB_MODELS = [
   { model: 'cannibalReport',      statuses: ['pending', 'running'], failed: 'failed', dateField: 'updatedAt', maxAgeMs: 30 * MIN },
   { model: 'leadResearch',        statuses: ['pending', 'running'], failed: 'failed', dateField: 'updatedAt', maxAgeMs: 30 * MIN },
   { model: 'backlinkJob',         statuses: ['pending', 'running'], failed: 'failed', dateField: 'updatedAt', maxAgeMs: 30 * MIN },
+  { model: 'financeExportJob',    statuses: ['pending', 'running'], failed: 'failed', dateField: 'updatedAt', maxAgeMs: 30 * MIN },
   // Sin updatedAt: se mide desde el arranque. PageSpeed tarda menos de un minuto;
   // el refresco masivo recorre muchos proyectos × fuentes y puede tardar bastante.
   { model: 'pageSpeedResult',     statuses: ['running'], failed: 'error',  dateField: 'createdAt', maxAgeMs: 30 * MIN },

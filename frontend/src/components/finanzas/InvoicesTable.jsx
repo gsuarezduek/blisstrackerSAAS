@@ -6,6 +6,7 @@ import { fmtMoney } from '../../utils/format'
 import { invoiceStatusMeta, arcaStatusMeta, invoiceKindMeta, STATUS_BADGE } from './financeCatalog'
 import NewNoteModal from './NewNoteModal'
 import EditInvoiceModal from './EditInvoiceModal'
+import { useInvoiceExports, InvoiceExportsBar } from './InvoiceExports'
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })
@@ -67,6 +68,7 @@ export default function InvoicesTable({ invoices, onReload, showCustomer = false
   const [noteInvoice, setNoteInvoice] = useState(null)
   const [editInvoice, setEditInvoice] = useState(null)
   const [reconcilingId, setReconcilingId] = useState(null)
+  const exports = useInvoiceExports()
 
   // Al cambiar los filtros, lo seleccionado que ya no está en la lista se
   // descarta: si no, "Descargar" bajaría facturas que no se ven.
@@ -92,10 +94,13 @@ export default function InvoicesTable({ invoices, onReload, showCustomer = false
   }
 
   // download-zip es POST (manda `ids` en el body) — downloadBlob asume GET, se maneja aparte.
+  // Con R2 el zip se arma en segundo plano (InvoiceExports.jsx) y se baja solo al
+  // terminar; sin R2 (desarrollo) llega en la misma respuesta.
   async function handleDownloadZip() {
     try {
-      const res = await api.post('/finanzas/invoices/download-zip', { ids: [...selected] }, { responseType: 'blob' })
-      const blobUrl = URL.createObjectURL(res.data)
+      const blob = await exports.start([...selected])
+      if (!blob) { setSelected(new Set()); return }
+      const blobUrl = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = blobUrl; a.download = 'facturas.zip'
       document.body.appendChild(a); a.click(); a.remove()
@@ -152,6 +157,7 @@ export default function InvoicesTable({ invoices, onReload, showCustomer = false
 
   return (
     <div>
+      <InvoiceExportsBar jobs={exports.jobs} pollTimedOut={exports.pollTimedOut} />
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>

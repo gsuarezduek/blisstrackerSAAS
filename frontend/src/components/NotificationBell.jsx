@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../api/client'
 import { avatarUrl } from '../utils/avatarUrl'
 import { useAuth } from '../context/AuthContext'
-import { Lock, LockOpen, Handshake, AtSign, MessageSquare, Eye, Bell, Check, TriangleAlert, Trash2, Plus, Briefcase, CalendarDays, Smartphone, Hand, Palmtree, Trophy, Pencil, UserRound, Bot, Play, CalendarX, Mail, AlarmClock } from 'lucide-react'
+import { Lock, LockOpen, Handshake, AtSign, MessageSquare, Eye, Bell, Check, TriangleAlert, Trash2, Plus, Briefcase, CalendarDays, Smartphone, Hand, Palmtree, Trophy, Pencil, UserRound, Bot, Play, CalendarX, Mail, AlarmClock, Download } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { matchesSearch } from '../utils/textSearch'
 
@@ -27,7 +27,7 @@ const FILTERS = [
   { key: 'TASK_MENTION', icon: AtSign, title: 'Asignaciones y menciones',  match: n => n.type === 'TASK_MENTION' || n.type === 'LEAD_ASSIGNED' || n.type === 'CHAT_MENTION' || n.type === 'CONTENT_MENTION' || n.type === 'WHATSAPP_MESSAGE' || n.type === 'CALENDAR_INVITE' },
   { key: 'TASK_COMMENT', icon: MessageSquare, title: 'Comentarios',               match: n => n.type === 'TASK_COMMENT' },
   { key: 'FOLLOWED',     icon: Eye, title: 'Seguidas y delegadas',      match: n => isFollowedCompleted(n) || n.type === 'STARTED' || n.type === 'TASK_DELETED' },
-  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'WHATSAPP_APP_INACTIVE', 'WHATSAPP_BOT_CAP', 'WHATSAPP_BOT_CHANGED', 'CALENDAR_CONNECTION', 'YOUTUBE_DATA', 'CONTENT_RETENTION', 'MAILING_LAUNCHED'].includes(n.type) },
+  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'WHATSAPP_APP_INACTIVE', 'WHATSAPP_BOT_CAP', 'WHATSAPP_BOT_CHANGED', 'CALENDAR_CONNECTION', 'YOUTUBE_DATA', 'CONTENT_RETENTION', 'MAILING_LAUNCHED', 'FINANCE_EXPORT'].includes(n.type) },
   { key: 'COMPLETED',    icon: Check, title: 'Completadas',               match: n => n.type === 'COMPLETED' && !isFollowedCompleted(n), muted: true },
 ]
 
@@ -272,6 +272,8 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 // Un agente prendió o pausó el bot de WhatsApp, o le cambió el modelo o el tope
                 // (services/whatsappBotAgentNotify.service.js).
                 const isWhatsappBotChanged = n.type === 'WHATSAPP_BOT_CHANGED'
+                // El zip de facturas en segundo plano terminó o falló (services/financeExport.service.js).
+                const isFinanceExport = n.type === 'FINANCE_EXPORT'
                 const isAssignment     = isMention || isLeadAssigned || isChatMention || isContentMention || isWhatsappMessage
                 const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isClientComment || isLeadCreated || isMailingLaunched || isDueChanged || isWhatsappBotChanged
                 // Aviso de tarea delegada eliminada: misma urgencia visual que un bloqueo.
@@ -346,6 +348,9 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                     ? '/preferences?tab=global#limpieza-contenido'
                   : (isMailingLaunched && n.projectId)
                     ? `/marketing?tab=mailing&sub=campanas&projectId=${n.projectId}`
+                  // La tabla de Facturas muestra el zip listo con su "Descargar".
+                  : isFinanceExport
+                    ? '/finanzas?tab=facturas'
                   // Resumen de varias tareas (sin una tarea puntual): el Dashboard, donde
                   // están con el semáforo. Con una sola tarea cae en el link al proyecto.
                   : (isTaskDue && !n.taskId)
@@ -408,7 +413,7 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                           />
                         ) : (
                           <div className="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 flex items-center justify-center text-gray-500 dark:text-gray-400">
-                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isClientComment ? MessageSquare : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isTaskDue ? AlarmClock : isLeadCreated ? Briefcase : (isBlocked || isMailingLaunched || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
+                            <Icon as={isContentApproved ? Check : isContentChanges ? Pencil : isClientComment ? MessageSquare : isPortalLogin ? UserRound : (isWhatsappMessage || isWhatsappConnection) ? Smartphone : isCalendarConnection ? CalendarX : isFinanceExport ? Download : isTaskDue ? AlarmClock : isLeadCreated ? Briefcase : (isBlocked || isMailingLaunched || n.type === 'TASK_COMMENT') ? Bot : Handshake} size={14} />
                           </div>
                         )}
                         {isBlocked && (

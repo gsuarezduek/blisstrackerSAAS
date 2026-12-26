@@ -11,7 +11,7 @@ const { logFinanceAudit } = require('../../lib/financeAudit')
 const { toDecimal, roundForCurrency, sumApplied, sumCredited, COLLECTION_SELECT } = require('../../lib/financeMoney')
 const { getArcaClient, toMinorUnits, formatVoucherNumber, buildArcaItems } = require('../../lib/arcaClient')
 const { getIssuedVoucher } = require('../../lib/arcaVoucherDocument')
-const { renderInvoicePdf } = require('./invoicePrint.controller')
+const financeExport = require('../../services/financeExport.service')
 const { isValidArcaVatRate } = require('../../lib/financeCatalog')
 const { parseDate, computeInvoiceStatus, businessError } = require('./_shared')
 const { isDangerousMime } = require('../../lib/dangerousMime')
@@ -741,8 +741,9 @@ async function downloadAttachment(req, res, next) {
 }
 
 // POST /api/finanzas/invoices/download-zip — { ids: [invoiceId,...] } — descarga
-// en lote de facturas tildadas (sección 4.5b): un .zip con todos los adjuntos
-// listos de las facturas seleccionadas.
+// en lote de facturas tildadas (sección 4.5b): un .zip con el PDF oficial y los
+// adjuntos listos de cada una. Con R2 es un trabajo en segundo plano (202 + jobId,
+// ver services/financeExport.service.js); sin R2 (desarrollo) se arma en el momento.
 async function downloadZip(req, res, next) {
   try {
     const workspaceId = req.workspace.id
@@ -750,66 +751,74 @@ async function downloadZip(req, res, next) {
     if (ids.length === 0) return res.status(400).json({ error: 'Nada seleccionado para descargar' })
     if (ids.length > MAX_ZIP_ENTRIES) return res.status(413).json({ error: `Se puede descargar hasta ${MAX_ZIP_ENTRIES} facturas por vez.` })
 
-    const invoices = await prisma.financeInvoice.findMany({
-      where: { id: { in: ids }, workspaceId, deletedAt: null },
-      include: { attachments: { where: { deletedAt: null, status: 'ready' } } },
-    })
-
-    const usedNames = new Set()
-    function dedupe(name) {
-      if (!usedNames.has(name)) { usedNames.add(name); return name }
-      const dot = name.lastIndexOf('.')
-      const base = dot > 0 ? name.slice(0, dot) : name
-      const ext = dot > 0 ? name.slice(dot) : ''
-      let i = 2, candidate
-      do { candidate = `${base} (${i})${ext}`; i++ } while (usedNames.has(candidate))
-      usedNames.add(candidate)
-      return candidate
-    }
-
-    // Los PDFs se generan ANTES de abrir el stream del zip (no adentro del
-    // loop de archiver) para poder devolver un error real si ninguno se pudo
-    // armar, en vez de mandar los headers del zip y terminar bajando un .zip
-    // de 0 bytes sin ninguna pista de qué pasó.
-    const pdfEntries = []
-    for (const inv of invoices) {
-      if (!inv.cae) continue
-      try {
-        const kindLabel = inv.kind === 'credit_note' ? 'Nota de crédito' : inv.kind === 'debit_note' ? 'Nota de débito' : 'Factura'
-        const pdf = await renderInvoicePdf(inv.id, req.workspace.slug)
-        pdfEntries.push({ name: dedupe(`${kindLabel} ${inv.number}.pdf`), buffer: pdf })
-      } catch (err) {
-        console.error(`[Finanzas] No se pudo generar el PDF de la factura ${inv.id} para el zip:`, err.message)
-      }
-    }
-    const attachmentCount = invoices.reduce((s, inv) => s + inv.attachments.length, 0)
-    if (pdfEntries.length === 0 && attachmentCount === 0) {
-      const anyWithCae = invoices.some(inv => inv.cae)
-      return res.status(502).json({
-        error: anyWithCae
-          ? 'No se pudo generar el PDF oficial de ninguna factura seleccionada. Revisá en Configuración → Emisores que tenga cargada la dirección, los ingresos brutos y el inicio de actividades (hace falta para el PDF).'
-          : 'Ninguna de las facturas seleccionadas tiene PDF oficial ni adjuntos para descargar.',
+    if (objectStorage.isConfigured()) {
+      const count = await prisma.financeInvoice.count({ where: { id: { in: ids }, workspaceId, deletedAt: null } })
+      if (count === 0) return res.status(404).json({ error: 'No se encontraron facturas' })
+      const job = await prisma.financeExportJob.create({
+        data: { workspaceId, userId: req.user.userId, invoiceIds: ids, total: count },
       })
+      setImmediate(() => financeExport.runInvoiceExport(job.id))
+      return res.status(202).json({ job: shapeExportJob(job) })
     }
+
+    const invoices = await financeExport.loadInvoices(workspaceId, ids)
+    const dedupe = financeExport.makeDedupe()
+    const pdfEntries = await financeExport.renderPdfEntries(invoices, req.workspace.slug, dedupe)
+    const empty = financeExport.emptyZipError(invoices, pdfEntries)
+    if (empty) return res.status(502).json({ error: empty })
 
     res.setHeader('Content-Type', 'application/zip')
-    res.setHeader('Content-Disposition', safeContentDisposition('facturas.zip', { type: 'attachment' }))
+    res.setHeader('Content-Disposition', safeContentDisposition(financeExport.ZIP_NAME, { type: 'attachment' }))
     const archive = archiver('zip', { zlib: { level: 6 } })
     archive.on('warning', () => {})
     archive.on('error', err => { if (!res.headersSent) next(err); else res.destroy(err) })
     archive.pipe(res)
-    for (const entry of pdfEntries) archive.append(entry.buffer, { name: entry.name })
-    for (const inv of invoices) {
-      for (const att of inv.attachments) {
-        try {
-          const { body } = await objectStorage.getObjectStream(att.objectKey)
-          archive.append(body, { name: dedupe(att.name) })
-        } catch (err) {
-          console.error(`[Finanzas] No se pudo leer el adjunto ${att.id} (factura ${inv.id}) de R2:`, err.message)
-        }
-      }
-    }
-    await archive.finalize()
+    await financeExport.fillArchive(archive, invoices, pdfEntries, dedupe)
+  } catch (err) { next(err) }
+}
+
+function shapeExportJob(job) {
+  return {
+    id: job.id, status: job.status, total: job.total, done: job.done, skipped: job.skipped,
+    fileSize: job.fileSize, errorMsg: job.status === 'failed' ? job.errorMsg : null,
+    expiresAt: job.expiresAt, createdAt: job.createdAt,
+  }
+}
+
+// Los zips son de quien los pidió: el where lleva siempre workspace + usuario.
+const ownExports = req => ({ workspaceId: req.workspace.id, userId: req.user.userId })
+
+// GET /api/finanzas/invoices/exports — los zips de la persona de las últimas 24 h.
+async function listExports(req, res, next) {
+  try {
+    const jobs = await prisma.financeExportJob.findMany({
+      where: { ...ownExports(req), createdAt: { gt: new Date(Date.now() - financeExport.EXPORT_TTL_MS) } },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+    })
+    res.json({ jobs: jobs.map(shapeExportJob) })
+  } catch (err) { next(err) }
+}
+
+// GET /api/finanzas/invoices/exports/:id — estado y progreso (polling de la pantalla).
+async function getExport(req, res, next) {
+  try {
+    const job = await prisma.financeExportJob.findFirst({ where: { id: Number(req.params.id), ...ownExports(req) } })
+    if (!job) return res.status(404).json({ error: 'No se encontró la descarga' })
+    res.json({ job: shapeExportJob(job) })
+  } catch (err) { next(err) }
+}
+
+// GET /api/finanzas/invoices/exports/:id/download — URL firmada de 5 min para bajarlo.
+// La navegación del browser la sigue directo a R2 (no es un XHR, así que no hay CORS).
+async function downloadExport(req, res, next) {
+  try {
+    const job = await prisma.financeExportJob.findFirst({ where: { id: Number(req.params.id), ...ownExports(req) } })
+    if (!job) return res.status(404).json({ error: 'No se encontró la descarga' })
+    if (job.status !== 'completed' || !job.objectKey) return res.status(409).json({ error: 'El zip todavía no está listo' })
+    if (job.expiresAt && job.expiresAt < new Date()) return res.status(410).json({ error: 'El zip venció: volvé a pedirlo' })
+    const url = await objectStorage.presignGet(job.objectKey, { filename: financeExport.ZIP_NAME, contentType: 'application/zip' })
+    res.json({ url })
   } catch (err) { next(err) }
 }
 
@@ -845,6 +854,6 @@ async function sendEmail(req, res, next) {
 module.exports = {
   listInvoices, createInvoice, updateInvoice, deleteInvoice, restoreInvoice,
   createCreditNote, createDebitNote, reconcile, getByIdempotencyKey,
-  presignAttachment, confirmAttachment, deleteAttachment, downloadAttachment, downloadZip, sendEmail,
+  presignAttachment, confirmAttachment, deleteAttachment, downloadAttachment, downloadZip, listExports, getExport, downloadExport, sendEmail,
   INVOICE_INCLUDE, shapeInvoice,
 }

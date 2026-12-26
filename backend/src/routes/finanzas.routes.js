@@ -148,6 +148,9 @@ router.get('/customers/:id/ledger',  customers.getLedger)
 
 // Facturas (4.5b, 4.8) + adjuntos — rutas estáticas antes que las `:id` por claridad.
 router.post('/invoices/download-zip', invoices.downloadZip)
+router.get('/invoices/exports',              invoices.listExports)    // zips en segundo plano de la persona
+router.get('/invoices/exports/:id',          invoices.getExport)
+router.get('/invoices/exports/:id/download', invoices.downloadExport)
 router.post('/invoices/send-email',   invoices.sendEmail)
 router.get('/invoices/libro-iva',     libroIva.libroIvaVentas) // Libro IVA Digital (ventas) de un emisor y un mes
 router.get('/invoices',               invoices.listInvoices)

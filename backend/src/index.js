@@ -363,6 +363,13 @@ cron.schedule('30 * 2-3 * *', () => runCron('monthlyChain', MONTHLY_CHAIN_LEASE_
 // recién supera el umbral un rato después. Detalle en lib/staleJobs.js.
 cron.schedule('7,22,37,52 * * * *', () => runCron('staleJobs', 10 * 60 * 1000, () => sweepStaleJobs()), { timezone: DEFAULT_TZ })
 
+// Zips de facturas vencidos (24 h): borra el objeto de R2 y la fila. Cada hora.
+cron.schedule('41 * * * *', () => runCron('financeExportPurge', 10 * 60 * 1000, async () => {
+  const { purgeExpiredExports } = require('./services/financeExport.service')
+  try { await purgeExpiredExports() }
+  catch (err) { console.error('[Finanzas] Error borrando zips vencidos:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
 // Cron: aviso semanal de Productividad a admins/owners — lunes 08:00 ART
 cron.schedule('0 8 * * 1', () => runCron('productivityDigest', 30 * 60 * 1000, async () => {
   console.log('[ProductivityDigest] Iniciando aviso semanal...')

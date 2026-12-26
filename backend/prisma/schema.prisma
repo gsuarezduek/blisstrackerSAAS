@@ -1510,6 +1510,7 @@ enum NotificationType {
   CALENDAR_CONNECTION
   YOUTUBE_DATA // los datos de YouTube de un proyecto tienen fecha de borrado (services/youtubeRetention.service.js)
   MAILING_LAUNCHED
+  FINANCE_EXPORT // el zip de facturas en segundo plano terminó o falló (services/financeExport.service.js)
   TASK_DUE // resumen diario de vencimientos (services/taskDueDigest.service.js)
   TASK_DUE_CHANGED // alguien cambió el vencimiento de una tarea delegada (lib/taskDueDate.js)
   CONTENT_RETENTION // limpieza anual de los archivos de Contenido (services/contentRetention.service.js)
@@ -7319,4 +7320,29 @@ model JobRun {
 
   @@unique([job, period, scopeId])
   @@index([period, status])
+}
+
+// Zip de facturas en segundo plano (auditoría 8.6, services/financeExport.service.js).
+// Es de quien lo pidió (userId): las rutas filtran siempre por workspace + usuario.
+// El zip vive en R2 (`objectKey`) hasta `expiresAt` (24 h); `purgeExpiredExports`
+// borra el objeto y la fila. `done` es el progreso, y al escribirlo se refresca
+// `updatedAt`, que es lo que mira el barrido de colgados (lib/staleJobs.js).
+model FinanceExportJob {
+  id          Int       @id @default(autoincrement())
+  workspaceId Int
+  userId      Int
+  invoiceIds  Int[]
+  status      String    @default("pending") // pending | running | completed | failed
+  total       Int
+  done        Int       @default(0)
+  skipped     Int       @default(0) // facturas con CAE cuyo PDF no se pudo generar
+  objectKey   String?
+  fileSize    Int?
+  errorMsg    String?
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId, userId, createdAt])
+  @@index([expiresAt])
 }
