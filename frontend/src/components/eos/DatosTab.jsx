@@ -10,6 +10,7 @@ import {
 import { YearNav, SectionTabs } from './datos/ScorecardNav'
 import { CurrentPeriodPanel, MonthNotesPanel } from './datos/CurrentPeriodPanel'
 import ScorecardTable from './datos/ScorecardTable'
+import ArchivedMetrics from './datos/ArchivedMetrics'
 import { MetricModal, ConfirmModal, AutoMetricPicker } from './datos/MetricModals'
 import { ChartColumn } from 'lucide-react'
 import { Icon } from '../ui/Icon'
@@ -31,6 +32,7 @@ export default function DatosTab() {
   const [modalMetric, setModalMetric] = useState(null)
   const [saving,      setSaving]      = useState(false)
   const [confirmDel,  setConfirmDel]  = useState(null)
+  const [archiveError, setArchiveError] = useState('')
   const [weekYear,    setWeekYear]    = useState(TODAY_WEEK_YEAR)
   const [monthYear,   setMonthYear]   = useState(TODAY_MONTH_YEAR)
   // Por defecto el panel muestra el período ANTERIOR (semana/mes pasados): son los últimos
@@ -145,7 +147,7 @@ export default function DatosTab() {
   }, [fetchAutoYear])
 
   // Cargar valores automáticos del año de las tablas y los paneles cuando cambian.
-  const hasAuto = metrics.some(m => m.autoKey)
+  const hasAuto = metrics.some(m => m.autoKey && !m.archivedAt)
   useEffect(() => { if (hasAuto) fetchAutoYear(weekYear) }, [weekYear, hasAuto, fetchAutoYear])
   useEffect(() => { if (hasAuto) fetchAutoYear(monthYear) }, [monthYear, hasAuto, fetchAutoYear])
   useEffect(() => {
@@ -158,7 +160,7 @@ export default function DatosTab() {
   // Índice de notas del año mostrado en el histórico mensual (puntito en Tabs +
   // en los encabezados de mes de la tabla) + contenido de la nota del período
   // seleccionado, pedido recién al abrir el tab Notas.
-  const hasMonthly = metrics.some(m => m.frequency === 'monthly')
+  const hasMonthly = metrics.some(m => m.frequency === 'monthly' && !m.archivedAt)
   useEffect(() => { if (hasMonthly) fetchNotesYear(monthYear) }, [monthYear, hasMonthly, fetchNotesYear])
   useEffect(() => {
     if (monthlyTab === 'notas') fetchNoteContent(panelMonth)
@@ -247,6 +249,19 @@ export default function DatosTab() {
     } finally { setSaving(false) }
   }
 
+  // ── Archivar / restaurar (conserva el historial)
+  async function handleArchive(metric, archived) {
+    setArchiveError('')
+    try {
+      const res = await api.patch(`/eos/scorecard/${metric.id}`, { archived })
+      setMetrics(prev => prev.map(m => m.id === metric.id ? res.data : m))
+      // Los valores de una automática archivada no se calculan: al volver hay que pedirlos.
+      if (metric.autoKey && !archived) reloadAuto()
+    } catch (err) {
+      setArchiveError(err.response?.data?.error || `No se pudo ${archived ? 'archivar' : 'restaurar'} "${metric.name}"`)
+    }
+  }
+
   // ── Eliminar métrica
   async function handleDeleteMetric(id) {
     const removed = metrics.find(m => m.id === id)
@@ -260,8 +275,10 @@ export default function DatosTab() {
     setConfirmDel(null)
   }
 
-  const weeklyMetrics  = metrics.filter(m => m.frequency === 'weekly')
-  const monthlyMetrics = metrics.filter(m => m.frequency === 'monthly')
+  const activeMetrics   = metrics.filter(m => !m.archivedAt)
+  const archivedMetrics = metrics.filter(m => m.archivedAt)
+  const weeklyMetrics   = activeMetrics.filter(m => m.frequency === 'weekly')
+  const monthlyMetrics  = activeMetrics.filter(m => m.frequency === 'monthly')
 
   // Título + subtítulo del panel semanal según el período seleccionado
   const weekPanelTitle = useMemo(() => {
@@ -351,7 +368,7 @@ export default function DatosTab() {
       </div>
 
       {/* Estado vacío */}
-      {metrics.length === 0 && (
+      {activeMetrics.length === 0 && (
         <div className="bg-white dark:bg-gray-800 border border-dashed border-gray-200 dark:border-gray-700 rounded-2xl p-10 text-center">
           <p className="mb-3"><Icon as={ChartColumn} size={28} className="inline-block text-gray-300 dark:text-gray-600" /></p>
           <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Sin métricas todavía</p>
@@ -427,6 +444,7 @@ export default function DatosTab() {
               tooltipFn={weekTooltip}
               onEntryChange={handleEntryChange}
               onEdit={metric => setModalMetric({ mode: 'edit', metric })}
+              onArchive={metric => handleArchive(metric, true)}
               onDelete={id => setConfirmDel({ id })}
               containerRef={weekContainerRef}
               currentPeriodRef={weekCurrentThRef}
@@ -514,6 +532,7 @@ export default function DatosTab() {
               tooltipFn={monthTooltip}
               onEntryChange={handleEntryChange}
               onEdit={metric => setModalMetric({ mode: 'edit', metric })}
+              onArchive={metric => handleArchive(metric, true)}
               onDelete={id => setConfirmDel({ id })}
               containerRef={monthContainerRef}
               currentPeriodRef={monthCurrentThRef}
@@ -524,6 +543,14 @@ export default function DatosTab() {
           )}
         </div>
       )}
+
+      {archiveError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{archiveError}</p>}
+
+      <ArchivedMetrics
+        metrics={archivedMetrics}
+        onRestore={metric => handleArchive(metric, false)}
+        onDelete={id => setConfirmDel({ id })}
+      />
 
       {/* Modal crear/editar */}
       {modalMetric && (

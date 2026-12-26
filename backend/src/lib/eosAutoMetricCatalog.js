@@ -66,6 +66,22 @@ const EOS_AUTO_METRICS = {
     frequency:     'weekly',
     description:   'Cantidad de personas del equipo con una o más faltas vigentes (strikes de Personas, sin levantar ni vencer) al cierre de la semana. La tarjeta lista quiénes y cuántas.',
   },
+  atrasos: {
+    key:           'atrasos',
+    name:          'Atrasos (tareas vencidas sin aviso)',
+    unit:          null,            // conteo
+    lowerIsBetter: true,            // menos es mejor
+    frequency:     'weekly',
+    description:   'Tareas con fecha límite en la semana que no se completaron a tiempo y nadie avisó. Avisar es cambiar la fecha límite antes de que venza o tener la tarea bloqueada. Solo mira tareas de personas con fecha límite; una semana sin vencimientos queda vacía. La tarjeta muestra el top 3.',
+  },
+  clientes_deuda_30: {
+    key:           'clientes_deuda_30',
+    name:          'Cobranza: clientes con deuda > 30 días',
+    unit:          null,            // conteo de clientes
+    lowerIsBetter: true,            // menos es mejor
+    frequency:     'weekly',
+    description:   'Clientes activos con facturas vencidas hace más de 30 días y sin cobrar, al cierre de la semana. La tarjeta lista cuáles y cuánto deben. Requiere el módulo Finanzas con las facturas y los cobros cargados.',
+  },
 
   // ── Mensuales (a mes vencido: solo se llenan los meses cerrados) ─────────────
   delta_horas: {

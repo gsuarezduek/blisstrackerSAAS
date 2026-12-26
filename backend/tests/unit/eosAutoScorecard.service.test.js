@@ -5,6 +5,8 @@ jest.mock('../../src/lib/prisma', () => ({
   vacationRequest:    { findMany: jest.fn() },
   task:               { findMany: jest.fn() },
   proposal:           { findMany: jest.fn() },
+  financeItem:        { findMany: jest.fn() },
+  financeMovement:    { findMany: jest.fn() },
   project:            { findMany: jest.fn() },
   rrhhMetricSnapshot: { findMany: jest.fn() },
   eOSTodo:            { findMany: jest.fn() },
@@ -55,6 +57,8 @@ function resetAll() {
   prisma.vacationRequest.findMany.mockResolvedValue([])
   prisma.task.findMany.mockResolvedValue([])
   prisma.proposal.findMany.mockResolvedValue([])
+  prisma.financeItem.findMany.mockResolvedValue([])
+  prisma.financeMovement.findMany.mockResolvedValue([])
   prisma.project.findMany.mockResolvedValue([])
   prisma.rrhhMetricSnapshot.findMany.mockResolvedValue([])
   prisma.eOSTodo.findMany.mockResolvedValue([])
@@ -440,6 +444,79 @@ describe('computeAutoScorecardYear — semanales nuevas', () => {
     expect(prisma.eOSStrike.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { workspaceId: 1, user: { workspaceMembers: { some: { workspaceId: 1, active: true } } } },
     }))
+  })
+})
+
+// "Hoy" = lunes 2026-06-15 (W25).
+describe('computeAutoScorecardYear — atrasos', () => {
+  beforeEach(resetAll)
+  const due = (userId, dueDate, extra = {}) => ({ userId, dueDate, status: 'PENDING', completedAt: null, user: { name: `P${userId}`, avatar: null }, ...extra })
+
+  it('cuenta lo vencido en la semana de su fecha límite; a tiempo o bloqueada no cuenta', async () => {
+    prisma.task.findMany.mockResolvedValue([
+      due(1, '2026-06-09'),                                                                    // sigue abierta
+      due(1, '2026-06-10', { status: 'COMPLETED', completedAt: '2026-06-11T12:00:00-03:00' }), // un día tarde
+      due(2, '2026-06-10', { status: 'COMPLETED', completedAt: '2026-06-10T23:30:00-03:00' }), // a tiempo (ya es 11 en UTC)
+      due(2, '2026-06-11', { status: 'BLOCKED' }),
+      due(3, '2026-06-12'),
+    ])
+    const { atrasos } = await computeAutoScorecardYear(1, TZ, 2026, ['atrasos'])
+    expect(atrasos).toEqual({
+      '2026-W24': { value: 3, top3: [expect.objectContaining({ userId: 1, count: 2 }), expect.objectContaining({ userId: 3, count: 1 })] },
+    })
+  })
+
+  it('semana con vencimientos y todo a tiempo es 0; sin vencimientos queda vacía', async () => {
+    prisma.task.findMany.mockResolvedValue([due(1, '2026-06-03', { status: 'COMPLETED', completedAt: '2026-06-02T12:00:00-03:00' })])
+    const { atrasos } = await computeAutoScorecardYear(1, TZ, 2026, ['atrasos'])
+    expect(atrasos).toEqual({ '2026-W23': { value: 0, top3: [] } })
+  })
+
+  it('lo que vence hoy todavía está a tiempo, y las tareas de agentes no cuentan', async () => {
+    await computeAutoScorecardYear(1, TZ, 2026, ['atrasos'])
+    expect(prisma.task.findMany.mock.calls[0][0].where).toMatchObject({ dueDate: { lte: '2026-06-14' }, isAgentTask: false })
+  })
+})
+
+describe('computeAutoScorecardYear — clientes_deuda_30', () => {
+  beforeEach(resetAll)
+  const day = d => new Date(`${d}T12:00:00Z`)
+  const invoice = (id, issueDate, dueDate, extra = {}) => ({
+    id, relatedInvoiceId: null, kind: 'invoice', arcaStatus: null, currency: 'ARS', amount: '100',
+    issueDate: day(issueDate), dueDate: day(dueDate), collections: [], corrections: [], ...extra,
+  })
+
+  it('cuenta desde el día 31 de vencida y deja de contar cuando se cobra, sin reescribir las semanas viejas', async () => {
+    prisma.financeItem.findMany.mockResolvedValue([{
+      id: 1, name: 'Acme',
+      // Vence el 1/4: el domingo 3/5 (W18) lleva 32 días. Se cobra el 20/5 (W21).
+      invoices: [invoice(10, '2026-03-20', '2026-04-01', { collections: [{ amount: '100', date: day('2026-05-20') }] })],
+    }])
+    const { clientes_deuda_30: r } = await computeAutoScorecardYear(1, TZ, 2026, ['clientes_deuda_30'])
+    expect(r['2026-W11']).toBeUndefined() // antes de la primera factura
+    expect(r['2026-W12']).toEqual({ value: 0, top3: [] })
+    expect(r['2026-W17'].value).toBe(0)   // 26/4: 25 días
+    expect(r['2026-W18']).toEqual({ value: 1, top3: [{ name: 'Acme', amounts: [{ currency: 'ARS', amount: 100 }] }] })
+    expect(r['2026-W20'].value).toBe(1)
+    expect(r['2026-W21'].value).toBe(0)
+    expect(r['2026-W25'].value).toBe(0)   // semana en curso, a hoy
+    expect(r['2026-W26']).toBeUndefined()
+  })
+
+  it('un cliente con deuda en dos monedas es uno solo, y los cobros a cuenta descuentan', async () => {
+    prisma.financeItem.findMany.mockResolvedValue([
+      { id: 1, name: 'Acme', invoices: [invoice(10, '2026-01-05', '2026-01-10'), invoice(11, '2026-01-05', '2026-01-10', { currency: 'USD' })] },
+      { id: 2, name: 'Beta', invoices: [invoice(12, '2026-01-05', '2026-01-10')] },
+    ])
+    prisma.financeMovement.findMany.mockResolvedValue([{ itemId: 2, amount: '100', withholdingAmount: null, date: day('2026-06-01'), account: { currency: 'ARS' } }])
+    const { clientes_deuda_30: r } = await computeAutoScorecardYear(1, TZ, 2026, ['clientes_deuda_30'])
+    expect(r['2026-W22'].value).toBe(2)
+    expect(r['2026-W24']).toEqual({ value: 1, top3: [{ name: 'Acme', amounts: [{ currency: 'ARS', amount: 100 }, { currency: 'USD', amount: 100 }] }] })
+  })
+
+  it('sin facturas cargadas queda vacía, no en 0', async () => {
+    const { clientes_deuda_30: r } = await computeAutoScorecardYear(1, TZ, 2026, ['clientes_deuda_30'])
+    expect(r).toEqual({})
   })
 })
 

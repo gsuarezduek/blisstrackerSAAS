@@ -21,6 +21,8 @@ const AUTO_RANK_TITLE = {
   propuestas_enviadas: 'Quién generó más',
   todos_completados:   'Quién completó más',
   faltas:              'Quiénes',
+  atrasos:             'Quién tuvo más',
+  clientes_deuda_30:   'Quiénes deben',
   informes_entregados: 'Proyectos',
   seguidores_nuevos:   'Por red',
   objetivos_cumplidos: 'No cumplidos',
@@ -30,6 +32,7 @@ const AUTO_RANK_TITLE = {
 const NAME_ROW_KEYS = new Set([
   'proyectos_nuevos', 'proyectos_perdidos', 'informes_entregados',
   'seguidores_nuevos', 'objetivos_cumplidos', 'tareas_completadas_agentes',
+  'clientes_deuda_30',
 ])
 
 // Mensaje cuando no hay detalle (valor presente pero lista vacía). null = no mostrar nada.
@@ -45,6 +48,8 @@ function autoEmptyHint(autoKey) {
     case 'propuestas_enviadas': return 'Sin propuestas generadas'
     case 'todos_completados':   return 'Sin to-dos completados'
     case 'faltas':              return 'Sin faltas registradas'
+    case 'atrasos':             return 'Todo lo que vencía se entregó a tiempo o se avisó'
+    case 'clientes_deuda_30':   return 'Nadie debe más de 30 días'
     case 'informes_entregados': return 'Sin informes este mes'
     case 'seguidores_nuevos':   return 'Sin datos de redes'
     case 'objetivos_cumplidos': return '¡Todos cumplidos!'
@@ -56,7 +61,10 @@ function autoEmptyHint(autoKey) {
 function autoRankRow(autoKey, p, i) {
   // Filas de solo nombre (proyectos / informes / objetivos / redes), con valor opcional al final.
   if (NAME_ROW_KEYS.has(autoKey)) {
-    const suffix = p.value == null ? null
+    const suffix = p.amounts?.length
+      // Deuda por moneda: nunca se suman monedas distintas.
+      ? p.amounts.map(a => `${a.currency === 'ARS' ? '$' : `${a.currency} `}${a.amount.toLocaleString('es-AR', { maximumFractionDigits: a.currency === 'BTC' ? 8 : 0 })}`).join(' + ')
+      : p.value == null ? null
       : autoKey === 'tareas_completadas_agentes'
         // Conteo + tiempo registrado: ese tiempo cuenta como horas del proyecto.
         ? `${p.value} tarea${p.value === 1 ? '' : 's'}${p.minutes > 0 ? ` · ${fmtMins(p.minutes)}` : ''}`
@@ -73,7 +81,7 @@ function autoRankRow(autoKey, p, i) {
   let detail = ''
   if (autoKey === 'tardanzas') {
     detail = `${p.lateDays} ${p.lateDays === 1 ? 'día' : 'días'} · +${p.lateMins} min`
-  } else if (autoKey === 'tareas_completadas') {
+  } else if (autoKey === 'tareas_completadas' || autoKey === 'atrasos') {
     detail = `${p.count} ${p.count === 1 ? 'tarea' : 'tareas'}`
   } else if (autoKey === 'propuestas_enviadas') {
     detail = `${p.count} ${p.count === 1 ? 'propuesta' : 'propuestas'}`

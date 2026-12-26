@@ -22,6 +22,8 @@ const { computeObjectives } = require('./marketingObjectives.service')
 const { inArrivalWindow, laborableDays } = require('../lib/attendance')
 const { HUMAN_TASK_WHERE, agentGroupKey, agentGroupName } = require('../lib/agentTasks')
 const { activeMemberUserWhere } = require('../lib/assertActiveMember')
+const { COLLECTION_SELECT, CREDIT_NOTES_INCLUDE } = require('../lib/financeMoney')
+const { customersOverdue30At } = require('../lib/financeAging')
 
 // Filtro de informes "generados" (no placeholders vacíos) — espejo de GENERATED_WHERE.
 const GENERATED_REPORT_OR = [
@@ -431,6 +433,91 @@ async function computeFaltasWeekly(workspaceId, tz, offset, rangeStart, rangeEnd
   return out
 }
 
+// Atrasos: tareas de personas que vencieron (Task.dueDate) sin completarse a tiempo y sin
+// aviso, en la semana de su fecha límite. "Aviso" es lo que el sistema puede verificar:
+//   - cambiar la fecha límite antes de que venza (la tarea pasa a contar en su fecha nueva);
+//   - tenerla bloqueada (BLOCKED).
+// Un comentario no cuenta: no hay cómo saber si avisa de un atraso. La que vence hoy
+// todavía está a tiempo. Una semana sin vencimientos queda vacía, no en 0: con la meta en
+// 0 se pintaría de verde sin que nadie haya cumplido nada.
+// Límite conocido: no se guarda el historial de fechas, así que mover una tarea YA vencida
+// la saca de la semana en la que se atrasó.
+async function computeAtrasosWeekly(workspaceId, tz, rangeStart, rangeEnd, todayStr) {
+  const out = {}
+  const yesterday = addDays(todayStr, -1)
+  const lastDue = rangeEnd < yesterday ? rangeEnd : yesterday
+  const tasks = await prisma.task.findMany({
+    where: {
+      dueDate: { gte: rangeStart, lte: lastDue },
+      workDay: { workspaceId },
+      user: activeMemberUserWhere(workspaceId),
+      ...HUMAN_TASK_WHERE,
+    },
+    select: { userId: true, status: true, dueDate: true, completedAt: true, user: { select: { name: true, avatar: true } } },
+  })
+
+  const byWeek = new Map() // period -> Map<uid, persona>
+  for (const t of tasks) {
+    const period = isoWeekPeriodOf(t.dueDate)
+    if (!byWeek.has(period)) byWeek.set(period, new Map())
+    if (t.status === 'BLOCKED') continue
+    if (t.status === 'COMPLETED' && t.completedAt && localDate(t.completedAt, tz) <= t.dueDate) continue
+    const wm = byWeek.get(period)
+    const cur = wm.get(t.userId) || { userId: t.userId, name: t.user?.name || '—', avatar: t.user?.avatar || null, count: 0 }
+    cur.count += 1
+    wm.set(t.userId, cur)
+  }
+
+  for (const [period, wm] of byWeek) {
+    const people = [...wm.values()].sort((a, b) => b.count - a.count)
+    out[period] = { value: people.reduce((s, p) => s + p.count, 0), top3: people.slice(0, 3) }
+  }
+  return out
+}
+
+// Clientes con deuda vencida hace más de 30 días al cierre de cada semana (la semana en
+// curso, a hoy). Es un "stock" reconstruido a esa fecha: ver customersOverdue30At. Las
+// semanas anteriores a la primera factura cargada quedan vacías (no había datos, no 0).
+async function computeClientesDeuda30Weekly(workspaceId, rangeStart, rangeEnd) {
+  const out = {}
+  const items = await prisma.financeItem.findMany({
+    where: { workspaceId, tracksAccount: true, active: true },
+    select: {
+      id: true, name: true,
+      invoices: {
+        where: { deletedAt: null },
+        select: {
+          id: true, relatedInvoiceId: true, amount: true, kind: true, arcaStatus: true, currency: true, issueDate: true, dueDate: true,
+          collections: { where: { deletedAt: null }, select: { ...COLLECTION_SELECT, date: true } },
+          corrections: { ...CREDIT_NOTES_INCLUDE, select: { ...CREDIT_NOTES_INCLUDE.select, issueDate: true } },
+        },
+      },
+    },
+  })
+  const issued = items.flatMap(i => i.invoices.map(inv => new Date(inv.issueDate).toISOString().slice(0, 10)))
+  if (!issued.length) return out
+  const firstIssue = issued.reduce((a, b) => (a < b ? a : b))
+
+  const movements = await prisma.financeMovement.findMany({
+    where: { workspaceId, type: 'income', accountApplication: 'on_account', deletedAt: null, itemId: { in: items.map(i => i.id) } },
+    select: { itemId: true, amount: true, withholdingAmount: true, date: true, account: { select: { currency: true } } },
+  })
+  const onAccount = movements.map(({ account, ...m }) => ({ ...m, currency: account?.currency || 'ARS' }))
+
+  const dow = new Date(rangeStart + 'T00:00:00Z').getUTCDay() || 7
+  for (let monday = addDays(rangeStart, -(dow - 1)); monday <= rangeEnd; monday = addDays(monday, 7)) {
+    const sunday = addDays(monday, 6)
+    const cutoff = sunday < rangeEnd ? sunday : rangeEnd
+    if (cutoff < firstIssue) continue
+    const customers = customersOverdue30At(items, onAccount, cutoff)
+    out[isoWeekPeriodOf(monday)] = {
+      value: customers.length,
+      top3: customers.slice(0, 5).map(({ name, amounts }) => ({ name, amounts })),
+    }
+  }
+  return out
+}
+
 // To-Dos de L10 completados por semana ISO. Cada EOSTodo ya está asignado a su
 // semana (`week`, formato "YYYY-Www"); contamos los `done` de las semanas del año.
 async function computeTodosCompletadosWeekly(workspaceId, year, info) {
@@ -699,6 +786,9 @@ async function computeCurrentMonthStatus(workspaceId, tz, autoKeys = []) {
   return status
 }
 
+// Semanales que no necesitan los horarios del equipo (loadMemberInfo).
+const NO_SCHEDULE_KEYS = new Set(['faltas', 'atrasos', 'clientes_deuda_30'])
+
 // Computa las métricas automáticas pedidas para un año calendario.
 // year = número (ej 2026). autoKeys = subset de las claves del catálogo.
 // Devuelve { [autoKey]: { period: { value, top3? } } } solo con las claves pedidas.
@@ -714,8 +804,8 @@ async function computeAutoScorecardYear(workspaceId, tz, year, autoKeys = []) {
   const monthlyKeys = autoKeys.filter(k => EOS_AUTO_METRICS[k]?.frequency === 'monthly')
 
   // Horarios del equipo: los necesitan tardanzas, ocupacion, tareas/todos (nombres) y
-  // delta_horas. `faltas` es independiente (trae sus propios nombres/avatares).
-  const needsSchedule = weeklyKeys.some(k => k !== 'faltas') || monthlyKeys.includes('delta_horas')
+  // delta_horas. Las de NO_SCHEDULE_KEYS son independientes (traen sus propios nombres).
+  const needsSchedule = weeklyKeys.some(k => !NO_SCHEDULE_KEYS.has(k)) || monthlyKeys.includes('delta_horas')
   const ctx = needsSchedule ? await loadMemberInfo(workspaceId) : null
 
   // ── Semanales: rango = año calendario con padding ±7 días, sin futuro.
@@ -731,6 +821,8 @@ async function computeAutoScorecardYear(workspaceId, tz, year, autoKeys = []) {
       if (weeklyKeys.includes('propuestas_enviadas')) out.propuestas_enviadas = await computePropuestasEnviadasWeekly(workspaceId, tz, offset, wStart, wEnd, ctx.info)
       if (weeklyKeys.includes('todos_completados'))  out.todos_completados  = await computeTodosCompletadosWeekly(workspaceId, year, ctx.info)
       if (weeklyKeys.includes('faltas'))             out.faltas             = await computeFaltasWeekly(workspaceId, tz, offset, wStart, wEnd)
+      if (weeklyKeys.includes('atrasos'))            out.atrasos            = await computeAtrasosWeekly(workspaceId, tz, wStart, wEnd, todayStr)
+      if (weeklyKeys.includes('clientes_deuda_30'))  out.clientes_deuda_30  = await computeClientesDeuda30Weekly(workspaceId, wStart, wEnd)
     }
   }
 

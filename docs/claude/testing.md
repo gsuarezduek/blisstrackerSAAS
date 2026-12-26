@@ -39,6 +39,7 @@ backend/
       attendance.test.js                  # inArrivalWindow (ventana ±2h) + laborableDays (regla del >50%) + loginMinsFromMidnight
       eosAutoScorecard.service.test.js    # métricas automáticas del Scorecard EOS: tardanzas (top 3 días/min, tolerancia), ocupación (ponderada, licencias, sin horario) + mensuales (delta_horas, proyectos nuevos/perdidos, equipo, mes vencido)
       collabSituationAccess.test.js       # Situación colaborativa: quién abre `situation:<id>` (miembro, privado → equipo/admin, sección prendida, solo la hoja actual)
+      eosScorecardArchive.test.js         # archivar/restaurar métricas del Scorecard (no se calculan ni aceptan valores) y scripts/setup-scorecard-q1.js (qué suma, qué archiva, dry-run)
       collabDocKeys.test.js               # docs colaborativos de EOS con el workspace en el nombre (`eosMeeting:<ws>:<week>`, `scorecardNote:<ws>:<mes>`): parseo, `scopedKey`, y `resolveDocAccess` rechaza el de otro workspace y el formato viejo sin workspace
       linkedinScrape.test.js              # parseLinkedinCompany (URL/slug/showcase) + computeLinkedinScrapeMetrics (filtro por mes, totales, engagement rate por seguidores, campos null del scraping)
       facebookScrape.test.js              # parseFacebookPage (URL/slug/profile.php) + computeFacebookScrapeMetrics (filtro por mes, totales, engagement rate por seguidores, campos null del scraping)

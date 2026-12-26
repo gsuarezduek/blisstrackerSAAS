@@ -868,6 +868,8 @@ Los datos estratégicos del workspace (valores centrales, foco, misión, BHAG de
 
 El **Scorecard** semanal: métricas numéricas con su responsable y objetivo, semana a semana (períodos por semana ISO).
 
+La métrica que ya no usás se **archiva** desde el Histórico: sale de la vista con su historial guardado y se restaura desde *Archivadas*. Eliminarla borra también sus datos.
+
 ## Asuntos
 
 Issues con el método **IDS** (Identify–Discuss–Solve). Pueden ser semanales o trimestrales, con prioridad alta/media/baja y estado abierto/resuelto.

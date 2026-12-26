@@ -2697,7 +2697,7 @@ const tools = [
   },
   {
     name: 'eos_scorecard_get',
-    description: 'EOS → Datos (Scorecard): las métricas semanales y mensuales con responsable, meta (`goal`, con `lowerIsBetter` si menor es mejor) y sus valores del año pedido en `values` ({ "YYYY-Www" | "YYYY-MM": valor }). Las métricas con `autoKey` son AUTOMÁTICAS: el sistema las calcula (tardanzas, ocupación, tareas completadas, proyectos nuevos/perdidos, etc.) y cada valor trae su `top3`; las mensuales se llenan a mes vencido, así que el mes en curso viene vacío. Las demás son manuales: las carga el equipo (o vos con eos_scorecard_entry_set).',
+    description: 'EOS → Datos (Scorecard): las métricas semanales y mensuales con responsable, meta (`goal`, con `lowerIsBetter` si menor es mejor) y sus valores del año pedido en `values` ({ "YYYY-Www" | "YYYY-MM": valor }). Las métricas con `autoKey` son AUTOMÁTICAS: el sistema las calcula (tardanzas, ocupación, tareas completadas, proyectos nuevos/perdidos, etc.) y cada valor trae su `top3`; las mensuales se llenan a mes vencido, así que el mes en curso viene vacío. Las demás son manuales: las carga el equipo (o vos con eos_scorecard_entry_set). Las métricas archivadas no vienen.',
     inputSchema: {
       year: z.number().int().optional().describe('Año de los valores (default: el actual)'),
     },
@@ -2714,7 +2714,7 @@ const tools = [
         data: {
           year: y,
           members: members.map(m => ({ id: m.id, name: m.name, role: m.role })),
-          metrics: metrics.map(m => ({ ...m, values: m.autoKey ? inYear(autoData[m.autoKey]) : inYear(entriesMap[m.id]) })),
+          metrics: metrics.filter(m => !m.archivedAt).map(({ archivedAt, ...m }) => ({ ...m, values: m.autoKey ? inYear(autoData[m.autoKey]) : inYear(entriesMap[m.id]) })),
           ...(auto.status >= 400 ? { warning: `No se pudieron calcular las métricas automáticas (error ${auto.status}): vienen sin valores.` } : {}),
         },
       }

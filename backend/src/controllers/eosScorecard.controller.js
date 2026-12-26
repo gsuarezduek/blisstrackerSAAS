@@ -104,7 +104,7 @@ async function getAutoScorecard(req, res, next) {
     }
 
     const autoMetrics = await prisma.scorecardMetric.findMany({
-      where: { workspaceId, autoKey: { not: null } },
+      where: { workspaceId, autoKey: { not: null }, archivedAt: null }, // archivada = no se muestra ni se calcula
       select: { autoKey: true },
     })
     const autoKeys = autoMetrics.map(m => m.autoKey).filter(isAutoKey)
@@ -138,7 +138,11 @@ async function createMetric(req, res, next) {
     if (autoKey != null) {
       if (!isAutoKey(autoKey)) return res.status(400).json({ error: 'Dato automático desconocido' })
       const exists = await prisma.scorecardMetric.findFirst({ where: { workspaceId, autoKey } })
-      if (exists) return res.status(409).json({ error: 'Ese dato automático ya está agregado' })
+      if (exists) {
+        return res.status(409).json({
+          error: exists.archivedAt ? 'Ese dato automático está archivado: restauralo desde "Archivadas"' : 'Ese dato automático ya está agregado',
+        })
+      }
 
       const cat = EOS_AUTO_METRICS[autoKey]
       const metric = await prisma.scorecardMetric.create({
@@ -183,13 +187,14 @@ async function createMetric(req, res, next) {
 }
 
 // ─── PATCH /api/eos/scorecard/:id ────────────────────────────────────────────
-// body: { name?, ownerId?, goal?, unit?, frequency?, order? }
+// body: { name?, ownerId?, goal?, unit?, frequency?, order?, archived? }
+// archived: true saca la métrica de Datos sin borrar su historial; false la restaura.
 
 async function updateMetric(req, res, next) {
   try {
     const workspaceId = req.workspace.id
     const id = Number(req.params.id)
-    const { name, ownerId, goal, lowerIsBetter, unit, frequency, order } = req.body
+    const { name, ownerId, goal, lowerIsBetter, unit, frequency, order, archived } = req.body
 
     const existing = await prisma.scorecardMetric.findFirst({ where: { id, workspaceId } })
     if (!existing) return res.status(404).json({ error: 'Métrica no encontrada' })
@@ -210,6 +215,10 @@ async function updateMetric(req, res, next) {
     if (!isAuto && unit          !== undefined) data.unit          = unit?.trim().slice(0, 20) || null
     if (!isAuto && frequency     !== undefined) data.frequency     = frequency
     if (order         !== undefined) data.order         = Number(order)
+    if (archived      !== undefined) {
+      if (typeof archived !== 'boolean') return res.status(400).json({ error: 'archived debe ser true o false' })
+      data.archivedAt = archived ? (existing.archivedAt ?? new Date()) : null
+    }
 
     const metric = await prisma.scorecardMetric.update({ where: { id }, data })
     res.json(formatMetric(metric))
@@ -247,6 +256,8 @@ async function upsertEntry(req, res, next) {
     const metric = await prisma.scorecardMetric.findFirst({ where: { id, workspaceId } })
     if (!metric) return res.status(404).json({ error: 'Métrica no encontrada' })
     if (metric.autoKey) return res.status(400).json({ error: 'Esta métrica es automática: sus valores los calcula el sistema, no se cargan a mano' })
+
+    if (metric.archivedAt) return res.status(400).json({ error: 'Esta métrica está archivada: restaurala para cargarle valores' })
 
     const { value } = req.body
 
@@ -329,6 +340,7 @@ function formatMetric(m) {
     frequency:     m.frequency,
     autoKey:       m.autoKey ?? null,
     order:         m.order,
+    archivedAt:    m.archivedAt ?? null,
   }
 }
 

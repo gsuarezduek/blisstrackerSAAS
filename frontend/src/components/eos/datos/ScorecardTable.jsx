@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { avatarUrl } from '../../../utils/avatarUrl'
 import { formatVal, goalStatus, goalDisplay, metricValueAt } from './scorecardHelpers'
 import { AutoBadge } from './ScorecardNav'
-import { Pencil, X } from 'lucide-react'
+import { Archive, Pencil, X } from 'lucide-react'
 import { Icon } from '../../ui/Icon'
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -106,7 +106,7 @@ function AutoScoreCell({ value, goal, lowerIsBetter, isCurrent, isWeekly }) {
 export default function ScorecardTable({
   metrics, entriesMap, autoData, members, periods, currentPeriod,
   labelFn, tooltipFn,
-  onEntryChange, onEdit, onDelete,
+  onEntryChange, onEdit, onArchive, onDelete,
   containerRef, currentPeriodRef,
   isWeekly,
   notesIndex, onNoteClick,
@@ -262,6 +262,8 @@ export default function ScorecardTable({
                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity justify-center">
                     <button onClick={() => onEdit(metric)} title="Editar"
                       className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 text-xs transition-colors"><Icon as={Pencil} size={14} /></button>
+                    <button onClick={() => onArchive(metric)} title="Archivar (conserva el historial)" aria-label={`Archivar ${metric.name}`}
+                      className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 text-xs transition-colors"><Icon as={Archive} size={14} /></button>
                     <button onClick={() => onDelete(metric.id)} title="Eliminar"
                       className="p-1 text-gray-400 hover:text-red-500 text-xs transition-colors"><Icon as={X} size={16} /></button>
                   </div>

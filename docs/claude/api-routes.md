@@ -288,7 +288,7 @@ GET    /api/eos/scorecard/notes/:period          # HTML de la nota del mes (YYYY
 POST   /api/eos/scorecard/notes/:period          # { content } — AGREGA al final de la nota colaborativa del mes (Hocuspocus, doc vivo); firmado si es un agente
 GET    /api/eos/scorecard/auto                    # ?year=YYYY — valores calculados de métricas automáticas por semana ISO { [autoKey]: { period: { value, top3 } } }
 POST   /api/eos/scorecard                         # body: { ...manual } | { autoKey, goal? } para agregar un dato automático
-PATCH  /api/eos/scorecard/:id
+PATCH  /api/eos/scorecard/:id                     # { ...campos, archived? } — archived true/false archiva o restaura sin borrar el historial
 DELETE /api/eos/scorecard/:id
 PUT    /api/eos/scorecard/:id/entries/:period    # upsert entrada semanal de métrica
 GET    /api/eos/processes

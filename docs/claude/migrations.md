@@ -133,3 +133,6 @@ Orígenes de lead propios del workspace: `Workspace.salesCustomOrigins JSONB NOT
 
 ### `20261226150000_notification_whatsapp_bot_changed`
 Valor nuevo `WHATSAPP_BOT_CHANGED` en `NotificationType` (va sola: un valor de enum no se usa en la misma transacción). Aviso cuando un agente prende/pausa el bot de WhatsApp o le cambia el modelo o el tope (ver "WhatsApp por proyecto — agentes" en `whatsapp.md`).
+
+### `20261226210000_scorecard_metric_archived`
+`ScorecardMetric.archivedAt TIMESTAMP` nullable: archivar una métrica del Scorecard sin borrar su historial (ver "Archivar" en `eos.md`). Sin backfill.
