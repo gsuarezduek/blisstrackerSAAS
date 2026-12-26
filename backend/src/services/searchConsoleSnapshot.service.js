@@ -1,4 +1,5 @@
 const prisma    = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { fetchSearchConsoleData } = require('./googleSearchConsole.service')
 const { fetchDomainRating }      = require('./ahrefs.service')
@@ -100,8 +101,10 @@ async function saveAllSearchConsoleSnapshots() {
   let saved = 0, skipped = 0, failed = 0
   for (const intg of integrations) {
     try {
-      const result = await saveMonthSnapshot(intg.projectId, intg.project.workspaceId, targetMonth)
-      result ? saved++ : skipped++
+      // Registrado por proyecto (auditoría 8.2); lo ya hecho no vuelve a pedirle a Google.
+      const r = await runScope('SeoSnapshot+DR', chainPeriod(), `gsc:${intg.projectId}`, () => saveMonthSnapshot(intg.projectId, intg.project.workspaceId, targetMonth))
+      if (r.skipped) continue
+      r.result ? saved++ : skipped++
     } catch (err) {
       console.error(`[SeoSnapshot] Error en proyecto ${intg.projectId}:`, err.message)
       failed++

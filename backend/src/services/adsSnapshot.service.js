@@ -1,4 +1,5 @@
 const prisma                         = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { getValidFbToken, fetchMetaAdsForIntegration }  = require('./metaAds.service')
 const { fetchGoogleAdsData }         = require('./googleAds.service')
@@ -283,7 +284,9 @@ async function saveAllAdsSnapshots() {
     let ok = 0, fail = 0
     for (const integ of integrations) {
       try {
-        await platform.save(integ.projectId, integ.project.workspaceId, month)
+        // Registrado por plataforma y proyecto (auditoría 8.2).
+        const run = await runScope('AdsSnapshot', chainPeriod(), `${platform.type}:${integ.projectId}`, () => platform.save(integ.projectId, integ.project.workspaceId, month))
+        if (run.skipped) continue
         ok++
         console.log(`[AdsSnapshot] ${platform.label} OK: ${integ.project.name} (${month})`)
       } catch (err) {

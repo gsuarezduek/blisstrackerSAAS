@@ -3,6 +3,7 @@
 // posición, Domain Rating, keywords que salen del top 10). Solo envía si hay alertas
 // (cero ruido). Se ejecuta dentro de la cadena mensual MONTHLY_CHAIN el 1° del mes.
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { prevMonthStr, monthLabel } = require('../lib/monthUtils')
 const { followLostInWindow } = require('../lib/backlinks')
@@ -169,8 +170,10 @@ async function checkAndSendAllSeoAlerts() {
   let sent = 0
   for (const ws of workspaces) {
     try {
-      const r = await sendWorkspaceSeoAlerts(ws, month, prevMonth)
-      if (r.sent) sent++
+      // Registrado por workspace (auditoría 8.2): si la cadena se retoma, no se
+      // vuelve a mandar el mismo mail.
+      const run = await runScope('SeoAlerts', chainPeriod(), ws.id, () => sendWorkspaceSeoAlerts(ws, month, prevMonth))
+      if (run.result?.sent) sent++
     } catch (err) {
       console.error(`[SeoAlerts] Error en workspace ${ws.id}:`, err.message)
     }

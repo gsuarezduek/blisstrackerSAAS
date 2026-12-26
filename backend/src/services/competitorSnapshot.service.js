@@ -54,6 +54,9 @@ async function saveAllMonthlyCompetitorSnapshots() {
 
   console.log(`[CompetitorSnapshot] Procesando ${competitors.length} competidores (mes: ${month})`)
 
+  const { runScope, chainPeriod } = require('../lib/jobRuns')
+  const period = chainPeriod()
+
   for (const c of competitors) {
     try {
       const scrape = PLATFORM_SCRAPERS[c.platform]
@@ -61,6 +64,9 @@ async function saveAllMonthlyCompetitorSnapshots() {
         console.warn(`[CompetitorSnapshot] Plataforma "${c.platform}" sin scraper, omito competidor ${c.id}`)
         continue
       }
+      // Registrado por competidor (auditoría 8.2): el scraping es pago, así que uno ya
+      // capturado no se vuelve a scrapear si la cadena se retoma.
+      const run = await runScope('CompetitorSnapshot', period, `competitor:${c.id}`, async () => {
       const metrics = await scrape(c.username, { targetMonth: month, workspaceId: c.workspaceId, projectId: c.projectId, action: 'competitor_monthly_snapshot', actionLabel: `Competidores — snapshot mensual (${c.platform})` })
       const topPostsCached = await cacheImagesInArray(metrics.topPosts ?? [], 'imgSrc', c.workspaceId)
       const topPostsJson = JSON.stringify(topPostsCached)
@@ -98,7 +104,8 @@ async function saveAllMonthlyCompetitorSnapshots() {
           data:  { lastScrapedAt: new Date() },
         }),
       ])
-      await new Promise(r => setTimeout(r, 3000))
+      })
+      if (!run.skipped) await new Promise(r => setTimeout(r, 3000))
     } catch (err) {
       console.error(`[CompetitorSnapshot] Error en competidor ${c.id} (@${c.username}):`, err.message)
     }

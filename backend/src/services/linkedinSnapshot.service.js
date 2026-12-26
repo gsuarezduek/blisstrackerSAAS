@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { getValidLinkedinToken } = require('./linkedinTokenRefresh.service')
 const { fetchLinkedinMetrics }  = require('./linkedin.service')
@@ -90,8 +91,9 @@ async function saveAllMonthlyLinkedinSnapshots() {
 
   for (const intg of integrations) {
     try {
-      await saveLinkedinSnapshot(intg.projectId, intg.project.workspaceId, month)
-      await new Promise(r => setTimeout(r, 2000))
+      // Registrado por proyecto (auditoría 8.2): si la cadena se retoma, sigue donde quedó.
+      const run = await runScope('LinkedinSnapshot', chainPeriod(), intg.projectId, () => saveLinkedinSnapshot(intg.projectId, intg.project.workspaceId, month))
+      if (!run.skipped) await new Promise(r => setTimeout(r, 2000))
     } catch (err) {
       console.error(`[LinkedinSnapshot] Error en proyecto ${intg.projectId}:`, err.message)
     }

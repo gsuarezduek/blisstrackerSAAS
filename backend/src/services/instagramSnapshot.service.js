@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { getValidMetaToken }       = require('./metaTokenRefresh.service')
 const { fetchInstagramMetrics }   = require('./instagram.service')
@@ -117,6 +118,8 @@ async function saveAllMonthlyInstagramSnapshots() {
 
   for (const intg of integrations) {
     try {
+      // Registrado por proyecto (auditoría 8.2): si la cadena se retoma, sigue donde quedó.
+      const run = await runScope('InstagramSnapshot', chainPeriod(), intg.projectId, async () => {
       const metrics = await saveInstagramSnapshot(intg.projectId, intg.project.workspaceId, month)
       // Ancla de baseline: deja un log de seguidores al cierre del mes anterior para que
       // el cálculo de "nuevos" del mes en curso siempre tenga un punto de partida estable,
@@ -129,7 +132,8 @@ async function saveAllMonthlyInstagramSnapshots() {
           create: { projectId: intg.projectId, workspaceId: intg.project.workspaceId, date: anchorDate, followersCount: metrics.followersCount },
         })
       }
-      await new Promise(r => setTimeout(r, 2000))
+      })
+      if (!run.skipped) await new Promise(r => setTimeout(r, 2000))
     } catch (err) {
       console.error(`[InstagramSnapshot] Error en proyecto ${intg.projectId}:`, err.message)
     }

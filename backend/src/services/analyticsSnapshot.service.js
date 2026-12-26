@@ -1,4 +1,5 @@
 const prisma    = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { fetchGA4Report, fetchAiTrafficData, isGA4PermissionDenied, computePreviousPeriod } = require('./googleAnalytics.service')
 const { parseAIJson }    = require('../utils/parseAIJson')
@@ -387,8 +388,9 @@ async function saveAllPreviousMonthSnapshots() {
   let saved = 0
   for (const { projectId, workspaceId } of integrations) {
     try {
-      await saveMonthSnapshot(projectId, workspaceId, month)
-      saved++
+      // Registrado por proyecto (auditoría 8.2): si la cadena se retoma, sigue donde quedó.
+      const r = await runScope('AnalyticsSnapshot', chainPeriod(), projectId, () => saveMonthSnapshot(projectId, workspaceId, month))
+      if (!r.skipped) saved++
     } catch (err) {
       console.error(`[AnalyticsSnapshot] Error en proyecto ${projectId}:`, err.message)
     }

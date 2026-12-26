@@ -1,5 +1,6 @@
 const axios = require('axios')
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { extractDomain } = require('./serpApi.service')
 
@@ -122,7 +123,10 @@ async function refreshAllDomainRatings() {
   for (const project of projects) {
     try {
       const before = project.domainRatingAt
-      const { domainRatingAt, error } = await refreshProjectDomainRating(project)
+      // Registrado por proyecto (auditoría 8.2): cada consulta a Ahrefs cuesta.
+      const r = await runScope('SeoSnapshot+DR', chainPeriod(), `dr:${project.id}`, () => refreshProjectDomainRating(project))
+      if (r.skipped) continue
+      const { domainRatingAt, error } = r.result
       domainRatingAt && domainRatingAt !== before ? updated++ : failed++
       // Una key inválida falla igual en los 100 proyectos siguientes: cortar.
       if (error === 'UNAUTHORIZED') {

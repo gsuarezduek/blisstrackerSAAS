@@ -1,5 +1,6 @@
 const cheerio   = require('cheerio')
 const prisma    = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { logTokens } = require('../lib/logTokens')
 const { assertPublicUrl, fetchPublicUrl } = require('../lib/safeUrl')
@@ -990,14 +991,17 @@ async function runAllMonthlyGeoAudits() {
 
   console.log(`[GeoAudit] Iniciando audit mensual para ${projects.length} proyecto(s)...`)
   let done = 0
+  const period = chainPeriod()
 
   for (const project of projects) {
-    try {
+    // Un proyecto ya auditado este período no se vuelve a auditar si la cadena se
+    // retoma (auditoría 8.2): cada corrida crea un GeoAudit nuevo y consume IA.
+    try { await runScope('GeoAudit', period, project.id, async () => {
       const raw = /^https?:\/\//i.test(project.websiteUrl)
         ? project.websiteUrl
         : 'https://' + project.websiteUrl
       let url
-      try { url = new URL(raw).href } catch { continue }
+      try { url = new URL(raw).href } catch { return }
 
       const audit = await prisma.geoAudit.create({
         data: {
@@ -1014,7 +1018,7 @@ async function runAllMonthlyGeoAudits() {
       // jobs — cada página extra por proyecto suma tiempo a esa cadena completa.
       await runGeoAnalysis(audit.id, project.workspaceId, project.id, url, null, { maxExtraPages: 1 })
       done++
-    } catch (err) {
+    }) } catch (err) {
       console.error(`[GeoAudit] Error en proyecto ${project.id}:`, err.message)
     }
   }

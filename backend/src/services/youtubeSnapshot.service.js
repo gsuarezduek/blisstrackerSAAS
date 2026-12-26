@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { getValidAccessToken } = require('./tokenRefresh.service')
 const { fetchYouTubeMetrics }  = require('./youtube.service')
@@ -83,8 +84,9 @@ async function saveAllMonthlyYouTubeSnapshots() {
 
   for (const intg of integrations) {
     try {
-      await saveYouTubeSnapshot(intg.projectId, intg.project.workspaceId, month)
-      await new Promise(r => setTimeout(r, 2000))
+      // Registrado por proyecto (auditoría 8.2): si la cadena se retoma, sigue donde quedó.
+      const run = await runScope('YouTubeSnapshot', chainPeriod(), intg.projectId, () => saveYouTubeSnapshot(intg.projectId, intg.project.workspaceId, month))
+      if (!run.skipped) await new Promise(r => setTimeout(r, 2000))
     } catch (err) {
       console.error(`[YouTubeSnapshot] Error en proyecto ${intg.projectId}:`, err.message)
     }

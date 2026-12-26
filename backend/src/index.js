@@ -331,19 +331,28 @@ const MONTHLY_CHAIN = [
   ['SeoAlerts',          checkAndSendAllSeoAlerts], // compara el mes cerrado vs anterior y avisa retrocesos
   ['StorageSnapshot',    freezeLastMonthStorageSnapshot], // congela el total de R2 del mes cerrado + avisa si supera el umbral
 ]
-cron.schedule('0 1 1 * *', () => runCron('monthlyChain', 6 * 60 * 60 * 1000, async () => {
+// Cada paso, y cada proyecto/workspace dentro de un paso, queda registrado en `JobRun`
+// (lib/jobRuns.js, auditoría 8.2): si un deploy corta la cadena, la próxima corrida
+// saltea lo ya hecho y retoma lo que falta o falló (hasta 3 intentos).
+const { runChain, chainHasPending } = require('./lib/jobRuns')
+const MONTHLY_CHAIN_LEASE_MS = 6 * 60 * 60 * 1000
+cron.schedule('0 1 1 * *', () => runCron('monthlyChain', MONTHLY_CHAIN_LEASE_MS, async () => {
   console.log('[MonthlyChain] Iniciando cadena mensual de snapshots (1° del mes)...')
-  for (const [name, job] of MONTHLY_CHAIN) {
-    const t0 = Date.now()
-    try {
-      await job()
-      console.log(`[MonthlyChain] ✓ ${name} (${Math.round((Date.now() - t0) / 1000)}s)`)
-    } catch (err) {
-      console.error(`[MonthlyChain] ✗ ${name}: ${err.message}`)
-    }
-  }
-  console.log('[MonthlyChain] Cadena mensual completada.')
+  const summary = await runChain(MONTHLY_CHAIN)
+  console.log('[MonthlyChain] Cadena mensual completada:', JSON.stringify(summary))
 }), { timezone: DEFAULT_TZ })
+
+// Recuperación de la cadena mensual (auditoría 8.3): a los :30 de cada hora, del 1°
+// desde las 02:30 hasta el 3, retoma lo que quedó sin hacer o falló. Misma lease que
+// la cadena, así nunca corren dos a la vez; si no queda nada pendiente, no hace nada.
+async function recoverMonthlyChain() {
+  if (!await chainHasPending(MONTHLY_CHAIN)) return
+  console.log('[MonthlyChain] Recuperación: retomando lo pendiente...')
+  const summary = await runChain(MONTHLY_CHAIN)
+  console.log('[MonthlyChain] Recuperación terminada:', JSON.stringify(summary))
+}
+cron.schedule('30 2-23 1 * *', () => runCron('monthlyChain', MONTHLY_CHAIN_LEASE_MS, recoverMonthlyChain), { timezone: DEFAULT_TZ })
+cron.schedule('30 * 2-3 * *', () => runCron('monthlyChain', MONTHLY_CHAIN_LEASE_MS, recoverMonthlyChain), { timezone: DEFAULT_TZ })
 
 // Cron: aviso semanal de Productividad a admins/owners — lunes 08:00 ART
 cron.schedule('0 8 * * 1', () => runCron('productivityDigest', 30 * 60 * 1000, async () => {

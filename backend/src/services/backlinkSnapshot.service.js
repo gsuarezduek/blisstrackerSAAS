@@ -11,6 +11,7 @@
 // Corre dentro de MONTHLY_CHAIN, DESPUÉS del paso que verifica los enlaces: sin eso el
 // cierre contaría como activo un enlace que se cayó hace una semana.
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { prevMonthStr } = require('../lib/monthUtils')
 const { profileFromLinks, monthCounts } = require('../lib/backlinks')
@@ -111,7 +112,11 @@ async function saveAllBacklinkSnapshots({ month } = {}) {
   let saved = 0, failed = 0
   for (const p of projects) {
     try {
-      const res = await saveBacklinkSnapshot(p.id, p.workspaceId, targetMonth)
+      // Registrado por proyecto (auditoría 8.2), solo en la corrida de la cadena
+      // (sin `month` explícito).
+      const res = month
+        ? await saveBacklinkSnapshot(p.id, p.workspaceId, targetMonth)
+        : (await runScope('Backlinks', chainPeriod(), `snapshot:${p.id}`, () => saveBacklinkSnapshot(p.id, p.workspaceId, targetMonth))).result
       if (res) saved++
     } catch (err) {
       console.error(`[backlinkSnapshot] proyecto ${p.name} falló:`, err.message)

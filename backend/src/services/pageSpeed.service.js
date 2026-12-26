@@ -241,8 +241,15 @@ const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
   console.log(`[PageSpeed] Análisis mensual automático: ${projects.length} proyecto(s)`)
   let ok = 0, fail = 0
 
+  const { runScope, chainPeriod } = require('../lib/jobRuns')
+  const period = chainPeriod()
+
   for (const p of projects) {
+    // Registrado por proyecto (auditoría 8.2): cada corrida crea resultados nuevos, así
+    // que un proyecto ya medido no se vuelve a medir si la cadena se retoma. Un error
+    // de una URL no cuenta como falla del proyecto (se loguea y sigue, como antes).
     const urls = projectPageSpeedUrls(p.websiteUrl, p.briefs?.[0]?.answers?.urls_prioritarias)
+    const run = await runScope('PageSpeed', period, p.id, async () => {
 
     for (const { url, isHome } of urls) {
       // El home se mide en mobile y desktop; las páginas prioritarias solo en mobile —
@@ -273,6 +280,8 @@ const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
         await new Promise(r => setTimeout(r, 2000))
       }
     }
+    }).catch((err) => { console.error(`[PageSpeed] Error en "${p.name}":`, err.message); fail++ })
+    if (run?.skipped) continue
   }
 
   console.log(`[PageSpeed] Mensual completado: ${ok} OK, ${fail} errores.`)

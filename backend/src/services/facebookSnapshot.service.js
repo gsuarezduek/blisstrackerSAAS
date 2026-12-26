@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { getValidFacebookToken } = require('./metaTokenRefresh.service')
 const { fetchFacebookMetrics }  = require('./facebook.service')
@@ -130,8 +131,9 @@ async function saveAllMonthlyFacebookSnapshots() {
 
   for (const intg of integrations) {
     try {
-      await saveFacebookSnapshot(intg.projectId, intg.project.workspaceId, month)
-      await new Promise(r => setTimeout(r, 2000))
+      // Registrado por proyecto (auditoría 8.2): si la cadena se retoma, sigue donde quedó.
+      const run = await runScope('FacebookSnapshot', chainPeriod(), intg.projectId, () => saveFacebookSnapshot(intg.projectId, intg.project.workspaceId, month))
+      if (!run.skipped) await new Promise(r => setTimeout(r, 2000))
     } catch (err) {
       console.error(`[FacebookSnapshot] Error en proyecto ${intg.projectId}:`, err.message)
     }

@@ -1,4 +1,5 @@
 const prisma    = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { MARKETING_PROJECT_WHERE } = require('../lib/projectModules')
 const { parseAIJson }         = require('../utils/parseAIJson')
 const { logTokens }           = require('../lib/logTokens')
@@ -326,8 +327,9 @@ async function saveAllKeywordRankings() {
   let saved = 0
   for (const { projectId, workspaceId } of projects) {
     try {
-      await saveMonthKeywordRankings(projectId, workspaceId, month)
-      saved++
+      // Registrado por proyecto (auditoría 8.2).
+      const r = await runScope('KeywordRankings', chainPeriod(), projectId, () => saveMonthKeywordRankings(projectId, workspaceId, month))
+      if (!r.skipped) saved++
     } catch (err) {
       console.error(`[KeywordTracking] Error en proyecto ${projectId}:`, err.message)
     }

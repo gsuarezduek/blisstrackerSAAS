@@ -7,6 +7,7 @@
 //  · período→ valor del mes (horario promedio de ingreso, puntualidad). Se calculan filtrando
 //             los logins al mes; mid-mes dan el acumulado hasta la fecha, el cron congela el mes completo.
 const prisma = require('../lib/prisma')
+const { runScope, chainPeriod } = require('../lib/jobRuns')
 const { monthBounds } = require('../lib/monthUtils')
 const { inArrivalWindow, laborableDays } = require('../lib/attendance')
 const { DEFAULT_TZ } = require('../utils/dates')
@@ -211,16 +212,19 @@ async function saveAllPreviousMonthSnapshots() {
   let saved = 0
   for (const ws of workspaces) {
     try {
-      const tz = ws.timezone || DEFAULT_TZ
-      const now = new Date()
-      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-      const month = prev.toLocaleDateString('en-CA', { timeZone: tz }).slice(0, 7)
-      const ctx = makeCtx(month, tz)
-      for (const metric of METRIC_KEYS) {
-        const data = await METRICS[metric](ws.id, ctx)
-        if (data) await saveSnapshot(ws.id, metric, month, data)
-      }
-      saved++
+      // Registrado por workspace (auditoría 8.2): si la cadena se retoma, sigue donde quedó.
+      const run = await runScope('RrhhMetricSnapshot', chainPeriod(), ws.id, async () => {
+        const tz = ws.timezone || DEFAULT_TZ
+        const now = new Date()
+        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+        const month = prev.toLocaleDateString('en-CA', { timeZone: tz }).slice(0, 7)
+        const ctx = makeCtx(month, tz)
+        for (const metric of METRIC_KEYS) {
+          const data = await METRICS[metric](ws.id, ctx)
+          if (data) await saveSnapshot(ws.id, metric, month, data)
+        }
+      })
+      if (!run.skipped) saved++
     } catch (err) {
       console.error(`[RrhhMetricSnapshot] Error en workspace ${ws.id}:`, err.message)
     }

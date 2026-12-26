@@ -9,6 +9,7 @@ backend/
     setup.js          ← define JWT_SECRET, NODE_ENV, RESEND_API_KEY (dummy) para evitar que email.service.js falle al importarse
     unit/
       auth.middleware.test.js
+      jobRuns.test.js                     # registro de la cadena mensual: período en ART, lo hecho se saltea, lo fallido se reintenta hasta el tope, un proyecto que falla deja el paso pendiente y la recuperación corre solo ese, uno que falla siempre no la deja pendiente para siempre, y una corrida cortada por un deploy se retoma sin repetir ni perder proyectos
       gracefulShutdown.test.js            # cierre ordenado: pasos en orden, uno que falla o se traba no frena al resto, HTTP que no drena corta conexiones, una sola corrida por dos señales, servidor real con websocket abierto cierra enseguida; runCron no arranca nada al cerrar y se sueltan las leases del proceso
       gamification.service.test.js        # visibilidad de juegos, rankings por tipo, métricas de Marketing en una consulta para todos los proyectos (baseline de seguidores en SQL) y caché de rankings: TTL, juego cambiado, invalidar, un cálculo fallido no queda
       chatLastMessage.test.js             # puntero del último mensaje del canal (lib/chatLastMessage.js): crear y mover en una transacción, solo hacia adelante; al borrar el último pasa al anterior o a null

@@ -98,6 +98,9 @@ Tabla `ExchangeRateMonth` (`kind`, `month` "YYYY-MM", `average` Decimal(20,8), `
 ### `20261221120000_content_retention_notification_type` + `20261221120100_content_retention`
 Valor `CONTENT_RETENTION` de `NotificationType` (va solo, por el ADD VALUE). Tablas `ContentRetentionRun` (una por workspace y año: `noticeSentAt`, `purgeAfter`, `reminderSentAt`, `purgedAt`) y `ContentRetentionProject` (descargas y borrado por proyecto), `ContentPiece.assetsPurgedAt`, y `ProjectFile.fromContent` + `sourcePieceId` (FK a `ContentPiece`, SET NULL) para distinguir la copia del espejo de Contenido de lo subido directo a la Nube. Backfill de las copias existentes por vínculo creado en el mismo minuto, mismo usuario, y un asset de la pieza con el mismo tamaño y tipo. Ver "Limpieza anual de Contenido" en `contenido.md`.
 
+### `20261226200000_job_run`
+Tabla `JobRun` (auditoría 8.2): registro por paso y por proyecto/workspace de la cadena mensual, único `(job, period, scopeId)` e índice `(period, status)`. Sin backfill. Ver `crons.md`.
+
 ### `20261221200000_chat_channel_last_message`
 Columnas `ChatChannel.lastMessageId` (INTEGER, sin FK) y `lastMessageAt`, con backfill desde el mensaje de id más alto de cada canal (`DISTINCT ON`), e índice `ChatMessage(channelId, id)` para los no leídos (`id > lastReadMessageId`). Auditoría 7.4: `GET /chat/channels` deja de traer todos los mensajes para quedarse con el último. Ver `lib/chatLastMessage.js` y `chat.md`.
 

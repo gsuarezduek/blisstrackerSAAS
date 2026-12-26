@@ -7297,3 +7297,24 @@ model MailingDailyUsage {
 
   @@unique([projectId, date])
 }
+
+// Registro de ejecuciones de trabajos automáticos (auditoría 8.2, lib/jobRuns.js).
+// Una fila por trabajo, período y alcance: el paso entero de la cadena mensual
+// (`scopeId` = '') o un proyecto/workspace dentro del paso. Lo `done` se saltea al
+// volver a correr; lo `failed` o `running` colgado se reintenta hasta el tope.
+model JobRun {
+  id         Int       @id @default(autoincrement())
+  job        String // nombre del paso, ej. "InstagramSnapshot"
+  period     String // "YYYY-MM": el mes que cierra la cadena
+  scopeId    String    @default("") // "" = el paso entero; si no, el id del proyecto/workspace (o "plataforma:id")
+  status     String // "running" | "done" | "failed"
+  attempts   Int       @default(0)
+  error      String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([job, period, scopeId])
+  @@index([period, status])
+}
