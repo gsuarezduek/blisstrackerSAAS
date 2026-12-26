@@ -9,6 +9,11 @@ const OWNER = `${os.hostname()}:${process.pid}`
 // su intervalo). La exclusión ENTRE instancias la da la lease en DB (CronLock).
 const running = new Set()
 
+// Con el cierre ordenado en marcha (lib/gracefulShutdown.js) no se arranca nada nuevo:
+// un job que empieza segundos antes de que muera el proceso queda a medias.
+let accepting = true
+function stopAcceptingCrons() { accepting = false }
+
 /**
  * Intenta tomar la lease del cron `name` por `ttlMs`. Atómico (un solo statement):
  * gana si la fila no existe o si su lease venció. Devuelve true si este proceso la tomó.
@@ -48,6 +53,10 @@ async function releaseLease(name) {
  * @param {() => Promise<void>} fn
  */
 async function runCron(name, ttlMs, fn) {
+  if (!accepting) {
+    console.log(`[cron:${name}] cerrando el proceso — se omite`)
+    return
+  }
   if (running.has(name)) {
     console.log(`[cron:${name}] ya corriendo en esta instancia — se omite`)
     return
@@ -76,4 +85,11 @@ async function runCron(name, ttlMs, fn) {
   }
 }
 
-module.exports = { runCron, OWNER }
+// Al cerrar el proceso: suelta todas las leases de esta instancia, también las de
+// jobs que siguen corriendo (el proceso sale igual). Así la instancia nueva del
+// deploy puede tomarlas sin esperar a que venzan — la cadena mensual tiene 6 h.
+async function releaseAllLeases() {
+  await prisma.$executeRaw`DELETE FROM "CronLock" WHERE "owner" = ${OWNER}`
+}
+
+module.exports = { runCron, OWNER, stopAcceptingCrons, releaseAllLeases, _test: { reset: () => { accepting = true } } }

@@ -298,6 +298,14 @@ function disconnectUserSockets(userId) {
   io?.in(`user:${userId}`).disconnectSockets(true)
 }
 
+// Cierre ordenado (lib/gracefulShutdown.js): corta los sockets y el engine. Sin esto,
+// `server.close()` esperaba a que cada cliente se fuera solo.
+async function closeSocketServer() {
+  if (!io) return
+  io.disconnectSockets(true)
+  io.engine?.close()
+}
+
 // Para los tests: el estado de voz y el `io` se inyectan sin levantar un servidor.
 const _test = {
   voiceRooms,
@@ -305,6 +313,6 @@ const _test = {
 }
 
 module.exports = {
-  initSocket, emitTo, disconnectMemberSockets, disconnectUserSockets, revalidateChannelRooms,
+  initSocket, closeSocketServer, emitTo, disconnectMemberSockets, disconnectUserSockets, revalidateChannelRooms,
   authenticateSocket, registerSocketHandlers, canRelayVoiceSignal, memberRoom, _test,
 }

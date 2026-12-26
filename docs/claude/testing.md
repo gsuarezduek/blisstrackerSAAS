@@ -9,6 +9,7 @@ backend/
     setup.js          ← define JWT_SECRET, NODE_ENV, RESEND_API_KEY (dummy) para evitar que email.service.js falle al importarse
     unit/
       auth.middleware.test.js
+      gracefulShutdown.test.js            # cierre ordenado: pasos en orden, uno que falla o se traba no frena al resto, HTTP que no drena corta conexiones, una sola corrida por dos señales, servidor real con websocket abierto cierra enseguida; runCron no arranca nada al cerrar y se sueltan las leases del proceso
       gamification.service.test.js        # visibilidad de juegos, rankings por tipo, métricas de Marketing en una consulta para todos los proyectos (baseline de seguidores en SQL) y caché de rankings: TTL, juego cambiado, invalidar, un cálculo fallido no queda
       chatLastMessage.test.js             # puntero del último mensaje del canal (lib/chatLastMessage.js): crear y mover en una transacción, solo hacia adelante; al borrar el último pasa al anterior o a null
       publicUrls.test.js                  # criterio único de las tres bases (lib/publicUrls.js): el sitio público es el apex, la app es app.<dominio>, el workspace su subdominio; que sin slug caiga a la app y no al apex (ahí no existe /reset-password ni /oauth-result), y la regla de retorno de OAuth en dev vs producción

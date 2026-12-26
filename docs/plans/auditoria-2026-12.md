@@ -304,7 +304,7 @@ Leer antes `docs/claude/chat.md`.
 
 Leer antes `docs/claude/crons.md`.
 
-- [ ] **8.1 Cierre ordenado.** `index.js:63-79` espera `server.close()` antes de guardar los documentos colaborativos y nunca cierra Socket.IO; con un websocket abierto, el callback no llega. Orden nuevo: dejar de aceptar crons, guardar los documentos de Hocuspocus, `io.close()`, `server.close()`, liberar leases y `prisma.$disconnect()`, todo con un tope de tiempo.
+- [x] **8.1 Cierre ordenado.** `index.js:63-79` espera `server.close()` antes de guardar los documentos colaborativos y nunca cierra Socket.IO; con un websocket abierto, el callback no llega. Orden nuevo: dejar de aceptar crons, guardar los documentos de Hocuspocus, `io.close()`, `server.close()`, liberar leases y `prisma.$disconnect()`, todo con un tope de tiempo. *Hecho: `lib/gracefulShutdown.js` (5 s por paso, 15 s en total). En local, con dos websockets abiertos, cierra en ~50 ms.*
 - [ ] **8.2 Registro de ejecuciones.** Modelo `JobRun` (job, período, alcance —por ejemplo, proyecto—, estado, intentos, error, inicio y fin) con clave única `(job, period, scopeId)`. La cadena mensual (`MONTHLY_CHAIN`, `index.js` ~309-350, 18 trabajos en serie) registra cada paso por proyecto y saltea lo ya hecho.
 - [ ] **8.3 Recuperación.** Un cron que corra cada hora los días 1 a 3 de cada mes y complete los `JobRun` pendientes o fallidos, con un máximo de intentos.
 - [ ] **8.4 Trabajos colgados.** Al arrancar, pasar a `failed` los registros en `running` más viejos que un umbral, en los servicios que usan ese patrón (buscar `status: 'running'`). Poner tope al polling de `CanibalizacionTab.jsx`. Revisar los 48 `setImmediate`: los que hacen trabajo importante pasan a `JobRun` o a la cola.

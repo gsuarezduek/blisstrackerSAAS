@@ -56,28 +56,22 @@ const server = app.listen(PORT, async () => {
   console.log(`[PlatformSettings] ${PLATFORM_SETTINGS.length} setting(s) sincronizado(s).`)
 })
 
-// Graceful shutdown: Railway manda SIGTERM en cada deploy. Cerramos el server para
-// dejar de aceptar conexiones nuevas, drenamos las en vuelo y desconectamos Prisma.
-// Sin esto, cada deploy cortaba requests en seco (502s) y dejaba conexiones colgadas.
-// `exitCode` 1 para un cierre por error (uncaughtException): así Railway reinicia.
-let shuttingDown = false
-async function shutdown(signal, exitCode = 0) {
-  if (shuttingDown) return
-  shuttingDown = true
-  console.log(`[shutdown] ${signal} recibido — cerrando server...`)
-  const forced = setTimeout(() => {
-    console.error('[shutdown] Timeout de 15s — forzando salida.')
-    process.exit(1)
-  }, 15000)
-  forced.unref()
-  server.close(async () => {
-    try { await shutdownCollabServer() } catch (err) { console.error('[shutdown] Error al cerrar el server de colaboración:', err.message) }
-    try { await prisma.$disconnect() } catch (err) { console.error('[shutdown] Error al desconectar Prisma:', err.message) }
-    clearTimeout(forced)
-    console.log('[shutdown] Cierre limpio completado.')
-    process.exit(exitCode)
-  })
-}
+// Cierre ordenado: Railway manda SIGTERM en cada deploy. Orden, topes y por qué en
+// lib/gracefulShutdown.js. `exitCode` 1 para un cierre por error (uncaughtException):
+// así Railway reinicia.
+const cronModule = require('node-cron')
+const { stopAcceptingCrons, releaseAllLeases } = require('./lib/cronLock')
+const shutdown = require('./lib/gracefulShutdown').createShutdown({
+  server,
+  stopCrons: () => {
+    stopAcceptingCrons()
+    for (const task of cronModule.getTasks().values()) task.stop()
+  },
+  closeCollab: shutdownCollabServer,
+  closeSockets: require('./lib/socket').closeSocketServer,
+  releaseLeases: releaseAllLeases,
+  disconnectDb: () => prisma.$disconnect(),
+})
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGINT',  () => shutdown('SIGINT'))
 require('./lib/processHandlers').installProcessHandlers({ shutdown })

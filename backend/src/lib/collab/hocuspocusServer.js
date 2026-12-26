@@ -117,6 +117,8 @@ async function shutdownCollabServer() {
     requestParameters: new URLSearchParams(),
     socketId: 'shutdown',
   }, true)))
+  // Ya guardado: se cortan las conexiones (si no, retienen el cierre del servidor HTTP).
+  for (const client of wss?.clients ?? []) client.terminate()
   wss?.close()
 }
 
