@@ -390,6 +390,7 @@ POST   /api/whatsapp/conversations/:id/messages/:messageId/reaction  # { emoji }
 POST   /api/whatsapp/bot/test                       # playground: corre generateBotReply con la config del formulario, sin persistir/mandar nada real
 GET    /api/whatsapp/bot/documents                  # lista la base de conocimiento (metadata, sin extractedText/fileData)
 POST   /api/whatsapp/bot/documents                  # sube PDF/DOCX/TXT (multipart, campo "file"), extrae el texto una sola vez
+POST   /api/whatsapp/bot/documents/direct           # lo mismo en JSON para agentes: { name, content | contentBase64 | url } (lib/directUpload.js)
 DELETE /api/whatsapp/bot/documents/:id
 GET    /api/whatsapp/bot/escalations                # panel de calidad: últimos casos donde el bot pasó a un humano
 

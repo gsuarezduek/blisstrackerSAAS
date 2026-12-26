@@ -27,7 +27,7 @@ const FILTERS = [
   { key: 'TASK_MENTION', icon: AtSign, title: 'Asignaciones y menciones',  match: n => n.type === 'TASK_MENTION' || n.type === 'LEAD_ASSIGNED' || n.type === 'CHAT_MENTION' || n.type === 'CONTENT_MENTION' || n.type === 'WHATSAPP_MESSAGE' || n.type === 'CALENDAR_INVITE' },
   { key: 'TASK_COMMENT', icon: MessageSquare, title: 'Comentarios',               match: n => n.type === 'TASK_COMMENT' },
   { key: 'FOLLOWED',     icon: Eye, title: 'Seguidas y delegadas',      match: n => isFollowedCompleted(n) || n.type === 'STARTED' || n.type === 'TASK_DELETED' },
-  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'WHATSAPP_APP_INACTIVE', 'WHATSAPP_BOT_CAP', 'CALENDAR_CONNECTION', 'YOUTUBE_DATA', 'CONTENT_RETENTION', 'MAILING_LAUNCHED'].includes(n.type) },
+  { key: 'OTHER',        icon: Bell, title: 'Otras',                     match: n => ['VACATION_REQUEST', 'ADDED_TO_PROJECT', 'VACATION_REVIEWED', 'GAME_LAUNCHED', 'BENEFIT_REQUEST', 'BENEFIT_REVIEWED', 'CALENDAR_RESPONSE', 'LEGAJO_UPDATED', 'LEGAJO_REQUESTED', 'LEAD_CREATED', 'WHATSAPP_CONNECTION', 'WHATSAPP_APP_INACTIVE', 'WHATSAPP_BOT_CAP', 'WHATSAPP_BOT_CHANGED', 'CALENDAR_CONNECTION', 'YOUTUBE_DATA', 'CONTENT_RETENTION', 'MAILING_LAUNCHED'].includes(n.type) },
   { key: 'COMPLETED',    icon: Check, title: 'Completadas',               match: n => n.type === 'COMPLETED' && !isFollowedCompleted(n), muted: true },
 ]
 
@@ -269,8 +269,11 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 const isContentRetention = n.type === 'CONTENT_RETENTION'
                 // Un agente lanzó o programó una campaña de Mailing (services/mailing/agentLaunchNotify.js).
                 const isMailingLaunched = n.type === 'MAILING_LAUNCHED'
+                // Un agente prendió o pausó el bot de WhatsApp, o le cambió el modelo o el tope
+                // (services/whatsappBotAgentNotify.service.js).
+                const isWhatsappBotChanged = n.type === 'WHATSAPP_BOT_CHANGED'
                 const isAssignment     = isMention || isLeadAssigned || isChatMention || isContentMention || isWhatsappMessage
-                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isClientComment || isLeadCreated || isMailingLaunched || isDueChanged
+                const isAmberFamily    = isVacation || isBenefit || isGameLaunched || isContentChanges || isClientComment || isLeadCreated || isMailingLaunched || isDueChanged || isWhatsappBotChanged
                 // Aviso de tarea delegada eliminada: misma urgencia visual que un bloqueo.
                 const isRedFamily      = isBlocked || isTaskDeleted || isWhatsappConnection || isCalendarConnection || isYouTubeData || isContentRetention || isTaskDue
 
@@ -317,11 +320,11 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                 const ventasBase = user?.isAdmin ? '/admin/ventas' : '/ventas'
                 // WhatsApp de un proyecto (la notificación trae projectId): su sección,
                 // no Ventas. El chat se abre directo; los avisos del número, en Configuración.
-                const projectWhatsapp = n.projectId && (isWhatsappMessage || isWhatsappConnection)
+                const projectWhatsapp = n.projectId && (isWhatsappMessage || isWhatsappConnection || isWhatsappBotChanged)
                 const dest = projectWhatsapp
                   ? (isWhatsappMessage && n.whatsappConversationId
                       ? `/whatsapp?projectId=${n.projectId}&conversation=${n.whatsappConversationId}`
-                      : n.type === 'WHATSAPP_BOT_CAP'
+                      : (n.type === 'WHATSAPP_BOT_CAP' || isWhatsappBotChanged)
                         ? `/whatsapp?projectId=${n.projectId}&tab=bot`
                         : `/whatsapp?projectId=${n.projectId}&tab=config`)
                   : n.leadId
@@ -330,7 +333,7 @@ export default function NotificationBell({ buttonClassName, panelClassName } = {
                   // abre esa conversación en la bandeja.
                   : (isWhatsappMessage && n.whatsappConversationId)
                     ? `${ventasBase}?tab=whatsapp&conversation=${n.whatsappConversationId}`
-                  : isWhatsappConnection
+                  : (isWhatsappConnection || isWhatsappBotChanged)
                     ? `${ventasBase}?tab=whatsapp`
                   // El aviso de Calendario tiene el botón "Reconectar".
                   : isCalendarConnection

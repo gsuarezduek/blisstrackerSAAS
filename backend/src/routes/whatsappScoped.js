@@ -12,6 +12,11 @@ const conversations = require('../controllers/whatsapp/conversations.controller'
 const bot = require('../controllers/whatsapp/bot.controller')
 const templates = require('../controllers/whatsapp/templates.controller')
 const automation = require('../controllers/whatsappAutomation.controller')
+const { humanOnly } = require('../middleware/humanOnly')
+
+// Conectar, desconectar o editar el número (credenciales de Meta/Chakra) lo hace
+// una persona: vía MCP es 403 HUMAN_ONLY aunque el dueño del token pueda.
+const NUMBER_HUMAN_ONLY = humanOnly('Conectar, desconectar o editar el número de WhatsApp lo hace una persona desde la app.')
 
 // MVP: 16MB cubre imagen/audio/video reales de WhatsApp; documentos grandes
 // (Meta permite hasta 100MB) no están soportados por este endpoint todavía —
@@ -45,8 +50,8 @@ function buildScopedWhatsappRouter({ sales, manageNumber, configure }) {
   const router = express.Router()
 
   router.get('/account',    account.getAccount)
-  router.post('/account',   manageNumber, account.connectAccount)
-  router.delete('/account', manageNumber, account.disconnectAccount)
+  router.post('/account',   NUMBER_HUMAN_ONLY, manageNumber, account.connectAccount)
+  router.delete('/account', NUMBER_HUMAN_ONLY, manageNumber, account.disconnectAccount)
   router.post('/account/app-opened', account.markAppOpened)
   if (sales) router.patch('/account/click-to-chat', manageNumber, account.updateClickToChat)
 
@@ -80,6 +85,7 @@ function buildScopedWhatsappRouter({ sales, manageNumber, configure }) {
   router.get('/bot/usage',  bot.getBotUsage)
   router.get('/bot/documents',        bot.listBotDocuments)
   router.post('/bot/documents',       configure, uploadFile, bot.uploadBotDocument)
+  router.post('/bot/documents/direct', configure, bot.uploadBotDocumentDirect) // JSON (agentes): base64 hasta ~700 KB por el body de 1 MB; más grande, por url
   router.delete('/bot/documents/:id', configure, bot.deleteBotDocument)
   router.get('/bot/escalations', bot.listBotEscalations)
 

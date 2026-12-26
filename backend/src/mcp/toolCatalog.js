@@ -252,6 +252,29 @@ function compactMeetings({ members = [], meetings, total }, { includeTranscript 
   }
 }
 
+// WhatsApp: sin projectId es el de Ventas; con projectId, el del proyecto (Fase 5
+// de "WhatsApp por proyecto", docs/claude/whatsapp.md). Un solo prefijo de tools
+// para los dos: guide.js agrupa por `startsWith('whatsapp_')`.
+const WA_PROJECT_ID = z.number().int().optional().describe('ID del proyecto cuyo WhatsApp querés usar (ver list_projects). Sin él: el WhatsApp de Ventas de la agencia.')
+
+function waPath(projectId, sub) {
+  return projectId == null ? `/whatsapp${sub}` : `/whatsapp-proyectos/projects/${projectId}${sub}`
+}
+
+// Lo que acepta PUT /bot, sacado de lo que devuelve GET /bot. El PUT reemplaza
+// la config (un campo que falta queda en false/null), así que las tools que
+// cambian una parte leen, combinan y guardan todo.
+const BOT_CONFIG_FIELDS = [
+  'enabled', 'onlyNewConversations', 'agentWaitMins', 'prompt', 'blockedWords', 'escalationWords', 'examples',
+  'handoffMessage', 'model', 'scheduleMode', 'schedule', 'outOfHoursMessage', 'stopOnHumanReply', 'monthlyCostCapUsd',
+]
+
+function botConfigBody(config) {
+  const body = {}
+  for (const key of BOT_CONFIG_FIELDS) if (config?.[key] !== undefined) body[key] = config[key]
+  return body
+}
+
 const tools = [
   // ── Identidad ────────────────────────────────────────────────────────────
   // (bliss_guide, la otra tool "de arranque", no pega a la API: se registra
@@ -2013,61 +2036,208 @@ const tools = [
     request: ({ leadId, proposalId }) => ({ method: 'DELETE', path: `/ventas/leads/${leadId}/proposals/${proposalId}` }),
   },
 
-  // ── WhatsApp (requiere acceso a Ventas + módulo WhatsApp) ────────────────
-  // Solo texto libre dentro de la ventana de 24hs: sin plantillas (tienen costo
-  // real por conversación) ni adjuntos (multipart, un tool-call solo manda JSON).
+  // ── WhatsApp (Ventas o el de un proyecto) ─────────────────────────────────
+  // Todas aceptan `projectId`: sin él apuntan al WhatsApp de Ventas (/whatsapp),
+  // con él al del proyecto (/whatsapp-proyectos/projects/:id), por las mismas
+  // llaves que su dueño (flag, acceso al módulo, sección del proyecto prendida).
+  // Mensajes: solo texto libre dentro de la ventana de 24hs (sin plantillas, que
+  // tienen costo, ni adjuntos). Conectar o desconectar el número es de una
+  // persona: la API responde 403 HUMAN_ONLY.
   {
     name: 'whatsapp_conversations_list',
-    description: 'Conversaciones de WhatsApp del workspace, más reciente primero (las fijadas arriba). Cada una trae: contacto/empresa vinculados, leadId, último mensaje, `awaitingReply` (el último mensaje es del contacto: espera respuesta), `unread` (para la persona dueña del token), `sessionExpiresAt` (hasta cuándo se puede responder; null = ventana vencida, no se puede mandar texto libre), `botEnabled` (true = el bot la atiende), `botReplyDueAt` (el bot está esperando a que un agente la tome: si nadie la toma, responde él a esa hora), `agentControl` (el agente que la tiene tomada, si hay) y `attribution` (de dónde vino el contacto: `origin` google_ads | meta_ads | organico | redes_sociales | email | sitio_web | directo_desconocido, `campaign`, `manual` = corregido a mano; null = conversación sin atribuir). El detalle completo está en whatsapp_conversation_messages.',
+    description: 'Conversaciones de WhatsApp, más reciente primero (las fijadas arriba). Sin `projectId` = el WhatsApp de Ventas (el número de la agencia); con `projectId` = el número de ese cliente; `allProjects: true` = la bandeja de todos los proyectos con WhatsApp (cada fila trae su `project`: usá ese id en las demás tools). Cada una trae: contacto/empresa vinculados (solo Ventas), leadId, último mensaje, `awaitingReply` (el último mensaje es del contacto: espera respuesta), `unread` (para la persona dueña del token), `sessionExpiresAt` (hasta cuándo se puede responder; null = ventana vencida, no se puede mandar texto libre), `botEnabled` (true = el bot la atiende), `botReplyDueAt` (el bot está esperando a que un agente la tome: si nadie la toma, responde él a esa hora), `agentControl` (el agente que la tiene tomada, si hay) y `attribution` (de dónde vino el contacto: `origin` google_ads | meta_ads | organico | redes_sociales | email | sitio_web | directo_desconocido, `campaign`, `manual` = corregido a mano; null = conversación sin atribuir). El detalle completo está en whatsapp_conversation_messages.',
     inputSchema: {
+      projectId: WA_PROJECT_ID,
+      allProjects: z.boolean().optional().describe('true = las conversaciones de todos los proyectos con WhatsApp que podés ver (no se combina con projectId)'),
       mine: z.boolean().optional().describe('true = solo las que tenés tomadas vos (incluye las que tu dueño te asignó desde la app). Es tu bandeja de trabajo.'),
       q: z.string().optional().describe('Busca por nombre/teléfono/empresa del contacto o por el texto de cualquier mensaje'),
       blocked: z.boolean().optional().describe('true = solo las marcadas como spam (por default se excluyen)'),
     },
-    request: ({ mine, q, blocked }) => ({ method: 'GET', path: '/whatsapp/conversations', query: { mine: mine ? 'true' : undefined, q, blocked: blocked ? 'true' : undefined } }),
+    request: ({ projectId, allProjects, mine, q, blocked }) => ({
+      method: 'GET',
+      path: allProjects && projectId == null ? '/whatsapp-proyectos/conversations' : waPath(projectId, '/conversations'),
+      query: { mine: mine ? 'true' : undefined, q, blocked: blocked ? 'true' : undefined },
+    }),
   },
   {
     name: 'whatsapp_conversation_messages',
-    description: 'Mensajes de una conversación (los más nuevos, en orden cronológico) + datos de la conversación (contacto, leadId, sessionExpiresAt, botEnabled, agentControl, `attribution`: origen del contacto con su `detail` — anuncio de Meta o UTM/gclid/página del link de seguimiento). `direction`: "in" = el contacto, "out" = nosotros; `senderType` de los "out": "user" (el equipo; si trae `senderAgent` lo escribió un agente), "bot", "system" (automatización), "app_echo" (a mano desde el celular). Para ver más viejos, pasá `before` = id del mensaje más viejo que ya tenés.',
+    description: 'Mensajes de una conversación (los más nuevos, en orden cronológico) + datos de la conversación (contacto, leadId, sessionExpiresAt, botEnabled, agentControl, `attribution`: origen del contacto con su `detail` — anuncio de Meta o UTM/gclid/página del link de seguimiento). `direction`: "in" = el contacto, "out" = nosotros; `senderType` de los "out": "user" (el equipo; si trae `senderAgent` lo escribió un agente), "bot", "system" (automatización), "app_echo" (a mano desde el celular). Para ver más viejos, pasá `before` = id del mensaje más viejo que ya tenés. Una conversación de un proyecto se lee con su `projectId`.',
     inputSchema: {
+      projectId: WA_PROJECT_ID,
       conversationId: z.number().int(),
       before: z.number().int().optional(),
       limit: z.number().int().min(1).max(100).optional().describe('Default 50'),
     },
-    request: ({ conversationId, before, limit }) => ({ method: 'GET', path: `/whatsapp/conversations/${conversationId}/messages`, query: { before, limit } }),
+    request: ({ projectId, conversationId, before, limit }) => ({ method: 'GET', path: waPath(projectId, `/conversations/${conversationId}/messages`), query: { before, limit } }),
   },
   {
     name: 'whatsapp_conversation_take_control',
     description: 'Toma la conversación: el bot deja de responder ahí y queda a tu nombre como agente. Usala ANTES de leer y redactar una respuesta, así el bot no contesta mientras tanto. (whatsapp_message_send también la toma sola.)',
-    inputSchema: { conversationId: z.number().int() },
-    request: ({ conversationId }) => ({ method: 'PATCH', path: `/whatsapp/conversations/${conversationId}/bot`, body: { botEnabled: false } }),
+    inputSchema: { projectId: WA_PROJECT_ID, conversationId: z.number().int() },
+    request: ({ projectId, conversationId }) => ({ method: 'PATCH', path: waPath(projectId, `/conversations/${conversationId}/bot`), body: { botEnabled: false } }),
   },
   {
     name: 'whatsapp_conversation_return_to_bot',
-    description: 'Devuelve la conversación al bot: vuelve a responder solo los mensajes entrantes (si el bot está activado en el workspace). Solo si el usuario lo pide.',
-    inputSchema: { conversationId: z.number().int() },
-    request: ({ conversationId }) => ({ method: 'PATCH', path: `/whatsapp/conversations/${conversationId}/bot`, body: { botEnabled: true } }),
+    description: 'Devuelve la conversación al bot: vuelve a responder solo los mensajes entrantes (si el bot del ámbito está prendido). Solo si el usuario lo pide. `note` le deja al bot una indicación para esta conversación (ej. "ya le pasé el presupuesto, si pregunta por plazos decile 10 días"). `replyNow: true` hace que el bot conteste ya el último mensaje del contacto si quedó sin respuesta y la ventana de 24hs sigue abierta (`replying` en la respuesta dice si lo va a hacer); gasta IA.',
+    inputSchema: {
+      projectId: WA_PROJECT_ID,
+      conversationId: z.number().int(),
+      note: z.string().max(1000).optional().describe('Indicación para el bot en esta conversación (la ve solo el bot, no el contacto)'),
+      replyNow: z.boolean().optional().describe('true = que el bot responda ya el último mensaje pendiente'),
+    },
+    request: ({ projectId, conversationId, note, replyNow }) => ({
+      method: 'PATCH', path: waPath(projectId, `/conversations/${conversationId}/bot`),
+      body: { botEnabled: true, botNote: note, replyNow: replyNow ? true : undefined },
+    }),
   },
   {
     name: 'whatsapp_message_send',
-    description: 'Manda un mensaje de texto al contacto por WhatsApp, a nombre de la persona dueña del token (queda rotulado como escrito por vos, su agente). LO RECIBE EL CLIENTE REAL. Solo funciona dentro de la ventana de 24hs desde el último mensaje del contacto (`sessionExpiresAt` no null); fuera de ella devuelve 400 SESSION_WINDOW_EXPIRED. También toma la conversación: el bot deja de responder ahí.',
+    description: 'Manda un mensaje de texto al contacto por WhatsApp, a nombre de la persona dueña del token (queda rotulado como escrito por vos, su agente). LO RECIBE UNA PERSONA REAL: en Ventas, un prospecto de la agencia; en un proyecto (`projectId`), un cliente de NUESTRO cliente, que escribe al número de esa marca — respondé como la marca, nunca como la agencia. Solo funciona dentro de la ventana de 24hs desde el último mensaje del contacto (`sessionExpiresAt` no null); fuera de ella devuelve 400 SESSION_WINDOW_EXPIRED. También toma la conversación: el bot deja de responder ahí.',
     inputSchema: {
+      projectId: WA_PROJECT_ID,
       conversationId: z.number().int(),
       text: z.string().describe('Texto plano. WhatsApp admite *negrita*, _cursiva_ y saltos de línea.'),
     },
-    request: ({ conversationId, text }) => ({ method: 'POST', path: `/whatsapp/conversations/${conversationId}/messages`, body: { content: text } }),
+    request: ({ projectId, conversationId, text }) => ({ method: 'POST', path: waPath(projectId, `/conversations/${conversationId}/messages`), body: { content: text } }),
   },
   {
     name: 'whatsapp_conversation_pin',
     description: 'Fija la conversación arriba de la lista (pin compartido: lo ve todo el equipo, no es una preferencia tuya). Usala para destacar algo urgente o que necesita seguimiento.',
-    inputSchema: { conversationId: z.number().int() },
-    request: ({ conversationId }) => ({ method: 'PATCH', path: `/whatsapp/conversations/${conversationId}/pin`, body: { pinned: true } }),
+    inputSchema: { projectId: WA_PROJECT_ID, conversationId: z.number().int() },
+    request: ({ projectId, conversationId }) => ({ method: 'PATCH', path: waPath(projectId, `/conversations/${conversationId}/pin`), body: { pinned: true } }),
   },
   {
     name: 'whatsapp_conversation_unpin',
     description: 'Le quita el pin a la conversación.',
-    inputSchema: { conversationId: z.number().int() },
-    request: ({ conversationId }) => ({ method: 'PATCH', path: `/whatsapp/conversations/${conversationId}/pin`, body: { pinned: false } }),
+    inputSchema: { projectId: WA_PROJECT_ID, conversationId: z.number().int() },
+    request: ({ projectId, conversationId }) => ({ method: 'PATCH', path: waPath(projectId, `/conversations/${conversationId}/pin`), body: { pinned: false } }),
+  },
+
+  // ── Bot de WhatsApp (uno por ámbito: Ventas o cada proyecto) ──────────────
+  // Configurar tiene costo real (IA por cada mensaje entrante): en un proyecto lo
+  // hace su equipo o un admin. Cuando un agente prende/pausa el bot o le cambia
+  // el modelo o el tope, se avisa al equipo (WHATSAPP_BOT_CHANGED).
+  {
+    name: 'whatsapp_bot_models',
+    description: 'Catálogo de modelos de IA que puede usar el bot, con su precio y el costo estimado cada 1.000 respuestas (calculado con el promedio real de tokens de este bot, o de sus pruebas, o un perfil típico si no hay datos: ver `profile.source`). `current` es el que usa hoy. La clave de cada modelo es la que va en `model` de whatsapp_bot_config_update.',
+    inputSchema: { projectId: WA_PROJECT_ID },
+    request: ({ projectId }) => ({ method: 'GET', path: waPath(projectId, '/bot/models') }),
+  },
+  {
+    name: 'whatsapp_bot_config_get',
+    description: 'Configuración del bot: `enabled` (si responde), `prompt` (personalidad e instrucciones), `examples` (pares pregunta/respuesta de ejemplo), `blockedWords` (temas que no toca), `escalationWords` (palabras que lo hacen pasar a una persona), `handoffMessage` (lo que dice al derivar), `onlyNewConversations`, `agentWaitMins` (minutos que espera a que un agente tome el chat antes de contestar él), `model`, horario (`scheduleMode` always|hours, `schedule`, `outOfHoursMessage`), `stopOnHumanReply` (se retira si alguien del equipo responde, incluso desde el celular) y `monthlyCostCapUsd` (tope de gasto de IA del mes; null = sin tope). Si nunca se configuró, devuelve los valores por defecto con el bot apagado.',
+    inputSchema: { projectId: WA_PROJECT_ID },
+    request: ({ projectId }) => ({ method: 'GET', path: waPath(projectId, '/bot') }),
+  },
+  {
+    name: 'whatsapp_bot_config_update',
+    description: 'Edita la configuración del bot. Solo cambia las claves que mandes; el resto queda como está. Para prenderlo o pausarlo usá whatsapp_bot_set_status. Cambiar `model` o `monthlyCostCapUsd` le avisa al equipo. Listas (`examples`, `blockedWords`, `escalationWords`, `schedule`) se REEMPLAZAN enteras: leé antes con whatsapp_bot_config_get y mandá la lista completa. Antes de guardar un prompt nuevo conviene probarlo con whatsapp_bot_test.',
+    inputSchema: {
+      projectId: WA_PROJECT_ID,
+      prompt: z.string().max(20000).optional().describe('Personalidad e instrucciones del bot (qué es el negocio, tono, qué puede y qué no puede responder)'),
+      examples: z.array(z.object({ question: z.string(), answer: z.string() })).max(20).optional().describe('Hasta 20 ejemplos de cómo responder (≤500 caracteres cada campo)'),
+      blockedWords: z.array(z.string()).max(50).optional().describe('Temas o palabras que el bot no toca'),
+      escalationWords: z.array(z.string()).max(50).optional().describe('Si el contacto las dice, el bot pasa la conversación a una persona'),
+      handoffMessage: z.string().max(500).nullable().optional().describe('Lo que le dice al contacto cuando deriva a una persona'),
+      onlyNewConversations: z.boolean().optional().describe('true = solo atiende conversaciones nuevas, no las que ya existían'),
+      agentWaitMins: z.number().int().min(0).max(60).optional().describe('Minutos que espera a que un agente tome la conversación antes de responder él (0 = al instante)'),
+      model: z.string().optional().describe('Clave del modelo (ver whatsapp_bot_models)'),
+      scheduleMode: z.enum(['always', 'hours']).optional().describe('always = responde siempre; hours = solo dentro del horario'),
+      schedule: z.array(z.object({
+        day: z.number().int().min(0).max(6).describe('0 = domingo … 6 = sábado'),
+        from: z.string().describe('HH:MM'),
+        to: z.string().describe('HH:MM (24:00 para cerrar a medianoche)'),
+      })).optional().describe('Franjas de atención en la zona horaria del workspace (hasta 4 por día; una que cruza la medianoche va como dos)'),
+      outOfHoursMessage: z.string().max(500).nullable().optional().describe('Lo que contesta fuera de horario (como mucho una vez cada 12 h por conversación); null = no contesta'),
+      stopOnHumanReply: z.boolean().optional().describe('true = el bot se retira de una conversación cuando alguien del equipo responde'),
+      monthlyCostCapUsd: z.number().min(0).nullable().optional().describe('Tope de gasto de IA del bot en el mes, en USD; null o 0 = sin tope'),
+    },
+    run: async ({ projectId, ...changes }, call) => {
+      const current = await call('GET', waPath(projectId, '/bot'))
+      if (current.status >= 400) return current
+      return call('PUT', waPath(projectId, '/bot'), { body: { ...botConfigBody(current.data), ...changes } })
+    },
+  },
+  {
+    name: 'whatsapp_bot_set_status',
+    description: 'Prende (`enabled: true`) o pausa (`enabled: false`) el bot. Prendido, responde solo los mensajes entrantes con IA (gasta por cada mensaje) dentro de su horario. Le avisa al equipo. Confirmalo con el usuario antes.',
+    inputSchema: { projectId: WA_PROJECT_ID, enabled: z.boolean() },
+    run: async ({ projectId, enabled }, call) => {
+      const current = await call('GET', waPath(projectId, '/bot'))
+      if (current.status >= 400) return current
+      const res = await call('PUT', waPath(projectId, '/bot'), { body: { ...botConfigBody(current.data), enabled } })
+      if (res.status >= 400) return res
+      return { status: res.status, data: { enabled: res.data?.enabled } }
+    },
+  },
+  {
+    name: 'whatsapp_bot_test',
+    description: 'Prueba el bot sin mandar nada por WhatsApp: le pasás una conversación de ejemplo y devuelve lo que respondería (`replyText`, si derivaría a una persona y por qué) y el costo de la prueba (`usage`). Usa la configuración guardada, con lo que mandes en `config` encima (así se prueba un prompt antes de guardarlo). GASTA IA REAL y cuenta para el tope mensual del bot: no hagas decenas de pruebas.',
+    inputSchema: {
+      projectId: WA_PROJECT_ID,
+      messages: z.array(z.object({
+        role: z.enum(['cliente', 'bot']),
+        text: z.string().max(2000),
+      })).min(1).max(30).describe('La conversación de prueba en orden; el último suele ser del cliente'),
+      config: z.object({
+        prompt: z.string().optional(),
+        examples: z.array(z.object({ question: z.string(), answer: z.string() })).optional(),
+        blockedWords: z.array(z.string()).optional(),
+        escalationWords: z.array(z.string()).optional(),
+        handoffMessage: z.string().optional(),
+        model: z.string().optional(),
+      }).optional().describe('Cambios a probar sobre la configuración guardada (no se guardan)'),
+    },
+    run: async ({ projectId, messages, config = {} }, call) => {
+      const current = await call('GET', waPath(projectId, '/bot'))
+      if (current.status >= 400) return current
+      const saved = botConfigBody(current.data)
+      const testConfig = {
+        prompt: saved.prompt, examples: saved.examples, blockedWords: saved.blockedWords,
+        escalationWords: saved.escalationWords, handoffMessage: saved.handoffMessage, model: saved.model,
+        ...config,
+      }
+      return call('POST', waPath(projectId, '/bot/test'), { body: { config: testConfig, messages } })
+    },
+  },
+  {
+    name: 'whatsapp_bot_documents_list',
+    description: 'Base de conocimiento del bot: los documentos (PDF, DOCX, TXT) de los que saca información para responder, con su estado y cuánto texto se extrajo.',
+    inputSchema: { projectId: WA_PROJECT_ID },
+    request: ({ projectId }) => ({ method: 'GET', path: waPath(projectId, '/bot/documents') }),
+  },
+  {
+    name: 'whatsapp_bot_documents_upload',
+    description: 'Suma un documento (PDF, DOCX o TXT) a la base de conocimiento del bot. Mandá exactamente uno de: `content` (texto plano, se guarda como .txt), `contentBase64` (el archivo en base64, hasta ~700 KB) o `url` (pública, para archivos más grandes). Un documento largo se resume con IA al subirlo (gasta).',
+    inputSchema: {
+      projectId: WA_PROJECT_ID,
+      name: z.string().describe('Nombre con extensión: .pdf, .docx o .txt (ej. "Lista de precios 2027.pdf")'),
+      content: z.string().optional(),
+      contentBase64: z.string().optional(),
+      url: z.string().optional(),
+    },
+    request: ({ projectId, ...body }) => ({ method: 'POST', path: waPath(projectId, '/bot/documents/direct'), body }),
+  },
+  {
+    name: 'whatsapp_bot_documents_delete',
+    description: 'Saca un documento de la base de conocimiento del bot (se borra; no hay papelera). Confirmalo con el usuario antes.',
+    inputSchema: { projectId: WA_PROJECT_ID, documentId: z.number().int() },
+    request: ({ projectId, documentId }) => ({ method: 'DELETE', path: waPath(projectId, `/bot/documents/${documentId}`) }),
+  },
+  {
+    name: 'whatsapp_bot_escalations',
+    description: 'Últimos casos en los que el bot pasó una conversación a una persona (baja confianza, palabra de derivación, tema bloqueado), con el motivo. Sirve para ver qué no sabe responder y mejorar el prompt, los ejemplos o los documentos.',
+    inputSchema: { projectId: WA_PROJECT_ID },
+    request: ({ projectId }) => ({ method: 'GET', path: waPath(projectId, '/bot/escalations') }),
+  },
+  {
+    name: 'whatsapp_bot_usage',
+    description: 'Consumo del mes: `ai` (tokens y costo en USD del bot: respuestas, pruebas y resúmenes de documentos), `meta` (estimación de lo que cobra Meta por los mensajes del número) y `budget` (tope mensual de tokens de IA de TODO el workspace; solo en el mes en curso).',
+    inputSchema: {
+      projectId: WA_PROJECT_ID,
+      month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe('YYYY-MM; default el mes en curso'),
+    },
+    request: ({ projectId, month }) => ({ method: 'GET', path: waPath(projectId, '/bot/usage'), query: { month } }),
   },
 
   // ── Equipo y Productividad ────────────────────────────────────────────────
@@ -2764,4 +2934,4 @@ const tools = [
   },
 ]
 
-module.exports = { tools, shapeResult, compactTask, compactMeetings }
+module.exports = { tools, shapeResult, compactTask, compactMeetings, waPath, botConfigBody }

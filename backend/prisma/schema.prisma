@@ -1515,6 +1515,7 @@ enum NotificationType {
   CONTENT_RETENTION // limpieza anual de los archivos de Contenido (services/contentRetention.service.js)
   WHATSAPP_APP_INACTIVE // el celular de un número en Coexistence lleva días sin abrir la app (services/whatsappAppActivity.service.js)
   WHATSAPP_BOT_CAP // el bot de WhatsApp llegó a su tope mensual en USD (services/whatsappBotRules.service.js), una vez por mes
+  WHATSAPP_BOT_CHANGED // un agente (MCP) prendió o pausó el bot de WhatsApp, o le cambió el modelo o el tope (services/whatsappBotAgentNotify.service.js)
 }
 
 model Notification {

@@ -7,6 +7,9 @@ const { todayString } = require('../../utils/dates')
 const { getTokenBudget } = require('../../lib/tokenBudget')
 const rules = require('../../services/whatsappBotRules.service')
 const { findBotConfig, upsertBotConfig } = require('../../lib/whatsappScope')
+const { notifyAgentBotChange } = require('../../services/whatsappBotAgentNotify.service')
+const { resolveDirectUpload } = require('../../lib/directUpload')
+const { requestAgentId } = require('../tasks/_shared')
 
 // Todo es del ámbito de la ruta (req.waScope, middleware/whatsappScope.js): el
 // bot de Ventas o el de un proyecto. La config es por ámbito, no por cuenta.
@@ -116,7 +119,12 @@ async function saveBotConfig(req, res, next) {
       ...rulesData,
     }
     const { workspaceId, projectId } = scopeOf(req)
+    // Lo de antes solo hace falta para avisar lo que cambió un agente.
+    const before = requestAgentId(req) !== null
+      ? await findBotConfig(workspaceId, projectId, { select: { enabled: true, model: true, monthlyCostCapUsd: true } })
+      : null
     const config = await upsertBotConfig(workspaceId, projectId, data)
+    if (requestAgentId(req) !== null) await notifyAgentBotChange(req, before, config)
     res.json(config)
   } catch (err) { next(err) }
 }
@@ -201,6 +209,31 @@ async function uploadBotDocument(req, res, next) {
   }
 }
 
+/**
+ * POST /api/whatsapp/bot/documents/direct  { name, content? | contentBase64? | url? }
+ * La misma subida sin multipart, para un agente (MCP): un tool-call manda JSON,
+ * no un archivo. Los bytes se resuelven con lib/directUpload.js (una sola
+ * fuente, tope y SSRF), y después pasan por las mismas validaciones del bot
+ * (tipo real PDF/DOCX/TXT, tamaño y cantidad máximos).
+ */
+async function uploadBotDocumentDirect(req, res, next) {
+  try {
+    const name = String(req.body?.name || '').trim().slice(0, 200)
+    if (!name) return res.status(400).json({ error: 'Nombre de archivo requerido (con su extensión: .pdf, .docx o .txt)' })
+    const { buffer } = await resolveDirectUpload({ ...req.body, name })
+    const doc = await botDocuments.uploadDocument({
+      ...scopeOf(req),
+      uploadedById: req.user.userId,
+      buffer,
+      originalName: name,
+    })
+    res.status(201).json(doc)
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message })
+    next(err)
+  }
+}
+
 /** DELETE /api/whatsapp/bot/documents/:id */
 async function deleteBotDocument(req, res, next) {
   try {
@@ -271,5 +304,5 @@ async function getBotUsage(req, res, next) {
 
 module.exports = {
   getBotConfig, saveBotConfig, testBotConfig, getBotModels, getBotUsage,
-  listBotDocuments, uploadBotDocument, deleteBotDocument, listBotEscalations,
+  listBotDocuments, uploadBotDocument, uploadBotDocumentDirect, deleteBotDocument, listBotEscalations,
 }

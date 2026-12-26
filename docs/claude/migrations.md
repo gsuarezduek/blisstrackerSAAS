@@ -130,3 +130,6 @@ WhatsApp por proyecto (Fase 4): `Project.whatsappEnabled BOOLEAN NOT NULL DEFAUL
 
 ### `20261226140000_workspace_sales_custom_origins`
 Orígenes de lead propios del workspace: `Workspace.salesCustomOrigins JSONB NOT NULL DEFAULT '[]'` (`[{ key, label }]`, keys con prefijo `c_`). Se suman al catálogo base de `salesCatalog.js` (ver "Orígenes propios" en `ventas.md`).
+
+### `20261226150000_notification_whatsapp_bot_changed`
+Valor nuevo `WHATSAPP_BOT_CHANGED` en `NotificationType` (va sola: un valor de enum no se usa en la misma transacción). Aviso cuando un agente prende/pausa el bot de WhatsApp o le cambia el modelo o el tope (ver "WhatsApp por proyecto — agentes" en `whatsapp.md`).
