@@ -11,7 +11,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@hocuspocus/provider": "3.4.4",
+    "@hocuspocus/provider": "4.11.0",
     "@react-oauth/google": "^0.13.5",
     "@sentry/react": "^11.29.0",
     "@tiptap/core": "3.35.3",
