@@ -11,7 +11,7 @@ VITE_GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
 ## Arquitectura frontend
 
 ### Frontend (`frontend/src/`)
-- **React 18 + Vite + Tailwind CSS + React Router v6.**
+- **React 18 + Vite + Tailwind CSS + React Router v7** (modo declarativo: `BrowserRouter` + `Routes`, sin data router).
 - **Color palette:** Custom `primary` tokens in `tailwind.config.js` based on orange (#F7931A). Status colors: IN_PROGRESS = primary (orange), PAUSED = gray, BLOCKED = red, COMPLETED = green, PENDING = gray.
 - **Tests:** Vitest + React Testing Library. Test config in `vite.config.js` (`test` block). All tests in `src/tests/`.
 - **Esta SPA sirve SOLO la app**: `app.blisstracker.app` (login central, registro, selector de workspace) y los subdominios de las agencias. La landing, `/pricing`, `/soluciones/*`, `/blog`, `/contacto` y los legales se fueron al sitio público (`web/`, Next.js con SSR/ISR) y acá se devuelven con 301. Todo este host va con `noindex`. El host de la app se arma con `appHost()` de `utils/domain.js` — único lugar, usado por el rebote al login central y por el popup de OAuth. **Ese host tiene que estar registrado como origen JavaScript en el cliente OAuth de Google**, que no acepta wildcards: si cambia, el login con Google se rompe con `origin_mismatch` (ver `../docs/claude/integrations-oauth.md`). → `../docs/claude/sitio-publico.md`

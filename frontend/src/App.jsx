@@ -237,7 +237,7 @@ export default function App() {
     <ProjectProvider>
     <ChatProvider>
     <VoiceCallProvider>
-      <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+      <BrowserRouter>
         <React.Suspense fallback={<LoadingSpinner size="lg" fullPage />}>
         <Routes>
           <Route path="/login"    element={<Login2     />} />
