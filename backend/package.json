@@ -6,6 +6,7 @@
     "dev": "nodemon src/index.js",
     "postinstall": "prisma generate",
     "start": "prisma generate && prisma migrate deploy && node prisma/seeds/seedAvatarsIfEmpty.js && node src/index.js",
+    "lint": "eslint . --max-warnings 79",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:db": "jest -c jest.db.config.js --forceExit",
@@ -74,6 +75,9 @@
     "yjs": "^13.6.32"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "jest": "^30.3.0",
     "nodemon": "^3.1.0",
     "prisma": "^5.10.0",
