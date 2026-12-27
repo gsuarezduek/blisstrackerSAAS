@@ -9,7 +9,11 @@
 // Un render a la vez (cola en memoria): Chromium consume cientos de MB y el resto del
 // backend comparte el proceso. Cada render abre y cierra su propio navegador.
 
-const puppeteer = require('puppeteer-core')
+// puppeteer-core es ESM-only desde la v26: Node lo carga con require (≥22.12, Railway
+// corre 22.24), pero Jest no. Se carga recién al abrir un navegador, así importar este
+// archivo (lo hace media app, vía los mails de Finanzas) no lo arrastra a los tests.
+let puppeteerModule = null
+const puppeteer = () => (puppeteerModule ??= require('puppeteer-core'))
 
 const RENDER_TIMEOUT_MS = 60_000   // tope total por PDF
 const READY_TIMEOUT_MS  = 45_000   // tope para que la página avise "lista para imprimir"
@@ -32,7 +36,7 @@ class PdfRenderError extends Error {
 async function launchBrowser() {
   const localPath = process.env.CHROME_PATH || LOCAL_CHROME_PATHS[process.platform]
   if (localPath) {
-    return puppeteer.launch({ executablePath: localPath, headless: true, args: ['--no-sandbox'] })
+    return puppeteer().launch({ executablePath: localPath, headless: true, args: ['--no-sandbox'] })
   }
   // @sparticuz/chromium solo extrae las librerías de sistema que Chromium necesita
   // (nss, etc.) y las agrega a LD_LIBRARY_PATH cuando cree estar en AWS Lambda / AL2023.
@@ -44,7 +48,7 @@ async function launchBrowser() {
   try {
     // Import dinámico: el paquete es ESM-only en versiones recientes y el backend es CommonJS
     const { default: chromium } = await import('@sparticuz/chromium')
-    return await puppeteer.launch({
+    return await puppeteer().launch({
       executablePath: await chromium.executablePath(),
       args:           chromium.args,
       headless:       'shell',
