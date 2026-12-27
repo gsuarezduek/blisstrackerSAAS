@@ -62,6 +62,8 @@ CHROME_PATH=...                       # (opcional, desarrollo) ruta al Chrome lo
 MCP_TOKEN=...                          # (legacy, opcional) solo para migrar en caliente el token de la v1 de un solo workspace/usuario — ver concepto "MCP (Grok) — integración". Las altas nuevas van por Preferencias → Agentes IA (self-service) o scripts/mcp-create-token.js, no por env vars
 MCP_WORKSPACE_SLUG=...                 # (legacy, opcional) workspace del token legacy de arriba
 MCP_USER_EMAIL=...                     # (legacy, opcional) usuario del token legacy de arriba
+SENTRY_DSN=...                         # (opcional) monitoreo de errores (lib/monitoring.js). Sin esto, apagado: no se carga el SDK ni se manda nada
+SENTRY_ENVIRONMENT=production          # (opcional) default: RAILWAY_ENVIRONMENT_NAME o NODE_ENV. El release sale solo de RAILWAY_GIT_COMMIT_SHA
 ```
 
 ## Frontend — la app (`frontend/.env.development`)
@@ -71,6 +73,8 @@ VITE_API_URL=http://localhost:3001
 VITE_GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
 VITE_APP_HOST=app.blisstracker.app     # (opcional) host de la app. Default: app.<VITE_APP_DOMAIN>. Lo usa utils/domain.js appHost(): el rebote al login central y el popup de OAuth
 VITE_APP_DOMAIN=blisstracker.app       # (opcional) dominio base. Default: blisstracker.app
+VITE_SENTRY_DSN=...                    # (opcional) monitoreo de errores (src/lib/monitoring.js). Sin esto, el SDK ni se descarga. Va en Vercel (Build)
+VITE_SENTRY_ENVIRONMENT=production     # (opcional) default: el mode de Vite. El release sale solo de VERCEL_GIT_COMMIT_SHA (vite.config.js)
 ```
 
 ## Frontend — el sitio público (`web/.env.local`)

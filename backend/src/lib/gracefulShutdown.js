@@ -47,6 +47,7 @@ function closeHttpServer(server) {
  * @param {() => Promise<void>} deps.closeSockets
  * @param {() => Promise<void>} deps.releaseLeases
  * @param {() => Promise<void>} deps.disconnectDb
+ * @param {() => Promise<void>} [deps.flushMonitoring] manda los errores pendientes (lib/monitoring.js)
  * @param {(code: number) => void} [deps.exit]
  * @param {object} [deps.logger]
  * @param {number} [deps.stepTimeoutMs]  tope de cada paso
@@ -55,6 +56,7 @@ function closeHttpServer(server) {
  */
 function createShutdown({
   server, stopCrons, closeCollab, closeSockets, releaseLeases, disconnectDb,
+  flushMonitoring = async () => {},
   exit = (code) => process.exit(code), logger = console,
   stepTimeoutMs = 5000, totalTimeoutMs = 15000,
 }) {
@@ -78,6 +80,8 @@ function createShutdown({
       ['cerrar el servidor HTTP', () => closeHttpServer(server)],
       ['liberar leases de cron', releaseLeases],
       ['desconectar Prisma', disconnectDb],
+      // Último: así llega también lo que falló en los pasos de arriba.
+      ['mandar errores pendientes al monitoreo', flushMonitoring],
     ]
 
     started = (async () => {

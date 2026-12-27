@@ -12,6 +12,7 @@
   "dependencies": {
     "@hocuspocus/provider": "3.4.4",
     "@react-oauth/google": "^0.13.4",
+    "@sentry/react": "^11.29.0",
     "@tiptap/core": "3.22.2",
     "@tiptap/extension-collaboration": "3.22.2",
     "@tiptap/extension-collaboration-caret": "3.22.2",

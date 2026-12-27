@@ -25,6 +25,7 @@
     "@hocuspocus/transformer": "3.4.4",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@prisma/client": "^5.10.0",
+    "@sentry/node": "^11.29.0",
     "@sparticuz/chromium": "^147.0.0",
     "@tiptap/core": "3.22.2",
     "@tiptap/extension-highlight": "3.22.2",

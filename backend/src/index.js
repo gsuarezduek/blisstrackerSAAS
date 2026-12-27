@@ -1,4 +1,7 @@
 require('dotenv').config()
+// Monitoreo de errores (Sentry), apagado sin SENTRY_DSN. Lo primero, para que
+// también reporte lo que falle al arrancar. Ver lib/monitoring.js.
+require('./lib/monitoring').initMonitoring()
 
 const REQUIRED_ENV = [
   'DATABASE_URL',
@@ -75,6 +78,7 @@ const shutdown = require('./lib/gracefulShutdown').createShutdown({
   closeSockets: require('./lib/socket').closeSocketServer,
   releaseLeases: releaseAllLeases,
   disconnectDb: () => prisma.$disconnect(),
+  flushMonitoring: () => require('./lib/monitoring').flushMonitoring(),
 })
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGINT',  () => shutdown('SIGINT'))

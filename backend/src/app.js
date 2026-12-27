@@ -370,6 +370,8 @@ app.use((err, req, res, next) => {
   // de verdad.
   if (status >= 500) {
     console.error('[error]', err.code ?? err.message, '\n', err.stack ?? '')
+    // Solo los 5xx van al monitoreo (un 4xx no es un error del servidor).
+    require('./lib/monitoring').captureError(err, { req })
   } else {
     console.log(`[http ${status}] ${req.method} ${req.originalUrl?.split('?')[0]} · ${err.message}${err.origin ? ` · origin ${err.origin}` : ''}`)
   }

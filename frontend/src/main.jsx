@@ -5,6 +5,10 @@ import App from './App'
 import './index.css'
 import './lib/domPurifyLinks'
 import { installBackdropClickGuard } from './lib/backdropClickGuard'
+import { initMonitoring } from './lib/monitoring'
+
+// Monitoreo de errores (Sentry), apagado sin VITE_SENTRY_DSN. Ver lib/monitoring.js.
+initMonitoring()
 
 // Seleccionar texto en un modal y soltar el mouse sobre el fondo no lo cierra
 // (ver lib/backdropClickGuard.js). Vale para todos los modales de la app.

@@ -22,12 +22,21 @@ function describe(err) {
  * @param {object} [opts.proc]   proceso donde instalar (inyectable para tests)
  * @param {object} [opts.logger] destino de los logs (inyectable para tests)
  */
+// El monitoreo (lib/monitoring.js) se reporta desde acá y no con las integraciones
+// del SDK para estos eventos, que cambian cómo termina el proceso. El cierre ordenado
+// hace el flush antes de salir.
+function capture(err, kind) {
+  try { require('./monitoring').captureError(err instanceof Error ? err : new Error(describe(err)), { tags: { process: kind } }) } catch { /* idem */ }
+}
+
 function installProcessHandlers({ shutdown, proc = process, logger = console }) {
   const onRejection = (reason) => {
     try { logger.error(`[process] unhandledRejection (el proceso sigue): ${describe(reason)}`) } catch { /* nunca tirar desde acá */ }
+    capture(reason, 'unhandledRejection')
   }
   const onException = (err, origin) => {
     try { logger.error(`[process] uncaughtException (${origin || 'uncaughtException'}) — cerrando: ${describe(err)}`) } catch { /* idem */ }
+    capture(err, 'uncaughtException')
     shutdown('uncaughtException', 1)
   }
   proc.on('unhandledRejection', onRejection)

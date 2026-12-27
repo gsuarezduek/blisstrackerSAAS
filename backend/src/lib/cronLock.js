@@ -75,7 +75,12 @@ async function runCron(name, ttlMs, fn) {
       console.log(`[cron:${name}] tomado por otra instancia — se omite`)
       return
     }
-    await fn()
+    try {
+      await fn()
+    } catch (err) {
+      require('./monitoring').captureError(err, { tags: { cron: name } })
+      throw err
+    }
   } finally {
     running.delete(name)
     if (held) {

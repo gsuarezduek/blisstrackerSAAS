@@ -321,8 +321,9 @@ Leer antes `docs/claude/crons.md`.
 
 **Decisión del dueño (preguntar antes):**
 - ¿Qué servicio de monitoreo de errores usar? Manda datos a un tercero. **Recomendado:** Sentry con `sendDefaultPii: false` y limpieza de datos personales.
+- **Decidido (2026-12-26): Sentry.**
 
-- [ ] **9.1 Monitoreo** en backend y frontend, sin datos personales en los eventos (sin email, sin cuerpo de requests, sin tokens). Agregar el release con el hash del commit.
+- [x] **9.1 Monitoreo** en backend y frontend, sin datos personales en los eventos (sin email, sin cuerpo de requests, sin tokens). Agregar el release con el hash del commit. *Hecho: `lib/monitoring.js` en cada lado, apagado sin DSN. Llegan los 5xx, los crons que fallan, `uncaught`/`rejection` y el ErrorBoundary. Todo pasa por un limpiador con los mismos casos en back y front. Release = commit de Railway/Vercel. **Falta del dueño:** crear el proyecto en Sentry y cargar `SENTRY_DSN` en Railway y `VITE_SENTRY_DSN` en Vercel.*
 - [ ] **9.2 Health check de disponibilidad.** `/api/health` es estático. Agregar `/api/health/ready`, que consulta la base, para monitoreo externo. No usarlo como healthcheck de Railway, para que una caída de la base no provoque reinicios en cadena.
 - [ ] **9.3 Tests contra Postgres real.** Una suite aparte (`backend/tests/db/`), con un servicio Postgres en GitHub Actions y `prisma migrate deploy`. Entre 15 y 20 tests: aislamiento entre workspaces en las rutas principales, proyectos privados, idempotencia de facturas y de eventos de Stripe, índice de una sesión abierta y cálculo de horas.
 - [ ] **9.4 Lint.** ESLint en backend y frontend con pocas reglas (`no-unused-vars`, `react-hooks`, `no-undef`) en modo aviso y un tope de avisos que solo pueda bajar. Agregarlo a CI.

@@ -15,6 +15,7 @@ import NotFoundScreen from './components/NotFoundScreen'
 class ErrorBoundary extends React.Component {
   state = { error: null }
   static getDerivedStateFromError(err) { return { error: err } }
+  componentDidCatch(err, info) { captureError(err, { componentStack: info?.componentStack }) }
   render() {
     if (this.state.error) {
       return (
@@ -47,6 +48,7 @@ import AuthCallback from './pages/AuthCallback'
 import OAuthResult from './pages/OAuthResult'
 import { TriangleAlert } from 'lucide-react'
 import { Icon } from './components/ui/Icon'
+import { captureError } from './lib/monitoring'
 
 // Lazy: el resto de las páginas se parte en chunks propios (code splitting). Antes
 // TODO viajaba en un único bundle (SuperAdmin 4k líneas, Marketing con sus tabs, EOS…);
