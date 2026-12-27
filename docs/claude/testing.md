@@ -200,6 +200,8 @@ backend/
 frontend/
   src/tests/
     setup.js
+    happyDomShims.js                      ← carga en setup.js: getters de Node.prototype (nodeName/nodeType/ownerDocument) como en un navegador; sin esto DOMPurify 3.5 no sanea en happy-dom
+    happyDomShims.test.js                 # el shim resuelve por tipo de nodo y DOMPurify quita onerror/javascript: en el entorno de tests
     components/contenido/
       contentCommentThread.test.jsx       # "Nota interna / Responder al cliente": sin destinatarios no aparece, arranca en interna, el modo cliente dice quién lo ve y postea 'client', marca "al cliente"
     utils/
