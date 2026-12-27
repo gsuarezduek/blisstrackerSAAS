@@ -1,7 +1,7 @@
 const cheerio = require('cheerio')
 const {
   extractDates, detectAuthor, findVisibleAuthor, findResponsiblePerson, countStaticReviews,
-  mergeOrgFields, readFaqSchema, findAuthorityLinks,
+  mergeOrgFields, readFaqSchema, findAuthorityLinks, findSocialLinks, readHreflang,
 } = require('../../src/lib/geoPageSignals')
 const { isOrgLikeSchema } = require('../../src/lib/schemaOrgTypes')
 const { extractPageData, buildPrompt } = require('../../src/services/geoAudit.service')
@@ -125,6 +125,16 @@ describe('señales que daban falsos positivos', () => {
   test('fuentes oficiales por dominio, con las variantes de cada país', () => {
     const ok = ['https://www.arca.gob.ar/x', 'https://www.gub.uy/', 'https://www.gov.br/', 'https://sub.gob.mx/', 'https://www.cdc.gov/', 'https://www.uncuyo.edu.ar/']
     expect(findAuthorityLinks([...ok, 'https://gob.ar.estafa.com/', 'https://instagram.com/x', 'tel:123'])).toEqual(ok)
+  })
+
+  test('perfiles en redes, sin botones de compartir ni dominios parecidos', () => {
+    const ok = ['https://www.instagram.com/blissmkt_/', 'http://linkedin.com/company/blissmkt/', 'https://www.youtube.com/@bliss_mkt', 'https://x.com/bliss']
+    expect(findSocialLinks([...ok, 'https://www.facebook.com/sharer/sharer.php?u=x', 'https://twitter.com/intent/tweet?u=x', 'https://netflix.com/a', 'https://instagram.com/'])).toEqual(ok)
+  })
+
+  test('hreflang', () => {
+    const $ = cheerio.load('<head><link rel="alternate" hreflang="es" href="https://x.com/"><link rel="alternate" hreflang="en" href="https://x.com/en/"><link rel="alternate" type="application/rss+xml" href="/feed"></head>')
+    expect(readHreflang($)).toEqual([{ lang: 'es', href: 'https://x.com/' }, { lang: 'en', href: 'https://x.com/en/' }])
   })
 
   test('reseñas de Rich Plugins y Trustindex, sin contar dos veces la repetida', () => {

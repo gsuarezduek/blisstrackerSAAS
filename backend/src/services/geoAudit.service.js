@@ -13,7 +13,7 @@ const { contradictionReason } = require('../lib/geoContradictions')
 const { METHODOLOGY_VERSION, normalizeComponents, computeGeoScore } = require('../lib/geoScore')
 const {
   extractDates, detectAuthor, findVisibleAuthor, findResponsiblePerson, countStaticReviews,
-  mergeOrgFields, readFaqSchema, findAuthorityLinks,
+  mergeOrgFields, readFaqSchema, findAuthorityLinks, findSocialLinks, readHreflang,
 } = require('../lib/geoPageSignals')
 
 const { anthropic } = require('../lib/claude')
@@ -269,6 +269,8 @@ function extractPageData(html, url) {
     contentTruncated: mainText.length > MAIN_TEXT_CHARS,
     faqSchema: readFaqSchema(schemas, fullText),
     authorityLinks: findAuthorityLinks(externalLinks),
+    socialLinks: findSocialLinks(externalLinks),
+    hreflang: readHreflang($),
     schemas, schemaTypes, orgFields,
     hasAuthor, visibleAuthor, responsiblePerson, hasDates, latestDate, dateSources,
     staticReviews, hasDynamicReviewWidget, dynamicWidgets: [...new Set(dynamicWidgets)],
@@ -504,11 +506,16 @@ function importantSchemaTypesFor(url, list = IMPORTANT_SCHEMA_TYPES) {
 const HOME_ONLY_SCHEMA_RE = /\b(?:Article|BlogPosting|NewsArticle|BreadcrumbList)\b|<article>/i
 const REVIEW_SCHEMA_RE    = /\b(?:AggregateRating|reviewCount)\b|\bReview\s+schema\b|schema(?:\.org)?\s+(?:de\s+)?Review\b/i
 
+// El rastreo solo comprueba que el sitemap exista: no lee sus prioridades, así que todo lo
+// que se diga de ellas es inventado. Además Google ignora <priority> y <changefreq>.
+const SITEMAP_PRIORITY_RE = /sitemap[^.;]{0,60}\b(?:priorid|priority|changefreq|frecuencia)|\b(?:priorid\w*|priority|changefreq|frecuencia)[^.;]{0,60}sitemap/i
+
 function auditDropRule(url) {
   const home = isHomePage(url)
   return item => {
     const text = `${item?.title ?? ''} ${item?.action ?? ''}`
     if (REVIEW_SCHEMA_RE.test(text)) return 'propone markup de reseñas (AggregateRating/Review), que la herramienta no recomienda'
+    if (SITEMAP_PRIORITY_RE.test(item?.title ?? '')) return 'opina sobre prioridades del sitemap, que el rastreo no lee y Google ignora'
     if (home && HOME_ONLY_SCHEMA_RE.test(text)) return 'propone Article/BreadcrumbList en la home'
     return null
   }
@@ -600,6 +607,11 @@ function buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousR
   // Antes el prompt no recibía NI UN dato del negocio: de ahí las reseñas y los horarios
   // inventados que se reportaron.
   const businessFacts = formatBusinessFactsBlock(buildBusinessFacts({ project: project || {}, briefs, napRows }))
+
+  // Redes y fuentes oficiales van en su propia lista: mezcladas en una muestra de 10 podían
+  // quedar afuera, y la IA las daba por ausentes (#513).
+  const listedApart = new Set([...pageData.socialLinks, ...pageData.authorityLinks])
+  const otherLinks = pageData.externalLinks.filter(u => !listedApart.has(u))
 
   const otherPagesTypes = [...new Set(extraPages.flatMap(p => p.schemaTypes ?? []))]
     .filter(t => !(pageData.schemaTypes ?? []).includes(t))
@@ -705,6 +717,7 @@ TÍTULO: ${pageData.title || '(sin título)'}
 META DESCRIPCIÓN: ${pageData.description || '(sin meta descripción)'}
 CANONICAL (<link rel="canonical"> en el <head> del HTML): ${pageData.canonical || '(no definido)'}
 IDIOMA (lang attr): ${pageData.langAttr || '(no definido)'}
+HREFLANG (versiones de idioma declaradas en el <head>): ${pageData.hreflang.length ? `presente — ${pageData.hreflang.slice(0, 15).map(h => `${h.lang}: ${h.href}`).join(' | ')}. No digas que falta` : 'no hay. Solo es un problema si el sitio tiene versiones en otros idiomas'}
 PALABRAS EN PÁGINA: ${pageData.wordCount}
 ESTADÍSTICAS/DATOS detectados: ${pageData.statsMatches} ocurrencias
 SECCIÓN FAQ: ${pageData.hasFaq ? 'presente' : 'no detectada'}${pageData.faqSchema ? ` — FAQPage en el JSON-LD de ESTA página: ${pageData.faqSchema.questions} pregunta(s), ${pageData.faqSchema.answered} con respuesta (acceptedAnswer), ${pageData.faqSchema.visible} también en el texto de la página` : ''}
@@ -753,13 +766,14 @@ ${llmsData.exists
   : 'AUSENTE — llms.txt es un estándar PROPUESTO (llmstxt.org), pero evidencia de 2026 confirma que los crawlers de IA reales (GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot) casi nunca lo leen: en una medición de 500M+ visitas de bots de IA, solo 408 pidieron ese archivo. NO lo reportes como hallazgo de alta prioridad ni como algo que mueva mucho el componente platforms — a lo sumo, si platforms queda con pocos hallazgos, mencionalo como mejora menor y de bajo esfuerzo (no "crítico" ni "alto impacto").'}
 
 ═══ DESCUBRIMIENTO/CRAWL (sitemap) ═══
-/sitemap.xml: ${aiDiscovery.sitemap?.exists ? 'presente ✓' : 'ausente — afecta descubrimiento normal de páginas, es relevante para technical, no es una señal GEO específica de IA'}
+/sitemap.xml: ${aiDiscovery.sitemap?.exists ? 'presente ✓ (solo se comprobó que existe: no opines sobre sus prioridades, frecuencias ni qué URLs lista)' : 'ausente — afecta descubrimiento normal de páginas, es relevante para technical, no es una señal GEO específica de IA'}
 
 LINKS INTERNOS: ${pageData.internalLinks.length}
 ENLACES A FUENTES OFICIALES (gobierno, universidades) en esta página: ${pageData.authorityLinks.length || 'ninguno'}
 ${pageData.authorityLinks.slice(0, 10).map(u => `  • ${u}`).join('\n')}${pageData.authorityLinks.length ? '\nLa página SÍ cita fuentes oficiales: no digas que faltan enlaces a organismos o autoridades.' : ''}
-LINKS EXTERNOS (citas) — ${pageData.externalLinks.length} en total, muestra de hasta 10:
-${pageData.externalLinks.length ? pageData.externalLinks.slice(0, 10).map(u => `  • ${u}`).join('\n') : '  (ninguno)'}
+ENLACES A REDES SOCIALES en esta página (visibles, incluido el pie): ${pageData.socialLinks.length ? `${pageData.socialLinks.slice(0, 10).join(' | ')}. No digas que faltan` : 'ninguno'}
+LINKS EXTERNOS (citas), sin contar redes ni fuentes oficiales — ${otherLinks.length} en total, muestra de hasta 10:
+${otherLinks.length ? otherLinks.slice(0, 10).map(u => `  • ${u}`).join('\n') : '  (ninguno)'}
 No te limites a contar estos links: evaluá si citan FUENTES DE AUTORIDAD (medios reconocidos, instituciones, papers, sitios de gobierno o universidades de cualquier país (.gov, .gob.ar, .gub.uy, .edu), players grandes y reconocidos del rubro) — eso es lo que la investigación confirma que aumenta citabilidad, no la cantidad cruda de links salientes. Enlazar solo a redes sociales propias, proveedores de plantillas/temas, o sitios de bajo valor no cuenta como "citar fuentes".
 
 ${extraPages.length ? `═══ OTRAS PÁGINAS DEL SITIO (además del home de arriba) ═══
@@ -873,6 +887,8 @@ function computeGeoSignals(site) {
     hasVisibleAuthor:    !!pageData.visibleAuthor,
     hasVisibleDate:      !!pageData.dateSources?.html,
     authorityLinks:      (pageData.authorityLinks ?? []).length,
+    socialLinks:         (pageData.socialLinks ?? []).length,
+    hreflang:            (pageData.hreflang ?? []).map(h => h.lang),
     faqSchema:           pageData.faqSchema ?? null,
     staticReviews:       pageData.staticReviews ?? 0,
     statsMatches:        pageData.statsMatches ?? 0,

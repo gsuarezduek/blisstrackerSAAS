@@ -88,6 +88,14 @@ function matchesFoundingYear(match, foundingYears, now = new Date()) {
   })
 }
 
+// "datos de los últimos 1-2 años", "en los últimos 2 años": una ventana de tiempo de la
+// metodología, no la antigüedad del negocio. Sin esto salía "últimos 1-[cantidad a
+// confirmar] años" (#512 y #513). `before` es el texto anterior a la coincidencia.
+function isRecencyWindow(match, before) {
+  return /(?:años|anos|years)$/i.test(match)
+    && /(?:[uú]ltim[oa]s|pr[oó]xim[oa]s|last|past)\s+(?:\d+\s*(?:-|–|—|a|o|to)\s*)?$/i.test(before)
+}
+
 /**
  * Los {{PLACEHOLDER}} son la marca interna de "este dato lo completa una persona". En el
  * texto que lee el equipo parecían un error de plantilla (#511): se escriben en castellano.
@@ -108,12 +116,13 @@ function scrubText(text, sourceIndex, foundingYears = []) {
   const replaced = []
   let out = text
   for (const { placeholder, re } of PATTERNS) {
-    out = out.replace(re, (match, ...groups) => {
+    out = out.replace(re, (match, ...args) => {
       if (match.includes('{{')) return match
       if (sourceIndex.includes(looseNormalize(match))) return match
       if (matchesFoundingYear(match, foundingYears)) return match
+      if (isRecencyWindow(match, args.at(-1).slice(0, args.at(-2)))) return match
       replaced.push({ original: match.trim(), placeholder })
-      const noun = placeholder === '{{CANTIDAD}}' && typeof groups[0] === 'string' ? ` ${groups[0]}` : ''
+      const noun = placeholder === '{{CANTIDAD}}' && typeof args[0] === 'string' ? ` ${args[0]}` : ''
       return placeholder + noun
     })
   }

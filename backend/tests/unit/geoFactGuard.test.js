@@ -62,6 +62,13 @@ describe('scrubText — antigüedad deducible del año de fundación (#511)', ()
     expect(scrubText('Tiene más de 40 años', idx, years).text).toBe('Tiene {{CANTIDAD}} años')
     expect(scrubText('Tiene 20+ años', idx).text).toBe('Tiene {{CANTIDAD}} años')
   })
+  it('una ventana de tiempo no es un dato del negocio (#512 y #513)', () => {
+    for (const t of ['fechas recientes (últimos 1-2 años)', 'en los últimos 2 años', 'últimos 1 a 2 años']) {
+      expect(scrubText(t, idx).text).toBe(t)
+    }
+    expect(scrubText('Tiene 1-2 años', idx).text).toContain('{{CANTIDAD}}')
+    expect(scrubText('Sumó 780 clientes en los últimos 2 años', idx).text).toBe('Sumó {{CANTIDAD}} clientes en los últimos 2 años')
+  })
   it('lee el año de las fuentes', () => {
     expect(findFoundingYears('Operando desde 2003. Agencia desde agosto de 2009.')).toEqual([2003, 2009])
   })

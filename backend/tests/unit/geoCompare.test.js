@@ -123,7 +123,7 @@ describe('computeGeoSignals', () => {
       pagesCrawled: 2, wordCount: 800, isNoindex: false, likelySPA: false,
       hasFaq: true,          // está en Contacto
       hasAuthor: false,      // la página caída no cuenta
-      hasVisibleAuthor: false, hasVisibleDate: false, authorityLinks: 0, faqSchema: null,
+      hasVisibleAuthor: false, hasVisibleDate: false, authorityLinks: 0, socialLinks: 0, hreflang: [], faqSchema: null,
       hasResponsiblePerson: false, staticReviews: 0,
       hasDates: true, statsMatches: 4, externalLinks: 2, hasRss: false, hasOgImage: true,
       hasOrgSchema: true, hasNapInSchema: true, schemaTypes: ['LocalBusiness', 'WebSite'],

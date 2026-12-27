@@ -50,6 +50,15 @@ function contradictionReason(item, pageData) {
   if (pageData.canonical && claimsAbsent(title, 'canonical')) {
     return `la página tiene <link rel="canonical"> (${pageData.canonical})`
   }
+  // El canonical suele venir en el mismo título ("Canonical correcto, pero sin hreflang").
+  if (pageData.hreflang?.length && claimsAbsent(title, 'hreflang')) {
+    return `la página declara hreflang (${pageData.hreflang.map(h => h.lang).join(', ')})`
+  }
+  // "Falta de rel='me' en enlaces a redes" es otra cosa y puede ser cierto.
+  if (pageData.socialLinks?.length
+    && claimsAbsent(title, "(?:enlaces?|links?|botones) (?:a|de) (?:las |sus )?(?:redes|perfiles)")) {
+    return `la página enlaza a ${pageData.socialLinks.length} perfil(es) en redes`
+  }
   // Lo leído es de ESTA página: si el título habla de las notas del blog, no lo desmiente.
   const aboutBlog = /\b(?:blog|notas?|articulos?|posts?)\b/.test(title)
   if (pageData.visibleAuthor && !aboutBlog && claimsAbsent(title, 'autor(?:ia|es|a)?\\b|byline')) {

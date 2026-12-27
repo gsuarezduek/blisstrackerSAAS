@@ -257,7 +257,30 @@ function countStaticReviews($) {
   })).size
 }
 
+// ─── Redes sociales e idiomas ─────────────────────────────────────────────────
+
+const SOCIAL_HOST_RE = /(?:^|\.)(?:instagram|facebook|linkedin|tiktok|youtube|twitter|x|threads|pinterest)\.(?:com|net)$/i
+// Botones de compartir: llevan a la red, pero no al perfil del negocio.
+const SHARE_PATH_RE  = /\/(?:sharer?|share-offsite|sharearticle|intent|dialog)\b|\/pin\/create\b/i
+
+/** Enlaces de la página a perfiles en redes, sin los botones de compartir. */
+function findSocialLinks(links = []) {
+  return [...new Set(links)].filter(u => {
+    try {
+      const { hostname, pathname } = new URL(u)
+      return SOCIAL_HOST_RE.test(hostname) && pathname !== '/' && !SHARE_PATH_RE.test(pathname)
+    } catch { return false }
+  })
+}
+
+/** Versiones de idioma declaradas con <link rel="alternate" hreflang>. */
+function readHreflang($) {
+  return $('link[hreflang][href]').get()
+    .map(el => ({ lang: $(el).attr('hreflang').trim(), href: $(el).attr('href').trim() }))
+    .filter(h => h.lang && h.href)
+}
+
 module.exports = {
   extractDates, detectAuthor, findVisibleAuthor, findResponsiblePerson, countStaticReviews,
-  mergeOrgFields, readFaqSchema, findAuthorityLinks,
+  mergeOrgFields, readFaqSchema, findAuthorityLinks, findSocialLinks, readHreflang,
 }

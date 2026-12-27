@@ -10,8 +10,9 @@ const PAGE = {
   authorityLinks: ['https://www.argentina.gob.ar/seguridadvial'], staticReviews: 3,
   orgFields: { email: true, sameAs: true, logo: true, foundingDate: false },
   faqSchema: { questions: 8, answered: 8, visible: 8 },
+  hreflang: [{ lang: 'es', href: 'https://x.com/' }], socialLinks: ['https://instagram.com/x'],
 }
-const EMPTY = { canonical: '', visibleAuthor: null, dateSources: {}, authorityLinks: [], staticReviews: 0, orgFields: null, faqSchema: null }
+const EMPTY = { canonical: '', visibleAuthor: null, dateSources: {}, authorityLinks: [], staticReviews: 0, orgFields: null, faqSchema: null, hreflang: [], socialLinks: [] }
 
 const DENIED = [
   'Ausencia de autoría clara y atribución de expertos en secciones normativas',
@@ -25,6 +26,8 @@ const DENIED = [
   'Sección FAQ presente pero sin estructura FAQPage schema robusto',
   'Schema FAQPage presente pero sin validación de completitud de campos',
   'Reseñas no rastreables: solo en un widget',
+  'Canonical presente y correcto, pero sin hreflang para versiones en otros idiomas',
+  'Falta de enlaces a redes sociales',
 ]
 
 describe('contradictionReason', () => {
@@ -35,6 +38,7 @@ describe('contradictionReason', () => {
 
   test.each([
     'Autor sin biografía ni credenciales',
+    "Falta de rel='me' en enlaces a redes sociales y verificación de perfiles",
     'Estadísticas sin fecha ni fuente',
     'Falta de autoría en las notas del blog',
     'Fechas desactualizadas',
@@ -68,6 +72,14 @@ describe('guardAiFacts', () => {
     expect(out.dropped[0].reason).toMatch(/contradice lo leído en el sitio/)
   })
 
+  test('descarta lo que opina de prioridades del sitemap, no que falte el sitemap', () => {
+    const out = guardAiFacts({
+      items: [{ title: 'Sitemap presente pero sin prioridad explícita de páginas normativas' }, { title: 'Falta sitemap.xml' }],
+      negativeSignals: [],
+    }, site)
+    expect(out.items.map(i => i.title)).toEqual(['Falta sitemap.xml'])
+  })
+
   test('ningún {{TOKEN}} llega al resultado, los haya puesto la IA o el filtro', () => {
     const out = guardAiFacts({
       items: [{ title: 'x', severity: 'low', action: 'Enlazá {{FUENTE_OFICIAL}}. Menores de {{EDAD_MÍNIMA}}. Hay 780 reseñas.' }],
@@ -81,6 +93,15 @@ describe('guardAiFacts', () => {
 })
 
 describe('buildPrompt — las señales van como hechos', () => {
+  test('hreflang y redes llegan aunque haya más de 10 enlaces antes', () => {
+    const html = `<html><head><link rel="alternate" hreflang="en" href="https://x.com/en/"></head><body>
+      ${Array.from({ length: 25 }, (_, i) => `<a href="https://otro${i}.com/">o</a>`).join('')}
+      <footer><a href="https://www.instagram.com/bliss/">IG</a></footer></body></html>`
+    const p = buildPrompt('https://x.com/', extractPageData(html, 'https://x.com/'), { citation: [], training: [] }, { exists: false }, { sitemap: { exists: true } })
+    expect(p).toMatch(/HREFLANG[^\n]*presente — en: https:\/\/x\.com\/en\//)
+    expect(p).toMatch(/REDES SOCIALES[^\n]*https:\/\/www\.instagram\.com\/bliss\//)
+  })
+
   test('contenido más allá de los 4.000 caracteres, FAQ, fuentes oficiales, firma y canonical', () => {
     const faq = JSON.stringify({ '@type': 'FAQPage', mainEntity: [{ '@type': 'Question', name: '¿Edad mínima?', acceptedAnswer: { text: '18 años' } }] })
     const html = `<html><head><link rel="canonical" href="https://x.com/"><script type="application/ld+json">${faq}</script></head><body>
