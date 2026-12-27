@@ -22,7 +22,7 @@
     "@aws-sdk/client-s3": "^3.1197.0",
     "@aws-sdk/client-sesv2": "^3.1197.0",
     "@aws-sdk/s3-request-presigner": "^3.1197.0",
-    "@google-analytics/data": "^5.2.1",
+    "@google-analytics/data": "^7.4.1",
     "@hocuspocus/server": "3.4.4",
     "@hocuspocus/transformer": "3.4.4",
     "@modelcontextprotocol/sdk": "^1.32.3",

@@ -34,6 +34,7 @@ backend/
       analyticsSnapshot.helpers.test.js   # monthBounds, prevMonth, delta helpers
       analyticsPartialMonth.test.js       # el mes EN CURSO no se compara contra el mes anterior completo: días transcurridos en la tz del workspace, la ventana equivalente del mes anterior (13 días contra 13, recortada en febrero) y la proyección a fin de mes
       analyticsInsightPeriod.test.js      # que el prompt del análisis IA de Web use ese criterio: refresca el snapshot antes de analizar, compara contra 1–13 de octubre (-7%) y nunca contra octubre completo (-58%), y no inventa comparación el 1° del mes ni con GA4 vencido
+      ga4AuthClient.test.js               # el `OAuth2Client` del backend le pasa el token a la `google-auth-library` de google-gax (otra versión desde `@google-analytics/data` 7), sin red
       ga4QueryCatalog.test.js             # lista blanca de "Preguntale a tus datos": dimensión/métrica/filtro/orden fuera del catálogo se rechazan, la fecha sólo en los formatos de GA4, el orden por default (top N vs serie temporal) y el mapeo a runReport
       analyticsAsk.test.js                # el loop IA ↔ GA4 de "Preguntale a tus datos": una consulta inválida del modelo no sale a Google (el error vuelve a él), el property lo pone el backend y no el modelo, las filas vuelven con nombre de columna, el tope de pasos y el token vencido que corta el loop
       seoAlertsProjects.test.js           # aviso mensual de Alertas SEO: solo revisa proyectos activos y con Marketing prendido (un proyecto dado de baja durante el mes no entra al mail)
