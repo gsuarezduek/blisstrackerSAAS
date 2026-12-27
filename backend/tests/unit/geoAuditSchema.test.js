@@ -219,7 +219,7 @@ describe('buildPrompt / extractPageData — datos reales y lo que no se propone'
       ],
       negativeSignals: [],
     }, site)
-    expect(out.items[0].action).toBe('Publicá los horarios ({{HORARIO}}, {{HORARIO}}) y el tiempo de entrega ({{TIEMPO}}).')
+    expect(out.items[0].action).toBe('Publicá los horarios ([horario a confirmar], [horario a confirmar]) y el tiempo de entrega ([tiempo a confirmar]).')
     expect(out.items[1].action).toBe('Repetí el horario 9 a 20 hs en el hero.')
   })
 

@@ -1,5 +1,8 @@
 const cheerio = require('cheerio')
-const { extractDates, detectAuthor, findResponsiblePerson, countStaticReviews } = require('../../src/lib/geoPageSignals')
+const {
+  extractDates, detectAuthor, findVisibleAuthor, findResponsiblePerson, countStaticReviews,
+  mergeOrgFields, readFaqSchema, findAuthorityLinks,
+} = require('../../src/lib/geoPageSignals')
 const { isOrgLikeSchema } = require('../../src/lib/schemaOrgTypes')
 const { extractPageData, buildPrompt } = require('../../src/services/geoAudit.service')
 
@@ -88,5 +91,47 @@ describe('reseñas', () => {
   test('un AggregateRating solo no cuenta como reseñas legibles', () => {
     const ld = JSON.stringify({ '@type': 'Organization', name: 'X', aggregateRating: { ratingValue: 4.5 } })
     expect(prompt(`<head><script type="application/ld+json">${ld}</script></head><body></body>`)).toMatch(/RESEÑAS EN TEXTO: no se detectaron.*AggregateRating/)
+  })
+})
+
+// Auditorías #510 (blissmkt.ar) y #511 (mdzrentacar.com).
+describe('señales que daban falsos positivos', () => {
+  const CARD = '<article class="bh2-post"><h3><a href="/nota">Una nota</a></h3><span class="post-author">Ana</span><time datetime="2026-09-01">1 sep</time></article>'
+
+  test('la fecha y el autor de una nota listada no son los de la página', () => {
+    expect(extractDates(load(CARD), [], NOW).hasDates).toBe(false)
+    expect(findVisibleAuthor(load(CARD))).toBeNull()
+    expect(findVisibleAuthor(load('<p><a rel="author" href="/n">Gastón, Director</a></p>'))).toBe('Gastón, Director')
+  })
+
+  test('suma los campos de los dos schemas del mismo negocio, y no los de otro', () => {
+    const seo = { '@type': 'Organization', '@id': 'https://x.com/#organization', name: 'X', logo: 'l' }
+    const own = { '@type': ['Organization', 'LocalBusiness'], '@id': 'https://x.com/#organization', name: 'X', email: 'h@x.com', sameAs: ['https://i.com/x'] }
+    expect(mergeOrgFields([seo, own], isOrgLikeSchema)).toMatchObject({ logo: true, email: true, sameAs: true, address: false })
+    expect(mergeOrgFields([seo, { ...own, '@id': '#cliente', name: 'Otra' }], isOrgLikeSchema)).toMatchObject({ email: false, sameAs: false })
+  })
+
+  test('el perfil del responsable puede estar en su otro nodo', () => {
+    const org = { '@type': 'Organization', name: 'X', founder: { '@type': 'Person', name: 'Gastón' } }
+    expect(findResponsiblePerson([org, { ...PERSON }], isOrgLikeSchema).hasProfile).toBe(true)
+  })
+
+  test('FAQPage: preguntas, con respuesta y visibles', () => {
+    const faq = { '@type': 'FAQPage', mainEntity: [{ name: '¿A?', acceptedAnswer: { text: '<p>Sí</p>' } }, { name: '¿B?', acceptedAnswer: { text: '' } }] }
+    expect(readFaqSchema([faq], 'Texto ¿A? Sí')).toEqual({ questions: 2, answered: 1, visible: 1 })
+    expect(readFaqSchema([], 'x')).toBeNull()
+  })
+
+  test('fuentes oficiales por dominio, con las variantes de cada país', () => {
+    const ok = ['https://www.arca.gob.ar/x', 'https://www.gub.uy/', 'https://www.gov.br/', 'https://sub.gob.mx/', 'https://www.cdc.gov/', 'https://www.uncuyo.edu.ar/']
+    expect(findAuthorityLinks([...ok, 'https://gob.ar.estafa.com/', 'https://instagram.com/x', 'tel:123'])).toEqual(ok)
+  })
+
+  test('reseñas de Rich Plugins y Trustindex, sin contar dos veces la repetida', () => {
+    const t = 'Buenísima experiencia, alquilamos un Kwid por dos días para la montaña.'
+    const u = 'Rentamos nuestro carro y todo fue perfecto, la atención excelente.'
+    expect(countStaticReviews(load(`<div class="grw-review"><span class="wp-google-text">${t}</span></div><div class="grw-review"><span class="wp-google-text"></span></div>`))).toBe(1)
+    const ti = x => `<div class="ti-review-item"><div class="ti-review-text-container ti-review-content">${x}</div></div>`
+    expect(countStaticReviews(load(`${REVIEWS}<pre class="ti-widget">${ti(t)}${ti(u)}${ti('Bien')}</pre>`))).toBe(3)
   })
 })

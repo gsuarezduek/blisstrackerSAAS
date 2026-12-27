@@ -15,9 +15,11 @@ const COMPONENT_WEIGHTS = {
 }
 
 // v1 = original; v2 = reponderada 2026; v3 = score calculado en código, rúbrica por puntos
-// y señales de fechas/autoría/reseñas corregidas. Los scores de versiones distintas no son
+// y señales de fechas/autoría/reseñas corregidas; v4 = la IA lee el contenido casi completo
+// (antes, los primeros 4.000 caracteres) y recibe FAQ, fuentes oficiales y la entidad
+// consolidada como hechos. Los scores de versiones distintas no son
 // comparables: un salto entre una y otra no implica un cambio del sitio.
-const METHODOLOGY_VERSION = 3
+const METHODOLOGY_VERSION = 4
 
 /** Los 6 componentes como enteros 0-100. Lanza si falta alguno o no es un número. */
 function normalizeComponents(components) {

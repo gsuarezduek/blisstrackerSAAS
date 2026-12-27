@@ -8,9 +8,13 @@ const { normalizeInternal, crawlSite } = require('../lib/siteCrawler')
 const { parseLooseJson } = require('../lib/jsonRepair')
 const { isOrgLikeSchema, missingSchemaTypes } = require('../lib/schemaOrgTypes')
 const { buildBusinessFacts, formatBusinessFactsBlock } = require('../lib/businessFacts')
-const { guardAuditFacts } = require('../lib/geoFactGuard')
+const { guardAuditFacts, humanizePlaceholders } = require('../lib/geoFactGuard')
+const { contradictionReason } = require('../lib/geoContradictions')
 const { METHODOLOGY_VERSION, normalizeComponents, computeGeoScore } = require('../lib/geoScore')
-const { extractDates, detectAuthor, findResponsiblePerson, countStaticReviews } = require('../lib/geoPageSignals')
+const {
+  extractDates, detectAuthor, findVisibleAuthor, findResponsiblePerson, countStaticReviews,
+  mergeOrgFields, readFaqSchema, findAuthorityLinks,
+} = require('../lib/geoPageSignals')
 
 const { anthropic } = require('../lib/claude')
 
@@ -107,6 +111,11 @@ function flattenJsonLd(parsed) {
   return out
 }
 
+// Cuánto del contenido principal lee la IA. Con 4.000 caracteres leía un tercio de una home
+// comercial (14.287 en mdzrentacar.com, 12.232 en blissmkt.ar) y daba por ausentes la FAQ,
+// los requisitos y la firma, que están más abajo (#510 y #511).
+const MAIN_TEXT_CHARS = 16000
+
 function extractPageData(html, url) {
   const $ = cheerio.load(html)
   const origin = new URL(url).origin
@@ -144,17 +153,7 @@ function extractPageData(html, url) {
   // Por subtipo, no por igualdad exacta (ver lib/schemaOrgTypes.js): un `AutoRental`
   // ES un LocalBusiness, y comparar contra el nombre exacto hacía que el análisis
   // concluyera que el sitio no tenía schema de negocio.
-  const orgLikeSchema = schemas.find(isOrgLikeSchema)
-  const orgFields = orgLikeSchema ? {
-    name:            !!orgLikeSchema.name,
-    logo:            !!orgLikeSchema.logo,
-    email:           !!orgLikeSchema.email,
-    telephone:       !!orgLikeSchema.telephone,
-    address:         !!orgLikeSchema.address,
-    sameAs:          Array.isArray(orgLikeSchema.sameAs) && orgLikeSchema.sameAs.length > 0,
-    foundingDate:    !!orgLikeSchema.foundingDate,
-    aggregateRating: !!orgLikeSchema.aggregateRating,
-  } : null
+  const orgFields = mergeOrgFields(schemas, isOrgLikeSchema)
 
   // Dynamic widget detection — must run BEFORE removing scripts/iframes
   // These load content via JS so cheerio sees them as empty, but they ARE present
@@ -236,9 +235,11 @@ function extractPageData(html, url) {
   const { hasDates, latestDate, dateSources } = extractDates($, schemas)
   const staticReviews = countStaticReviews($)
   const fullText   = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 30000)
-  const footerText = $('footer').text().replace(/\s+/g, ' ').trim().slice(0, 800)
+  // El <footer> de cada reseña (nombre y fecha) no es el pie de la página.
+  const footerText = $('footer').filter((_, el) => !$(el).closest('li, blockquote, figure, article').length).text().replace(/\s+/g, ' ').trim().slice(0, 800)
   $('nav, footer, header, aside').remove()
-  const bodyText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 4000)
+  const mainText = $('body').text().replace(/\s+/g, ' ').trim()
+  const bodyText = mainText.slice(0, MAIN_TEXT_CHARS)
 
   // Open Graph / Twitter
   const ogTitle       = $('meta[property="og:title"]').attr('content') ?? ''
@@ -255,6 +256,7 @@ function extractPageData(html, url) {
 
   // Author / E-E-A-T signals
   const hasAuthor         = detectAuthor($, schemas)
+  const visibleAuthor     = findVisibleAuthor($)
   const responsiblePerson = findResponsiblePerson(schemas, isOrgLikeSchema)
 
   // Statistics detection
@@ -264,8 +266,11 @@ function extractPageData(html, url) {
     title, description, canonical, langAttr, wordCount,
     isNoindex, isNofollow, likelySPA,
     h1, h2, h3, bodyText, fullText, footerText,
+    contentTruncated: mainText.length > MAIN_TEXT_CHARS,
+    faqSchema: readFaqSchema(schemas, fullText),
+    authorityLinks: findAuthorityLinks(externalLinks),
     schemas, schemaTypes, orgFields,
-    hasAuthor, responsiblePerson, hasDates, latestDate, dateSources,
+    hasAuthor, visibleAuthor, responsiblePerson, hasDates, latestDate, dateSources,
     staticReviews, hasDynamicReviewWidget, dynamicWidgets: [...new Set(dynamicWidgets)],
     og: { title: ogTitle, description: ogDescription, image: ogImage },
     twitterCard, rssLink, hasFaq, statsMatches,
@@ -402,7 +407,7 @@ const STATUS_LABELS = {
   PENDING:     '[PENDIENTE — ya asignada a una tarea]',
 }
 
-async function buildPreviousRunContext(projectId, workspaceId, currentAuditId) {
+async function buildPreviousRunContext(projectId, workspaceId, currentAuditId, pageData = null) {
   const prevAudit = await prisma.geoAudit.findFirst({
     where:   { projectId, workspaceId, status: 'completed', id: { not: currentAuditId } },
     orderBy: { createdAt: 'desc' },
@@ -418,7 +423,8 @@ async function buildPreviousRunContext(projectId, workspaceId, currentAuditId) {
   const dropRule = auditDropRule(prevAudit.url)
   // null en lugar de sacarlo: el índice es el que vincula cada hallazgo con su tarea.
   const prevItems = JSON.parse(prevAudit.findings || '[]').map(item => (
-    dropRule(item) ? null : guardAuditFacts({ items: [item] }, []).items[0]
+    // Lo que el sitio de hoy desmiente no vuelve a entrar: la IA tiende a repetirlo.
+    dropRule(item) || contradictionReason(item, pageData) ? null : guardAuditFacts({ items: [item] }, []).items[0]
   ))
   if (!prevItems.some(Boolean)) return ''
 
@@ -513,6 +519,11 @@ function auditDropRule(url) {
  * que no figuran en el sitio (con su footer) ni en los datos del negocio se reemplazan
  * por un placeholder. Lo usan el diagnóstico propio y el de un competidor.
  */
+// Todo lo que el equipo lee del diagnóstico, con los placeholders en castellano.
+function humanizeFindings(list = []) {
+  return list.map(o => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, humanizePlaceholders(v)])))
+}
+
 function guardAiFacts(result, site, { project = null, briefs = [] } = {}) {
   const { url, pageData, extraPages = [], napRows = [] } = site
   const sources = [
@@ -520,7 +531,17 @@ function guardAiFacts(result, site, { project = null, briefs = [] } = {}) {
     ...extraPages.flatMap(p => [p.fullText, p.title, p.description]),
     formatBusinessFactsBlock(buildBusinessFacts({ project: project || {}, briefs, napRows })),
   ]
-  const guarded = guardAuditFacts(result, sources, { dropItem: auditDropRule(url) })
+  const dropRule = auditDropRule(url)
+  const contradicts = o => {
+    const reason = contradictionReason(o, pageData)
+    return reason && `contradice lo leído en el sitio: ${reason}`
+  }
+  const guarded = guardAuditFacts(result, sources, {
+    dropItem:   item => dropRule(item) ?? contradicts(item),
+    dropSignal: contradicts,
+  })
+  guarded.items           = humanizeFindings(guarded.items)
+  guarded.negativeSignals = humanizeFindings(guarded.negativeSignals)
   if (guarded.replaced.length) {
     console.log(`[GeoAudit] ${guarded.replaced.length} dato(s) sin fuente reemplazado(s) por placeholder: ${guarded.replaced.map(r => `"${r.original}"`).join(', ')}`)
   }
@@ -531,15 +552,17 @@ function guardAiFacts(result, site, { project = null, briefs = [] } = {}) {
 }
 
 // Autoría, responsable, fechas y reseñas en texto, dichas como hechos: la IA recibe el
-// contenido recortado (4.000 caracteres) y sin el footer, así que si no se le dice que algo
+// contenido recortado (MAIN_TEXT_CHARS) y sin el footer, así que si no se le dice que algo
 // está, concluye que falta.
 function formatPeopleAndDates(pageData, extraPages = []) {
   const pages  = [pageData, ...extraPages.filter(p => !p.error)]
   const person = pages.map(p => p.responsiblePerson).find(Boolean)
   const { schemaPublished, schemaModified, html } = pageData.dateSources ?? {}
 
-  const author = pages.some(p => p.hasAuthor)
-    ? 'detectada (byline visible o author en el JSON-LD, en el home o en otra página rastreada). No la reportes como ausente'
+  const author = pageData.visibleAuthor
+    ? `detectada, con firma VISIBLE en esta página: "${pageData.visibleAuthor}". Vale para toda la página: no hace falta una firma debajo de cada sección, y no digas que falta autoría o byline`
+    : pages.some(p => p.hasAuthor)
+    ? 'detectada (author en el JSON-LD, o byline en otra página rastreada). No la reportes como ausente; lo único que podés señalar es que en esta página no se encontró una firma visible'
     : 'NO detectada en ninguna de las páginas rastreadas — ausencia de autoría reduce score E-E-A-T'
   const responsible = person
     ? `${person.name}${person.jobTitle ? `, ${person.jobTitle}` : ' (sin cargo declarado)'}${person.hasProfile ? ', con perfil externo enlazado (sameAs)' : ', sin perfil externo enlazado'} — schema Person vinculado al negocio. Prueba quién está detrás de la empresa, no quién escribió el contenido: es una señal aparte de AUTORÍA`
@@ -548,7 +571,7 @@ function formatPeopleAndDates(pageData, extraPages = []) {
     ? `detectadas. La más reciente es "${pageData.latestDate}": calculá la antigüedad contra la fecha de hoy; si tiene más de 12-18 meses, es una señal de contenido desactualizado aunque "tenga fecha"
   • datePublished en el JSON-LD de la página: ${schemaPublished ?? 'ausente'}
   • dateModified en el JSON-LD de la página: ${schemaModified ?? 'ausente'}
-  • fecha marcada en el HTML (<time> o itemprop): ${html ?? 'ausente'}
+  • fecha VISIBLE en la página, incluido el pie (<time> o itemprop): ${html ? `${html}. No digas que falta una fecha visible ni que está solo en el schema` : 'ausente'}
   Solo podés decir que falta una fecha si acá figura "ausente"`
     : 'NO detectadas — sin fechas los LLMs no pueden validar frescura del contenido'
   const reviews = pageData.staticReviews
@@ -680,11 +703,11 @@ ${project?.domainRating != null
 
 TÍTULO: ${pageData.title || '(sin título)'}
 META DESCRIPCIÓN: ${pageData.description || '(sin meta descripción)'}
-CANONICAL: ${pageData.canonical || '(no definido)'}
+CANONICAL (<link rel="canonical"> en el <head> del HTML): ${pageData.canonical || '(no definido)'}
 IDIOMA (lang attr): ${pageData.langAttr || '(no definido)'}
 PALABRAS EN PÁGINA: ${pageData.wordCount}
 ESTADÍSTICAS/DATOS detectados: ${pageData.statsMatches} ocurrencias
-SECCIÓN FAQ: ${pageData.hasFaq ? 'presente' : 'no detectada'}
+SECCIÓN FAQ: ${pageData.hasFaq ? 'presente' : 'no detectada'}${pageData.faqSchema ? ` — FAQPage en el JSON-LD de ESTA página: ${pageData.faqSchema.questions} pregunta(s), ${pageData.faqSchema.answered} con respuesta (acceptedAnswer), ${pageData.faqSchema.visible} también en el texto de la página` : ''}
 RSS/ATOM FEED: ${pageData.rssLink ? `presente (${pageData.rssLink})` : 'no detectado'}
 
 ${formatPeopleAndDates(pageData, extraPages)}
@@ -696,7 +719,7 @@ H3: ${pageData.h3.join(' | ') || '(ninguno)'}
 OPEN GRAPH: título="${pageData.og.title}", descripción="${pageData.og.description}", imagen="${pageData.og.image ? 'presente' : 'ausente'}"
 TWITTER CARD: ${pageData.twitterCard || 'no configurado'}
 
-CONTENIDO PRINCIPAL:
+CONTENIDO PRINCIPAL${pageData.contentTruncated ? ' (RECORTADO: la página sigue. No afirmes que falta algo que podría estar más abajo)' : ' (completo)'}:
 ${pageData.bodyText}
 
 PIE DE PÁGINA (donde el sitio suele publicar horarios, dirección y contacto):
@@ -733,9 +756,11 @@ ${llmsData.exists
 /sitemap.xml: ${aiDiscovery.sitemap?.exists ? 'presente ✓' : 'ausente — afecta descubrimiento normal de páginas, es relevante para technical, no es una señal GEO específica de IA'}
 
 LINKS INTERNOS: ${pageData.internalLinks.length}
+ENLACES A FUENTES OFICIALES (gobierno, universidades) en esta página: ${pageData.authorityLinks.length || 'ninguno'}
+${pageData.authorityLinks.slice(0, 10).map(u => `  • ${u}`).join('\n')}${pageData.authorityLinks.length ? '\nLa página SÍ cita fuentes oficiales: no digas que faltan enlaces a organismos o autoridades.' : ''}
 LINKS EXTERNOS (citas) — ${pageData.externalLinks.length} en total, muestra de hasta 10:
 ${pageData.externalLinks.length ? pageData.externalLinks.slice(0, 10).map(u => `  • ${u}`).join('\n') : '  (ninguno)'}
-No te limites a contar estos links: evaluá si citan FUENTES DE AUTORIDAD (medios reconocidos, instituciones, papers, sitios .gov/.edu, players grandes y reconocidos del rubro) — eso es lo que la investigación confirma que aumenta citabilidad, no la cantidad cruda de links salientes. Enlazar solo a redes sociales propias, proveedores de plantillas/temas, o sitios de bajo valor no cuenta como "citar fuentes".
+No te limites a contar estos links: evaluá si citan FUENTES DE AUTORIDAD (medios reconocidos, instituciones, papers, sitios de gobierno o universidades de cualquier país (.gov, .gob.ar, .gub.uy, .edu), players grandes y reconocidos del rubro) — eso es lo que la investigación confirma que aumenta citabilidad, no la cantidad cruda de links salientes. Enlazar solo a redes sociales propias, proveedores de plantillas/temas, o sitios de bajo valor no cuenta como "citar fuentes".
 
 ${extraPages.length ? `═══ OTRAS PÁGINAS DEL SITIO (además del home de arriba) ═══
 Se rastrearon ${extraPages.length} página(s) más, priorizando las que suelen tener datos de contacto/empresa:
@@ -757,7 +782,7 @@ NUNCA afirmes que un campo específico de un schema (logoUrl, email, sameAs, fou
 En negativeSignals, detectá señales que REDUCEN citabilidad: lenguaje excesivamente autopromocional, contenido escaso (<300 palabras), keyword stuffing, texto oculto, ausencia de autoría, fechas desactualizadas.
 NUNCA reportes como señal negativa contenido que podría ser un widget dinámico (reseñas, mapas, chat). Si hay widgets de reseñas dinámicos detectados, reportalos como oportunidad de mejora GEO (mostrar reseñas reales como texto rastreable y enlazar al perfil donde viven), no como "sección vacía" o "ausencia de testimonios".
 REGLA DE RESEÑAS: NUNCA recomiendes agregar AggregateRating, Review ni reviewCount. Google no muestra estrellas para reseñas que un negocio publica sobre sí mismo (LocalBusiness/Organization), y markup de reseñas que no se corresponde con datos visibles y verificables expone al sitio a una acción manual. El generador de Schema.org de esta herramienta tampoco los arma. Si el sitio ya tiene ese markup, no lo cuestiones ni lo amplíes.
-DATOS DE LA PÁGINA: además del bloque DATOS DEL NEGOCIO, vale lo que la página publica textualmente (contenido principal y pie de página de arriba): podés citarlo tal cual, sin redondearlo ni completarlo. Un horario, un tiempo de entrega, un precio o una cantidad que no esté en ninguno de los dos va como placeholder ({{HORARIO}}, {{TIEMPO}}, {{PRECIO}}, {{CANTIDAD}}).
+DATOS DE LA PÁGINA: además del bloque DATOS DEL NEGOCIO, vale lo que la página publica textualmente (contenido principal y pie de página de arriba): podés citarlo tal cual, sin redondearlo ni completarlo. Un horario, un tiempo de entrega, un precio o una cantidad que no esté en ninguno de los dos va como placeholder ({{HORARIO}}, {{TIEMPO}}, {{PRECIO}}, {{CANTIDAD}}). Los placeholders van SOLO en "action", dentro del texto que el equipo tiene que completar: en title, description e impact redactá la frase sin el dato. Nunca pongas un placeholder para un dato que la página ya publica.
 SERVICIOS, POLÍTICAS Y REQUISITOS: no propongas contenido que afirme servicios, coberturas, seguros, requisitos (edad mínima, licencias, documentos), políticas o canales de atención que no figuren en la página o en DATOS DEL NEGOCIO (ej.: "asistencia 24/7", "responsabilidad civil ilimitada", "mapas impresos", "edad mínima de 21 para camionetas"). Si recomendás una sección nueva (requisitos, coberturas, preguntas frecuentes), describí QUÉ debería responder y dejá cada dato como placeholder para que lo complete el equipo. Tampoco uses nombres de seguros, trámites u organismos de otro país (ej. SOAT): el negocio opera en el país de su dirección.
 FUENTES EXTERNAS: no nombres organismos, instituciones, medios ni sitios externos concretos (ni sus siglas) como fuente a citar o enlazar, salvo que ya aparezcan en los links externos o en el contenido de la página. Elegir la fuente oficial correcta requiere verificarla, y una equivocada daña la credibilidad que se busca ganar: si corresponde citar una fuente, escribí {{FUENTE_OFICIAL}} y describí qué tipo de fuente hace falta (ej. "el organismo que emite el permiso").
 Si no detectás señales negativas, devolvé negativeSignals: [].`
@@ -845,6 +870,10 @@ function computeGeoSignals(site) {
     hasAuthor:           all.some(p => p.hasAuthor),
     hasResponsiblePerson: all.some(p => p.responsiblePerson),
     hasDates:            all.some(p => p.hasDates),
+    hasVisibleAuthor:    !!pageData.visibleAuthor,
+    hasVisibleDate:      !!pageData.dateSources?.html,
+    authorityLinks:      (pageData.authorityLinks ?? []).length,
+    faqSchema:           pageData.faqSchema ?? null,
     staticReviews:       pageData.staticReviews ?? 0,
     statsMatches:        pageData.statsMatches ?? 0,
     externalLinks:       (pageData.externalLinks ?? []).length,
@@ -952,7 +981,7 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
 
     // 4-6. Call Claude y parsear
     await setStep(auditId, 'Analizando con IA (esto puede tardar unos segundos)…')
-    const previousRunContext = await buildPreviousRunContext(projectId, workspaceId, auditId)
+    const previousRunContext = await buildPreviousRunContext(projectId, workspaceId, auditId, pageData)
     const prompt = buildPrompt(url, pageData, robotsData, llmsData, aiDiscovery, previousRunContext, project, extraPages, napRows, briefs)
     const { result: aiResult, totalTokens } = await analyzeWithAi(prompt, { workspaceId, userId, logTag: `audit ${auditId}` })
     const { replaced: factGuardReplaced, dropped: factGuardDropped, ...result } = guardAiFacts(aiResult, site, { project, briefs })
@@ -982,6 +1011,7 @@ async function runGeoAnalysis(auditId, workspaceId, projectId, url, userId, { ma
       // v1 = metodología original (llms.txt/endpoints inventados como alta prioridad, % fijos
       // de Princeton KDD 2024); v2 = reponderada 2026 (ver METODOLOGÍA GEO en buildPrompt).
       // Permite explicar saltos de score entre corridas que no vienen de un cambio real del sitio.
+      // v4 = contenido casi completo y más señales como hechos (lib/geoScore.js).
       // v3 = score calculado en código, rúbrica por puntos y señales corregidas (lib/geoScore.js).
       methodologyVersion: METHODOLOGY_VERSION,
       // Multi-página (#4/#9): schemasPresent/schemasMissing de arriba siguen siendo SOLO del

@@ -54,7 +54,8 @@ const PATTERNS = [
   },
   {
     placeholder: '{{CANTIDAD}}',
-    re: /\b(?:m[aá]s\s+de\s+|over\s+|\+\s?)?\d[\d.,]*\+?\s*(?:reseñas|resenas|opiniones|reviews|valoraciones|clientes|customers|clients|años|anos|years|vehículos|vehiculos|autos|cars|vehicles|sucursales|oficinas|empleados|employees|alquileres|rentals|viajeros|pasajeros)\b/gi,
+    // El sustantivo va capturado para conservarlo: "{{CANTIDAD}} años", no "{{CANTIDAD}}".
+    re: /\b(?:m[aá]s\s+de\s+|over\s+|\+\s?)?\d[\d.,]*\+?\s*(reseñas|resenas|opiniones|reviews|valoraciones|clientes|customers|clients|años|anos|years|vehículos|vehiculos|autos|cars|vehicles|sucursales|oficinas|empleados|employees|alquileres|rentals|viajeros|pasajeros)\b/gi,
   },
 ]
 
@@ -68,20 +69,52 @@ function looseNormalize(text) {
     .replace(/\s+/g, '')
 }
 
+// "Operando desde 2003", "fundada en 2009", foundingDate: 2003.
+function findFoundingYears(text) {
+  const re = /(?:\bdesde|\bsince|\bfundad[oa]s? en|\bfounded in|foundingdate)\b\D{0,20}((?:19|20)\d{2})\b/gi
+  return [...String(text ?? '').matchAll(re)].map(m => Number(m[1]))
+}
+
+// "20+ años" no está escrito en un sitio que dice "desde 2003", pero se deduce de ahí: no
+// es un dato inventado (#511). Redondeado para abajo vale ("más de 20"); exacto, con un
+// año de margen porque no se sabe el mes.
+function matchesFoundingYear(match, foundingYears, now = new Date()) {
+  if (!/(?:años|anos|years)$/i.test(match)) return false
+  const n = Number(match.match(/\d+/)[0])
+  const atLeast = /\+|m[aá]s\s+de|over/i.test(match)
+  return foundingYears.some(y => {
+    const age = now.getFullYear() - y
+    return atLeast ? n <= age && n >= age - 10 : Math.abs(age - n) <= 1
+  })
+}
+
+/**
+ * Los {{PLACEHOLDER}} son la marca interna de "este dato lo completa una persona". En el
+ * texto que lee el equipo parecían un error de plantilla (#511): se escriben en castellano.
+ * NO se restaura el dato original: se sacó justamente por no tener fuente.
+ */
+function humanizePlaceholders(text) {
+  if (typeof text !== 'string') return text
+  return text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, name) =>
+    `[${name.replace(/_+/g, ' ').toLowerCase()} a confirmar]`)
+}
+
 /**
  * Reemplaza en `text` los datos duros que no aparecen en `sourceIndex`.
  * @returns {{ text: string, replaced: Array<{ original: string, placeholder: string }> }}
  */
-function scrubText(text, sourceIndex) {
+function scrubText(text, sourceIndex, foundingYears = []) {
   if (typeof text !== 'string' || !text) return { text, replaced: [] }
   const replaced = []
   let out = text
   for (const { placeholder, re } of PATTERNS) {
-    out = out.replace(re, match => {
+    out = out.replace(re, (match, ...groups) => {
       if (match.includes('{{')) return match
       if (sourceIndex.includes(looseNormalize(match))) return match
+      if (matchesFoundingYear(match, foundingYears)) return match
       replaced.push({ original: match.trim(), placeholder })
-      return placeholder
+      const noun = placeholder === '{{CANTIDAD}}' && typeof groups[0] === 'string' ? ` ${groups[0]}` : ''
+      return placeholder + noun
     })
   }
   return { text: out, replaced }
@@ -95,15 +128,17 @@ function scrubText(text, sourceIndex) {
  * @param {string[]} sources — textos contra los que se valida (página completa, footer,
  *   bloque de datos del negocio...)
  */
-function guardAuditFacts(result, sources = [], { dropItem = () => null } = {}) {
-  const sourceIndex = looseNormalize(sources.filter(Boolean).join(' \n '))
+function guardAuditFacts(result, sources = [], { dropItem = () => null, dropSignal = () => null } = {}) {
+  const sourceText = sources.filter(Boolean).join(' \n ')
+  const sourceIndex = looseNormalize(sourceText)
+  const foundingYears = findFoundingYears(sourceText)
   const replaced = []
   const dropped = []
   const scrubObject = (obj, fields) => {
     if (!obj || typeof obj !== 'object') return obj
     const copy = { ...obj }
     for (const f of fields) {
-      const r = scrubText(copy[f], sourceIndex)
+      const r = scrubText(copy[f], sourceIndex, foundingYears)
       copy[f] = r.text
       replaced.push(...r.replaced)
     }
@@ -118,13 +153,19 @@ function guardAuditFacts(result, sources = [], { dropItem = () => null } = {}) {
     if (reason) { dropped.push({ title: item?.title ?? null, reason }); continue }
     items.push(scrubObject(item, ['title', 'description', 'action', 'impact']))
   }
+  const negativeSignals = []
+  for (const signal of result?.negativeSignals ?? []) {
+    const reason = dropSignal(signal)
+    if (reason) { dropped.push({ title: signal?.title ?? null, reason }); continue }
+    negativeSignals.push(scrubObject(signal, ['title', 'description']))
+  }
   return {
     ...result,
     items,
-    negativeSignals: (result?.negativeSignals ?? []).map(n => scrubObject(n, ['title', 'description'])),
+    negativeSignals,
     replaced,
     dropped,
   }
 }
 
-module.exports = { guardAuditFacts, scrubText, looseNormalize, PATTERNS }
+module.exports = { guardAuditFacts, scrubText, looseNormalize, humanizePlaceholders, findFoundingYears, PATTERNS }

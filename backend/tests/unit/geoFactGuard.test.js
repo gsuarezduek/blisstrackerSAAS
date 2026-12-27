@@ -2,7 +2,7 @@
  * geoFactGuard: datos duros del negocio que no salen de ninguna fuente se reemplazan por
  * un placeholder después de la IA. Casos de la auditoría GEO #477 del proyecto 2.
  */
-const { guardAuditFacts, scrubText, looseNormalize } = require('../../src/lib/geoFactGuard')
+const { guardAuditFacts, scrubText, looseNormalize, findFoundingYears } = require('../../src/lib/geoFactGuard')
 
 const PAGE = 'Alquiler de autos en Mendoza. Atención de 9 a 20 hs. Entrega en el aeropuerto. Más de 500 clientes. Tarifas desde US$ 35 por día.'
 const idx = looseNormalize(PAGE)
@@ -50,6 +50,20 @@ describe('scrubText — lo que está en las fuentes se conserva', () => {
   it('no toca un placeholder que ya puso la IA', () => {
     const t = 'Agregá {{CANTIDAD_DE_RESEÑAS}} reseñas verificadas.'
     expect(scrubText(t, idx).text).toBe(t)
+  })
+})
+
+describe('scrubText — antigüedad deducible del año de fundación (#511)', () => {
+  const now = new Date().getFullYear()
+  const years = [now - 23]
+  it('conserva "20+ años" si el sitio dice desde cuándo opera, y no una cifra que no da', () => {
+    expect(scrubText('Tiene 20+ años de operación', idx, years).text).toContain('20+ años')
+    expect(scrubText('Tiene 23 años', idx, years).text).toContain('23 años')
+    expect(scrubText('Tiene más de 40 años', idx, years).text).toBe('Tiene {{CANTIDAD}} años')
+    expect(scrubText('Tiene 20+ años', idx).text).toBe('Tiene {{CANTIDAD}} años')
+  })
+  it('lee el año de las fuentes', () => {
+    expect(findFoundingYears('Operando desde 2003. Agencia desde agosto de 2009.')).toEqual([2003, 2009])
   })
 })
 
