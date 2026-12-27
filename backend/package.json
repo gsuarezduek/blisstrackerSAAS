@@ -51,7 +51,7 @@
     "facturas": "0.25.0",
     "form-data": "^4.0.6",
     "google-auth-library": "^10.6.2",
-    "happy-dom": "^20.9.0",
+    "happy-dom": "^21.0.4",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "libphonenumber-js": "^1.13.15",
