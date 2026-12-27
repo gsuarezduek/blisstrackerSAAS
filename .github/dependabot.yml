@@ -2,7 +2,8 @@
 # que lleguen pocos PR: uno con todo lo menor/parche por proyecto y uno aparte por
 # cada cambio mayor, que se revisa y prueba de a uno (ver docs/claude/deploy.md).
 # Los avisos de seguridad no esperan al mes si están prendidas las "Dependabot security
-# updates" (Settings → Code security del repo): ahí el PR sale apenas aparece el aviso.
+# updates" (Settings → Code security del repo): ahí el PR sale apenas aparece el aviso,
+# agrupado en uno por carpeta (grupo `seguridad`).
 #
 # Grupos que tienen que subir juntos:
 # - tiptap: backend y frontend van en la misma versión exacta (editor colaborativo).
@@ -30,6 +31,9 @@ updates:
         patterns: ['puppeteer-core', '@sparticuz/chromium']
       menores:
         update-types: [minor, patch]
+      seguridad:
+        applies-to: security-updates
+        patterns: ['*']
 
   - package-ecosystem: npm
     directory: /frontend
@@ -51,6 +55,9 @@ updates:
         patterns: ['@tiptap/*']
       menores:
         update-types: [minor, patch]
+      seguridad:
+        applies-to: security-updates
+        patterns: ['*']
 
   - package-ecosystem: npm
     directory: /web
@@ -62,6 +69,9 @@ updates:
     groups:
       menores:
         update-types: [minor, patch]
+      seguridad:
+        applies-to: security-updates
+        patterns: ['*']
 
   - package-ecosystem: github-actions
     directory: /
@@ -69,3 +79,11 @@ updates:
     groups:
       actions:
         patterns: ['*']
+
+  # mobile/ está congelada (ver CLAUDE.md): ni versiones ni avisos de seguridad.
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: '*'
