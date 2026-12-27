@@ -8,11 +8,14 @@
 # Grupos que tienen que subir juntos:
 # - tiptap: backend y frontend van en la misma versión exacta (editor colaborativo).
 #   Llegan en dos PR (uno por carpeta): se mergean juntos.
+# - collab: @hocuspocus/server (backend) y @hocuspocus/provider (app) en la misma
+#   versión exacta; igual que tiptap, dos PR que se mergean juntos. Sus mayores se
+#   ignoran: se suben a mano, las dos puntas a la vez.
 # - puppeteer-core + @sparticuz/chromium: puppeteer espera una versión de Chrome.
 #
 # Mayores ignorados porque son migraciones y no actualizaciones (se planifican aparte):
 # Tailwind 4 (configuración CSS-first), React 19 (react y react-dom suben juntos) y
-# Vite 8 (con @vitejs/plugin-react 6) en la app.
+# Vite 8 (con @vitejs/plugin-react 6 y vitest 5) en la app.
 # Vercel no hace previews de las ramas dependabot/** (vercel.json de app y web): el
 # build ya lo prueba el CI.
 version: 2
@@ -25,9 +28,13 @@ updates:
       # SDK de ARCA: emite comprobantes reales y maneja el store de idempotencia
       # (arca_store). Fijado a mano; se actualiza probando en homologación.
       - dependency-name: facturas
+      - dependency-name: '@hocuspocus/*'
+        update-types: ['version-update:semver-major']
     groups:
       tiptap:
         patterns: ['@tiptap/*']
+      collab:
+        patterns: ['@hocuspocus/*']
       pdf:
         patterns: ['puppeteer-core', '@sparticuz/chromium']
       menores:
@@ -55,9 +62,15 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: '@vitejs/plugin-react'
         update-types: ['version-update:semver-major']
+      - dependency-name: vitest
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@hocuspocus/*'
+        update-types: ['version-update:semver-major']
     groups:
       tiptap:
         patterns: ['@tiptap/*']
+      collab:
+        patterns: ['@hocuspocus/*']
       menores:
         update-types: [minor, patch]
       seguridad:
