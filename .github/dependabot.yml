@@ -8,6 +8,11 @@
 # - tiptap: backend y frontend van en la misma versión exacta (editor colaborativo).
 #   Llegan en dos PR (uno por carpeta): se mergean juntos.
 # - puppeteer-core + @sparticuz/chromium: puppeteer espera una versión de Chrome.
+#
+# Mayores ignorados porque son migraciones y no actualizaciones (se planifican aparte):
+# Tailwind 4 (configuración CSS-first) y React 19 (react y react-dom suben juntos).
+# Vercel no hace previews de las ramas dependabot/** (vercel.json de app y web): el
+# build ya lo prueba el CI.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -26,6 +31,17 @@ updates:
     directory: /frontend
     schedule: { interval: monthly }
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: tailwindcss
+        update-types: ['version-update:semver-major']
+      - dependency-name: react
+        update-types: ['version-update:semver-major']
+      - dependency-name: react-dom
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/react'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/react-dom'
+        update-types: ['version-update:semver-major']
     groups:
       tiptap:
         patterns: ['@tiptap/*']
@@ -36,6 +52,9 @@ updates:
     directory: /web
     schedule: { interval: monthly }
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: tailwindcss
+        update-types: ['version-update:semver-major']
     groups:
       menores:
         update-types: [minor, patch]

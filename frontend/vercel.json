@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "dependabot/**": false } },
   "rewrites": [
     { "source": "/report/:token", "destination": "/api/report-og?token=:token" },
     { "source": "/(.*)", "destination": "/index.html" }
