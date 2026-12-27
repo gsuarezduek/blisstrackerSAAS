@@ -27,11 +27,13 @@ describe('analyzeWithAi', () => {
   beforeEach(() => { anthropic.messages.create.mockReset(); jest.spyOn(console, 'error').mockImplementation(() => {}) })
   afterEach(() => console.error.mockRestore())
 
-  test('ignora el score de la IA y corre con temperatura 0', async () => {
+  test('ignora el score de la IA y no manda parámetros de muestreo (400 en la API 2026-10-21)', async () => {
     anthropic.messages.create.mockResolvedValue(reply({ score: 99, components: A508, items: [] }))
     const { result } = await analyzeWithAi('x', OPTS)
     expect(result.score).toBe(52)
-    expect(anthropic.messages.create.mock.calls[0][0].temperature).toBe(0)
+    const params = anthropic.messages.create.mock.calls[0][0]
+    expect(params).not.toHaveProperty('temperature')
+    expect(params).toMatchObject({ model: expect.stringMatching(/^claude-/), max_tokens: 8192 })
   })
 
   test('si falta un componente reintenta una vez; si sigue faltando, falla', async () => {

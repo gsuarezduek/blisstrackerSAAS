@@ -29,7 +29,8 @@ backend/
       geoCompare.test.js                  # comparación GEO con un competidor (lib/geoCompare.js): la tarea sale solo donde el competidor va adelante, noindex/SPA invertidas para que ✓ sea lo bueno, bots de citación bloqueados con detalle, una cantidad cuenta como ventaja solo si la diferencia se nota, llms.txt no suma al resumen, tipos de schema por lado; computeGeoSignals junta el home con las páginas leídas (no las caídas); normalizeSiteUrl/sameSite
       geoContradictions.test.js           # hallazgos que niegan algo leído en la página se descartan; placeholders en castellano (lib/geoContradictions.js)
       geoPageSignals.test.js              # fechas, autoría vs. responsable y reseñas en texto del GEO audit (lib/geoPageSignals.js)
-      geoScore.test.js                    # score GEO en código, temperatura 0 y reintento si falta un componente (lib/geoScore.js)
+      geoScore.test.js                    # score GEO en código, sin parámetros de muestreo y reintento si falta un componente (lib/geoScore.js)
+      claudeClient.test.js                # el cliente de Claude manda la API 2026-10-21 y la key como Bearer; nadie manda temperature/top_p/top_k (400)
       analyticsSnapshot.helpers.test.js   # monthBounds, prevMonth, delta helpers
       analyticsPartialMonth.test.js       # el mes EN CURSO no se compara contra el mes anterior completo: días transcurridos en la tz del workspace, la ventana equivalente del mes anterior (13 días contra 13, recortada en febrero) y la proyección a fin de mes
       analyticsInsightPeriod.test.js      # que el prompt del análisis IA de Web use ese criterio: refresca el snapshot antes de analizar, compara contra 1–13 de octubre (-7%) y nunca contra octubre completo (-58%), y no inventa comparación el 1° del mes ni con GA4 vencido

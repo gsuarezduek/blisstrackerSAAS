@@ -923,9 +923,9 @@ async function analyzeWithAi(prompt, { workspaceId, userId, logTag }) {
     const message = await anthropic.messages.create({
       model:      'claude-haiku-4-5-20251001',
       max_tokens: MAX_OUTPUT_TOKENS,
-      // 0 para que los mismos datos puntúen parecido. En el reintento sube apenas: con 0,
-      // el mismo prompt tiende a devolver el mismo JSON roto.
-      temperature: attempt === 1 ? 0 : 0.3,
+      // Sin `temperature`: desde la API 2026-10-21 (SDK 1.x) da 400 en todo modelo.
+      // Antes iba 0 (0.3 en el reintento) para que los mismos datos puntuaran parecido;
+      // con el muestreo por defecto el reintento ya no repite el mismo JSON roto.
       system:     SYSTEM_PROMPT,
       messages:   [{ role: 'user', content: prompt }],
     })
