@@ -241,6 +241,8 @@ POST   /api/notifications/read-all
 
 # Avisos de la barra lateral — un solo request para todos los módulos.
 # Una clave AUSENTE en `modules` = ese módulo no aplica para quien pregunta (ausente ≠ dot:false).
+GET    /api/health                                # { ok: true } estático — healthcheck de Railway, no mira la base
+GET    /api/health/ready                          # SELECT 1 con tope de 3 s → 200 { ok, db:'ok', latencyMs } | 503 { ok:false, db:'down' }. Para monitoreo externo (auditoría 9.2)
 GET    /api/nav/counts                            # { modules: { ventas:{subs:{whatsapp:{n}}}, whatsapp_proyectos:{n}, rrhh:{dot}, contenido:{dot}, finanzas:{dot} }, at }
 
 # Feedback — canal directo del usuario con el equipo que desarrolla BlissTracker

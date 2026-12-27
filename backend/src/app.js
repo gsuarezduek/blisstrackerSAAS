@@ -338,7 +338,11 @@ app.use('/api/mcp-tokens',       mcpTokensRoutes)
 app.use('/api/agent-folders',    agentFoldersRoutes)
 app.use('/api/agents',           agentsRoutes)
 
+// Healthcheck de Railway: estático a propósito (no mira la base). Ver lib/healthReady.js.
 app.get('/api/health', (_, res) => res.json({ ok: true }))
+// Para el monitoreo externo: consulta la base. Limitador propio porque cada pedido la toca.
+const healthReadyLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false })
+app.get('/api/health/ready', healthReadyLimiter, require('./lib/healthReady').healthReady)
 
 // Violaciones de la CSP de la app (frontend/vercel.json, en Report-Only). Sin auth:
 // las manda el navegador. Limitador propio para que no llene los logs.
