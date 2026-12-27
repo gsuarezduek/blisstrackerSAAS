@@ -256,6 +256,7 @@ model Workspace {
   whatsappAutomationRules    WhatsappAutomationRule[]
   whatsappAutomationLogs     WhatsappAutomationLog[]
   whatsappBotDocuments       WhatsappBotDocument[]
+  whatsappBotConfigEvents    WhatsappBotConfigEvent[]
   whatsappBotEscalations     WhatsappBotEscalation[]
   deviceTokens               DeviceToken[]
   mcpTokens                  McpToken[]
@@ -823,6 +824,7 @@ model Project {
   whatsappAccounts         WhatsappAccount[]
   whatsappBotConfigs       WhatsappBotConfig[]
   whatsappBotDocuments     WhatsappBotDocument[]
+  whatsappBotConfigEvents  WhatsappBotConfigEvent[]
   whatsappBotEscalations   WhatsappBotEscalation[]
   domainRatingReadings     DomainRatingReading[]
   seoAiInsights            SeoAiInsight[]
@@ -3078,6 +3080,7 @@ model ProjectClientPortal {
   showTeam         Boolean   @default(false) // opt-in: expone el equipo del proyecto (ProjectMember: foto/nombre/rol) en "Tu equipo"
   showObjectives   Boolean   @default(false) // opt-in: expone el cumplimiento de MarketingObjective (computeObjectives, en vivo) arriba de las tarjetas en "Inicio"
   showFiles        Boolean   @default(false) // opt-in: expone el tab "Archivos" (repositorio de ProjectFile), solo lectura, mismos archivos que ve el equipo interno
+  whatsappEnabled  Boolean   @default(false) // opt-in: sección "WhatsApp" del portal (bandeja y bot del número del proyecto); además cada contacto necesita su permiso (ClientPortalContact.whatsappInbox / whatsappBot)
   bannerData       Bytes? // Imagen hero del portal (PNG/JPG/WebP, max 5MB) — reemplaza al viejo banner por informe (MonthlyReport.bannerData, deprecado)
   bannerMimeType   String? // ej: "image/jpeg"
   liveSections     String    @default("[]") // JSON array, subset de SECTION_KEYS habilitado para "Datos en vivo"
@@ -3106,6 +3109,10 @@ model ClientPortalContact {
   email       String // siempre normalizado a lowercase
   name        String?
   canApprove  Boolean             @default(true)
+  // WhatsApp del proyecto en el portal (opt-in por contacto, además de
+  // ProjectClientPortal.whatsappEnabled): ver y responder la bandeja / entrenar y probar el bot.
+  whatsappInbox Boolean           @default(false)
+  whatsappBot   Boolean           @default(false)
   active      Boolean             @default(true)
   lastLoginAt DateTime?
   createdAt   DateTime            @default(now())
@@ -3116,6 +3123,8 @@ model ClientPortalContact {
   ownedPieces    ContentPiece[]          @relation("ContentPieceOwnerContact")
   comments       ContentComment[]
   statusEvents   ContentStatusEvent[]
+  whatsappMessages  WhatsappMessage[]        @relation("WhatsappMessagePortalContact")
+  whatsappBotEvents WhatsappBotConfigEvent[]
 
   @@unique([portalId, email]) // el mismo email puede ser contacto de varios proyectos
   @@index([portalId, active])
@@ -5351,7 +5360,7 @@ model WhatsappMessage {
   // Discriminador explícito en vez de forzar el patrón authorId?/systemType? de
   // ChatMessage: acá "quien escribió" puede ser el lead (ni User ni
   // ClientPortalContact), el equipo, el bot (Fase 4) o el sistema.
-  senderType      String // "user" | "contact" | "bot" | "system"
+  senderType      String // "user" | "contact" | "bot" | "system" | "app_echo" | "client" (un contacto del portal del cliente, ver senderPortalContactId)
   senderUserId    Int?
   senderUser      User?     @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
   // Agentes IA (MCP): mensaje escrito por un agente. senderType sigue siendo
@@ -5360,6 +5369,10 @@ model WhatsappMessage {
   senderAgentId   Int?
   senderAgent     McpToken? @relation("WhatsappMessageAgent", fields: [senderAgentId], references: [id], onDelete: SetNull)
   senderAgentName String? // nombre que declaró el agente (param `agentName` del MCP), para distinguir varios agentes que comparten un token
+  // Portal del cliente (senderType "client"): el contacto que respondió desde el
+  // portal. Cuenta como intervención humana (stopOnHumanReply, humanAlreadyReplied).
+  senderPortalContactId Int?
+  senderPortalContact   ClientPortalContact? @relation("WhatsappMessagePortalContact", fields: [senderPortalContactId], references: [id], onDelete: SetNull)
 
   status    String   @default("sent") // sent | delivered | read | failed
   createdAt DateTime @default(now())
@@ -5522,6 +5535,31 @@ model WhatsappBotConfig {
   updatedAt DateTime @updatedAt
 
   @@index([workspaceId])
+}
+
+// Registro de cambios y pruebas del bot de WhatsApp: quién (persona, agente o
+// contacto del portal) tocó qué campos, o corrió una prueba del playground. Las
+// pruebas del portal se limitan por día contando estas filas (kind "test").
+// Sin FK a User/McpToken a propósito: es un registro, sobrevive a que se borren.
+model WhatsappBotConfigEvent {
+  id              Int                  @id @default(autoincrement())
+  workspaceId     Int
+  workspace       Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId       Int? // null = el bot de Ventas
+  project         Project?             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  kind            String // "config" | "test"
+  actorType       String // "user" | "agent" | "portal"
+  userId          Int? // la persona (o el dueño del agente)
+  agentId         Int? // McpToken
+  agentName       String?
+  portalContactId Int?
+  portalContact   ClientPortalContact? @relation(fields: [portalContactId], references: [id], onDelete: SetNull)
+  actorLabel      String? // nombre legible al momento del cambio
+  fields          String[] // campos que cambiaron (kind "config")
+  createdAt       DateTime             @default(now())
+
+  @@index([workspaceId, projectId, createdAt])
+  @@index([portalContactId, kind, createdAt])
 }
 
 // Documentos de contexto del bot de WhatsApp (base de conocimiento) — el texto

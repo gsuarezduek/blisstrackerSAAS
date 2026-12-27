@@ -3,6 +3,7 @@
 // modelos y de consumo del mes.
 jest.mock('../../src/lib/prisma', () => ({
   whatsappBotConfig: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
+  whatsappBotConfigEvent: { create: jest.fn() },
 }))
 jest.mock('../../src/services/whatsappBot.service', () => ({
   DEFAULT_PROMPT: 'prompt', DEFAULT_HANDOFF_MESSAGE: 'handoff', MAX_AGENT_WAIT_MINS: 30,
@@ -30,7 +31,7 @@ function makeRes() {
   res.json = jest.fn(() => res)
   return res
 }
-const req = (over = {}) => ({ workspace: { id: 9, timezone: 'America/Argentina/Buenos_Aires' }, body: {}, query: {}, ...over })
+const req = (over = {}) => ({ workspace: { id: 9, timezone: 'America/Argentina/Buenos_Aires' }, user: { userId: 4 }, body: {}, query: {}, ...over })
 
 beforeEach(() => {
   jest.clearAllMocks()

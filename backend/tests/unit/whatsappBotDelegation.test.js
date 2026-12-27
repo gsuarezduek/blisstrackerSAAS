@@ -13,7 +13,7 @@ jest.mock('../../src/lib/prisma', () => ({
 jest.mock('../../src/lib/whatsappProvider', () => ({ getProvider: jest.fn(), decryptAccount: jest.fn(a => a) }))
 jest.mock('../../src/lib/socket', () => ({ emitTo: jest.fn() }))
 jest.mock('../../src/lib/whatsappRead', () => ({ markConversationRead: jest.fn(), isConversationUnread: jest.fn(), lastUnreadableMessageIds: jest.fn() }))
-jest.mock('../../src/controllers/whatsapp/_shared', () => ({ assertConversation: jest.fn() }))
+jest.mock('../../src/controllers/whatsapp/_shared', () => ({ ...jest.requireActual('../../src/controllers/whatsapp/_shared'), assertConversation: jest.fn() }))
 jest.mock('../../src/controllers/ventas/_shared', () => ({ logLeadEvent: jest.fn() }))
 jest.mock('../../src/services/whatsappBot.service', () => ({ maybeRespondWithBot: jest.fn().mockResolvedValue() }))
 

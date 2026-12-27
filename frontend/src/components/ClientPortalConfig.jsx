@@ -44,8 +44,13 @@ export default function ClientPortalConfig({
   projectId, canEdit, filesEnabled,
   contenidoEnabled: projectContenido = true,
   marketingEnabled: projectMarketing = true,
+  whatsappEnabled: projectWhatsapp = false,
 }) {
   const { enabled: contenidoFlag } = useFeatureFlag('contenido')
+  // WhatsApp en el portal: el flag del workspace y la sección prendida en el
+  // proyecto. Sin las dos, el toggle no aparece (como Nube con filesEnabled).
+  const { enabled: whatsappFlag } = useFeatureFlag('whatsapp_proyectos')
+  const whatsappAvailable = whatsappFlag && projectWhatsapp
   // Dos capas: el flag dice si el workspace tiene el módulo, el toggle del proyecto
   // si esta cuenta lo usa (ver concepto "Secciones por proyecto (Marketing, Contenido, Briefs)").
   const contenidoEnabled = contenidoFlag && projectContenido
@@ -80,12 +85,12 @@ export default function ClientPortalConfig({
 
   function openEdit() {
     setDraft(portal
-      ? { slug: portal.slug, active: portal.active, contentEnabled: portal.contentEnabled, showMeetings: portal.showMeetings, showTeam: portal.showTeam, showObjectives: portal.showObjectives, showFiles: portal.showFiles, liveSections: portal.liveSections }
+      ? { slug: portal.slug, active: portal.active, contentEnabled: portal.contentEnabled, showMeetings: portal.showMeetings, showTeam: portal.showTeam, showObjectives: portal.showObjectives, showFiles: portal.showFiles, whatsappEnabled: portal.whatsappEnabled === true, liveSections: portal.liveSections }
       // showFiles arranca en `true` para portales nuevos (a diferencia de los
       // demás show* opt-in): decisión explícita de que la Nube se vea desde el
       // inicio en proyectos nuevos, sin que el admin tenga que acordarse de
       // tildarla. Un portal ya existente respeta lo que tenga guardado.
-      : { slug: '', active: true, contentEnabled: false, showMeetings: false, showTeam: false, showObjectives: false, showFiles: true, liveSections: [] })
+      : { slug: '', active: true, contentEnabled: false, showMeetings: false, showTeam: false, showObjectives: false, showFiles: true, whatsappEnabled: false, liveSections: [] })
     setError('')
     setEditing(true)
   }
@@ -110,6 +115,7 @@ export default function ClientPortalConfig({
         showTeam:       draft.showTeam,
         showObjectives: draft.showObjectives,
         showFiles:      draft.showFiles,
+        whatsappEnabled: draft.whatsappEnabled,
         liveSections:   draft.liveSections,
       })
       setPortal(data.portal)
@@ -207,6 +213,7 @@ export default function ClientPortalConfig({
               {portal.showTeam && ' · Equipo visible'}
               {portal.showObjectives && ' · Objetivos visibles'}
               {portal.showFiles && ' · Nube visible'}
+              {whatsappAvailable && portal.whatsappEnabled && ' · WhatsApp visible'}
             </p>
           </div>
 
@@ -251,7 +258,7 @@ export default function ClientPortalConfig({
 
           <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
             <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Contactos autorizados</p>
-            <ClientPortalContacts projectId={projectId} contacts={portal.contacts} canEdit={canEdit} onChanged={loadPortal} />
+            <ClientPortalContacts projectId={projectId} contacts={portal.contacts} canEdit={canEdit} onChanged={loadPortal} whatsapp={whatsappAvailable && portal.whatsappEnabled === true} />
           </div>
         </div>
       )}
@@ -327,6 +334,20 @@ export default function ClientPortalConfig({
                 className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               />
               <span className="text-sm text-gray-700 dark:text-gray-300">Mostrar el repositorio de Nube del proyecto (solo lectura, mismos archivos que ve el equipo)</span>
+            </label>
+          )}
+          {whatsappAvailable && (
+            <label className="flex items-start gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={draft.whatsappEnabled}
+                onChange={e => setDraft(prev => ({ ...prev, whatsappEnabled: e.target.checked }))}
+                className="mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              />
+              <span className="text-sm text-gray-700 dark:text-gray-300">
+                Mostrar el WhatsApp del proyecto
+                <span className="block text-xs text-gray-400 dark:text-gray-500">Cada contacto necesita además su permiso: ver y responder la bandeja, o entrenar el bot.</span>
+              </span>
             </label>
           )}
           <div>

@@ -7,8 +7,10 @@ import ConfirmModal from './ConfirmModal'
  * activar/desactivar, borrar. Cada acción pega directo a su propio endpoint —
  * no depende de que el admin apriete "Guardar" en el resto del formulario del
  * portal (ClientPortalConfig.jsx), así el ABM queda operativo al instante.
+ * Con `whatsapp` (el portal muestra el WhatsApp del proyecto), cada contacto
+ * suma dos permisos opt-in: la bandeja (ver y responder) y el bot (entrenar y probar).
  */
-export default function ClientPortalContacts({ projectId, contacts, canEdit, onChanged }) {
+export default function ClientPortalContacts({ projectId, contacts, canEdit, onChanged, whatsapp = false }) {
   const [email, setEmail]     = useState('')
   const [name, setName]       = useState('')
   const [adding, setAdding]   = useState(false)
@@ -39,6 +41,16 @@ export default function ClientPortalContacts({ projectId, contacts, canEdit, onC
     } catch { /* el listado no cambia — el usuario puede reintentar */ }
   }
 
+  async function togglePermission(contact, key) {
+    setError('')
+    try {
+      await api.patch(`/projects/${projectId}/client-portal/contacts/${contact.id}`, { [key]: !contact[key] })
+      onChanged()
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo cambiar el permiso')
+    }
+  }
+
   async function handleDelete() {
     setDeleting(true)
     try {
@@ -65,6 +77,26 @@ export default function ClientPortalContacts({ projectId, contacts, canEdit, onC
           <span className="text-gray-700 dark:text-gray-300 truncate flex-1">
             {c.name ? `${c.name} · ` : ''}{c.email}
           </span>
+          {whatsapp && (
+            <div className="flex items-center gap-1 shrink-0" aria-label="Permisos de WhatsApp">
+              {[['whatsappInbox', 'Bandeja', 'Ver y responder las conversaciones de WhatsApp'], ['whatsappBot', 'Bot', 'Entrenar y probar el bot de WhatsApp']].map(([key, label, title]) => (
+                <button
+                  key={key}
+                  type="button"
+                  title={title}
+                  aria-pressed={c[key] === true}
+                  disabled={!canEdit}
+                  onClick={() => togglePermission(c, key)}
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full border font-medium disabled:cursor-default ${
+                    c[key]
+                      ? 'bg-green-50 border-green-200 text-green-700 dark:bg-green-900/30 dark:border-green-800 dark:text-green-400'
+                      : 'border-gray-200 text-gray-400 dark:border-gray-700 dark:text-gray-500'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {canEdit && (
             <div className="flex items-center gap-2 shrink-0">
               <button onClick={() => toggleActive(c)} className="text-xs text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">

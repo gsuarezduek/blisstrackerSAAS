@@ -9,6 +9,8 @@ import PortalHome from '../components/portal/PortalHome'
 import ClientTeamTab from '../components/portal/ClientTeamTab'
 import ClientFilesTab from '../components/portal/ClientFilesTab'
 import PortalFooter from '../components/portal/PortalFooter'
+import PortalWhatsappInbox from '../components/portal/PortalWhatsappInbox'
+import PortalWhatsappBot from '../components/portal/PortalWhatsappBot'
 import { Card, ErrorState, Icon, Segmented, SectionTitle, Skeleton, ToastProvider, readableOn } from '../components/portal/portalUi'
 import LoadingSpinner from '../components/LoadingSpinner'
 
@@ -22,6 +24,7 @@ const API = import.meta.env.VITE_API_URL || ''
 //   contenido  → revisar/aprobar + calendario
 //   informes   → "Resultados": informes mensuales + métricas en vivo
 //   proyecto   → equipo y reuniones, archivos, briefs
+//   whatsapp   → conversaciones y bot del número del proyecto (opt-in por contacto)
 // 4 ítems entran en una barra inferior en mobile sin scroll horizontal.
 //
 // Sección y sub-vista viven en la URL (?tab=&view=&report=&piece=) para que
@@ -45,6 +48,12 @@ function buildSections(meta) {
   if (meta.hasContent) sections.push({ key: 'contenido', label: 'Contenido', icon: 'content' })
   if (reports.length > 0 || meta.hasLiveSections) sections.push({ key: 'informes', label: 'Resultados', icon: 'reports' })
   if (project.length > 0) sections.push({ key: 'proyecto', label: 'Proyecto', icon: 'folder', subs: project })
+  // WhatsApp del proyecto: solo con el permiso del contacto (meta.whatsapp,
+  // ver middleware/portalWhatsapp.js en el backend).
+  const whatsapp = []
+  if (meta.whatsapp?.canInbox) whatsapp.push({ key: 'bandeja', label: 'Conversaciones' })
+  if (meta.whatsapp?.canBot) whatsapp.push({ key: 'bot', label: 'Bot' })
+  if (whatsapp.length > 0) sections.push({ key: 'whatsapp', label: 'WhatsApp', icon: 'chat', subs: whatsapp })
   return sections
 }
 
@@ -228,6 +237,8 @@ function PortalApp({ slug, token, requireReauth, brandPrimary, projectName, hasB
   const viewer = meta.viewer || null
   const projectSection = sections.find(s => s.key === 'proyecto')
   const projectView = projectSection?.subs.some(s => s.key === rawView) ? rawView : projectSection?.subs[0]?.key
+  const whatsappSection = sections.find(s => s.key === 'whatsapp')
+  const whatsappView = whatsappSection?.subs.some(s => s.key === rawView) ? rawView : whatsappSection?.subs[0]?.key
 
   return (
     <div className="min-h-screen flex flex-col" style={{ background: '#f7f7f8' }}>
@@ -277,6 +288,18 @@ function PortalApp({ slug, token, requireReauth, brandPrimary, projectName, hasB
               <Card className="p-4 sm:p-6"><ClientFilesTab slug={slug} token={token} requireReauth={requireReauth} /></Card>
             )}
             {projectView === 'briefs' && <ClientBriefsView briefs={meta.briefs} />}
+          </div>
+        )}
+
+        {active === 'whatsapp' && whatsappSection && (
+          <div>
+            <SectionTitle title="WhatsApp" subtitle="Las conversaciones del WhatsApp de tu marca y el bot que las atiende" />
+            {whatsappSection.subs.length > 1 && (
+              <Segmented className="mb-5" brandPrimary={brandPrimary} value={whatsappView} onChange={v => navigate('whatsapp', v)}
+                options={whatsappSection.subs} />
+            )}
+            {whatsappView === 'bandeja' && <PortalWhatsappInbox slug={slug} token={token} requireReauth={requireReauth} brandPrimary={brandPrimary} />}
+            {whatsappView === 'bot' && <PortalWhatsappBot slug={slug} token={token} requireReauth={requireReauth} brandPrimary={brandPrimary} />}
           </div>
         )}
       </main>

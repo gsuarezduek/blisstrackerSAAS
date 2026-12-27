@@ -172,9 +172,9 @@ describe('maybeRespondWithBot', () => {
 })
 
 describe('humanAlreadyReplied', () => {
-  it('cuenta lo mandado desde la app y desde el celular, sin reacciones', async () => {
+  it('cuenta lo mandado desde la app, desde el celular y desde el portal del cliente, sin reacciones', async () => {
     await bot.humanAlreadyReplied(3)
-    expect(prisma.whatsappMessage.count.mock.calls[0][0].where).toEqual({ conversationId: 3, senderType: { in: ['user', 'app_echo'] }, reactionEmoji: null })
+    expect(prisma.whatsappMessage.count.mock.calls[0][0].where).toEqual({ conversationId: 3, senderType: { in: ['user', 'app_echo', 'client'] }, reactionEmoji: null })
   })
 
   it('después de devolvérsela al bot, solo cuenta lo posterior', async () => {

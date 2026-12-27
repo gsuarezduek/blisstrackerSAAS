@@ -139,3 +139,6 @@ Valor nuevo `WHATSAPP_BOT_CHANGED` en `NotificationType` (va sola: un valor de e
 
 ### `20261226210000_scorecard_metric_archived`
 `ScorecardMetric.archivedAt TIMESTAMP` nullable: archivar una métrica del Scorecard sin borrar su historial (ver "Archivar" en `eos.md`). Sin backfill.
+
+### `20261227120000_whatsapp_client_portal`
+`ProjectClientPortal.whatsappEnabled`, `ClientPortalContact.whatsappInbox` / `whatsappBot` (los tres `BOOLEAN DEFAULT false`), `WhatsappMessage.senderPortalContactId` (FK SetNull al contacto del portal, para `senderType 'client'`) y la tabla nueva `WhatsappBotConfigEvent` (registro de cambios y pruebas del bot por actor, índices `[workspaceId, projectId, createdAt]` y `[portalContactId, kind, createdAt]`). Sin backfill. Ver "WhatsApp por proyecto — en el portal del cliente" en `whatsapp.md`.

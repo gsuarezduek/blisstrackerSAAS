@@ -10,17 +10,16 @@ const objectStorage = require('../../services/objectStorage.service')
 const { validateImageUpload } = require('../../lib/imageType')
 const { validateMediaHeader } = require('../../lib/mediaType')
 const { isDangerousMime } = require('../../lib/dangerousMime')
-const { assertConversation, assertSalesScope } = require('./_shared')
-const { conversationScopeWhere, findBotConfig, isSalesScope, sendingAccountFor } = require('../../lib/whatsappScope')
+const { assertConversation, assertSalesScope, actorFromReq, sendActionError } = require('./_shared')
+const { sendTextMessage, setConversationBot } = require('../../services/whatsappConversationActions.service')
+const { conversationScopeWhere, isSalesScope, sendingAccountFor } = require('../../lib/whatsappScope')
 const { requestAgentId, requestAgentName, assertOwnAgent } = require('../tasks/_shared')
-const { formatAgentName } = require('../../lib/agentTasks')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
 const { visibleProjectWhere } = require('../../lib/projectAccess')
 const { projectModuleWhere } = require('../../lib/projectModules')
 const { isConversationUnread, lastUnreadableMessageIds, markConversationRead } = require('../../lib/whatsappRead')
 const { clearReactions } = require('../../lib/whatsappReactions')
 const { stopBotOnHumanReply } = require('../../services/whatsappBotRules.service')
-const { maybeRespondWithBot } = require('../../services/whatsappBot.service')
 
 const MESSAGE_PAGE_SIZE = 50
 const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -236,6 +235,8 @@ async function getMessages(req, res, next) {
       include: {
         senderUser: { select: { id: true, name: true, avatar: true } },
         senderAgent: AGENT_SELECT,
+        // Respondido por el cliente desde su portal (senderType 'client').
+        senderPortalContact: { select: { id: true, name: true, email: true } },
         // Sin los bytes (mediaData, fallback sin R2): el frontend sirve el
         // adjunto por su URL pública (media.id) y por MCP inflarían la respuesta.
         media: { select: { id: true, kind: true, mimeType: true, fileName: true, sizeBytes: true } },
@@ -286,91 +287,13 @@ async function getMessages(req, res, next) {
  */
 async function sendMessage(req, res, next) {
   try {
-    const { content } = req.body
-    if (!content?.trim()) return res.status(400).json({ error: 'content es obligatorio' })
-
+    if (!req.body.content?.trim()) return res.status(400).json({ error: 'content es obligatorio' })
     const conversation = await assertConversation(req)
-    if (!conversation.lastInboundAt || Date.now() - conversation.lastInboundAt.getTime() > SESSION_WINDOW_MS) {
-      return res.status(400).json({
-        error: 'Pasaron más de 24hs desde el último mensaje del contacto — hace falta una plantilla aprobada para reabrir la conversación.',
-        code: 'SESSION_WINDOW_EXPIRED',
-      })
-    }
-
-    // Se responde por el número de la conversación (no "el del workspace").
-    const { account, error } = await sendingAccountFor(conversation)
-    if (error) return res.status(error.status).json(error.body)
-
-    const provider = getProvider(account.provider)
-    const decrypted = decryptAccount(account)
-    let waMessageId
-    try {
-      ;({ waMessageId } = await provider.sendSessionMessage({ account: decrypted, to: conversation.phoneE164, text: content.trim() }))
-    } catch (err) {
-      // El error crudo de axios ("Request failed with status code 404") no le
-      // dice nada al usuario — exponemos el detalle real que devuelve Chakra
-      // (si vino) para poder diagnosticar sin tener que ir a los logs.
-      const detail = err.response?.data ? JSON.stringify(err.response.data).slice(0, 300) : err.message
-      console.error('[WhatsApp] Error enviando mensaje vía', account.provider, ':', detail)
-      return res.status(502).json({ error: `No se pudo enviar el mensaje por WhatsApp: ${detail}`, code: 'WHATSAPP_SEND_FAILED' })
-    }
-
-    const agentId = requestAgentId(req)
-    const message = await prisma.whatsappMessage.create({
-      data: {
-        workspaceId: req.workspace.id,
-        conversationId: conversation.id,
-        direction: 'out',
-        content: content.trim(),
-        waMessageId: waMessageId || `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        senderType: 'user',
-        senderUserId: req.user.userId,
-        senderAgentId: agentId,
-        senderAgentName: requestAgentName(req),
-        status: 'sent',
-      },
-      include: { senderUser: { select: { id: true, name: true, avatar: true } }, senderAgent: AGENT_SELECT },
+    const message = await sendTextMessage({
+      workspaceId: req.workspace.id, projectId: scopeProjectId(req), conversation, content: req.body.content, actor: actorFromReq(req),
     })
-
-    // Ya se contestó: se cancela cualquier respuesta del bot en espera.
-    await prisma.whatsappConversation.update({
-      where: { id: conversation.id },
-      data: {
-        lastMessageAt: new Date(), botReplyDueAt: null,
-        ...(agentId ? { botEnabled: false, agentControlId: agentId, agentControlName: message.senderAgentName, botStoppedReason: 'agent', botNote: null } : {}),
-      },
-    })
-    // Responder es haberla visto, para todo el equipo. Un agente no: que el
-    // agente haya respondido no significa que una persona la haya leído.
-    if (!agentId) await markConversationRead(conversation.id, message.id)
-
-    const projectId = scopeProjectId(req)
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:message', { conversationId: conversation.id, projectId, messageId: message.id })
-    if (agentId) {
-      emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: conversation.id, projectId, botEnabled: false, agentControl: message.senderAgent, agentControlName: message.senderAgentName, botStoppedReason: 'agent', botNote: null })
-    } else {
-      // Con "retirarse cuando responde una persona", el bot deja la conversación.
-      await stopBotOnHumanReply({ workspaceId: req.workspace.id, projectId, conversationId: conversation.id, reason: 'human_reply' })
-    }
-
-    // Entrada liviana en el timeline del lead (best-effort, ver notifyInboundMessage
-    // en whatsapp.webhook.js — misma idea, dirección "out"). Solo Ventas tiene leads.
-    if (conversation.contactId && isSalesScope(projectId)) {
-      const lead = await prisma.lead.findFirst({
-        where: { workspaceId: req.workspace.id, primaryContactId: conversation.contactId, status: { in: ACTIVE_LEAD_STATUS_KEYS } },
-        select: { id: true },
-      })
-      if (lead) {
-        const via = agentId ? ` (vía su agente «${formatAgentName(message.senderAgent ?? { id: agentId }, message.senderAgentName)}»)` : ''
-        await logLeadEvent({
-          workspaceId: req.workspace.id, leadId: lead.id, userId: req.user.userId, type: 'whatsapp_message',
-          content: `respondió por WhatsApp${via}: "${content.trim().slice(0, 120)}"`,
-        })
-      }
-    }
-
     res.status(201).json(message)
-  } catch (err) { next(err) }
+  } catch (err) { sendActionError(res, next, err) }
 }
 
 // Meta no entrega una reacción a un mensaje de más de 30 días.
@@ -776,8 +699,6 @@ async function markUnread(req, res, next) {
   } catch (err) { next(err) }
 }
 
-const MAX_BOT_NOTE_LENGTH = 500
-
 /**
  * PATCH /api/whatsapp/conversations/:id/bot  { botEnabled, agentId?, botNote?, replyNow? }
  * "Tomar el control" / "Devolver al bot" de una conversación puntual —
@@ -808,71 +729,16 @@ async function toggleConversationBot(req, res, next) {
   try {
     const conversation = await assertConversation(req)
     const botEnabled = Boolean(req.body.botEnabled)
-    let agentId = requestAgentId(req)
-    // Vía MCP, con el nombre que declaró el agente; asignada desde la app, sin nombre
-    // (la persona elige el token, no uno de los agentes que lo comparten).
-    const agentControlName = agentId ? requestAgentName(req) : null
-    if (!agentId && !botEnabled && req.body.agentId != null) {
-      agentId = await assertOwnAgent(req.body.agentId, req.user.userId, req.workspace.id)
-    }
-    const botNote = botEnabled ? (String(req.body.botNote || '').trim().slice(0, MAX_BOT_NOTE_LENGTH) || null) : null
-    const updated = await prisma.whatsappConversation.update({
-      where: { id: conversation.id },
-      data: {
-        botEnabled,
-        agentControlId: !botEnabled && agentId ? agentId : null,
-        agentControlName: !botEnabled && agentId ? agentControlName : null,
-        botNote,
-        ...(botEnabled
-          ? { botDelegatedAt: new Date(), botStoppedReason: null }
-          : { botReplyDueAt: null, botStoppedReason: agentId ? 'agent' : 'manual' }),
-      },
-      include: { agentControl: AGENT_SELECT },
-    })
-
-    let replying = false
-    if (botEnabled && req.body.replyNow && !updated.isBlocked) {
-      replying = await replyNowIfPending(req.workspace.id, scopeProjectId(req), updated)
-    }
-
-    const payload = {
-      botEnabled: updated.botEnabled, agentControl: updated.agentControl, agentControlName: updated.agentControlName,
-      botStoppedReason: updated.botStoppedReason, botNote: updated.botNote,
-    }
-    emitTo(`workspace:${req.workspace.id}`, 'whatsapp:bot', { conversationId: updated.id, projectId: scopeProjectId(req), ...payload })
-    res.json({ id: updated.id, ...payload, replying })
-  } catch (err) { next(err) }
-}
-
-/**
- * "Responder ahora" al devolverle la conversación al bot: solo si el bot del
- * workspace está prendido, el último mensaje es del contacto y la ventana de
- * 24 h sigue abierta. La respuesta se genera en segundo plano (tarda unos
- * segundos) y llega por el mismo evento `whatsapp:message` de siempre.
- */
-async function replyNowIfPending(workspaceId, projectId, conversation) {
-  const sessionOpen = conversation.lastInboundAt && Date.now() - conversation.lastInboundAt.getTime() <= SESSION_WINDOW_MS
-  if (!sessionOpen) return false
-  const [config, last, sending] = await Promise.all([
-    findBotConfig(workspaceId, projectId, { select: { enabled: true } }),
-    prisma.whatsappMessage.findFirst({
-      where: { conversationId: conversation.id, reactionEmoji: null },
-      orderBy: { id: 'desc' },
-      select: { direction: true },
-    }),
-    sendingAccountFor(conversation),
-  ])
-  const account = sending.account
-  if (!config?.enabled || last?.direction !== 'in' || !account) return false
-  const contact = conversation.contactId && isSalesScope(projectId)
-    ? await prisma.contact.findFirst({ where: { id: conversation.contactId, workspaceId } })
-    : null
-  setImmediate(() => {
-    maybeRespondWithBot({ account, conversation, contact }).catch(err => {
-      console.error('[WhatsApp Bot] Error respondiendo al devolverle la conversación:', err.message)
-    })
-  })
-  return true
+    const actor = actorFromReq(req)
+    // Desde la app, se le puede asignar a uno de los agentes propios.
+    const assignAgentId = actor.type === 'user' && !botEnabled && req.body.agentId != null
+      ? await assertOwnAgent(req.body.agentId, req.user.userId, req.workspace.id)
+      : null
+    res.json(await setConversationBot({
+      workspaceId: req.workspace.id, projectId: scopeProjectId(req), conversation,
+      botEnabled, note: req.body.botNote, replyNow: Boolean(req.body.replyNow), actor, assignAgentId,
+    }))
+  } catch (err) { sendActionError(res, next, err) }
 }
 
 /**

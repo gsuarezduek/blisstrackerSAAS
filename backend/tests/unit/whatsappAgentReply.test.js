@@ -14,7 +14,7 @@ jest.mock('../../src/lib/whatsappProvider', () => ({
 }))
 jest.mock('../../src/lib/socket', () => ({ emitTo: jest.fn() }))
 jest.mock('../../src/lib/whatsappRead', () => ({ markConversationRead: jest.fn(), isConversationUnread: jest.fn(), lastUnreadableMessageIds: jest.fn() }))
-jest.mock('../../src/controllers/whatsapp/_shared', () => ({ assertConversation: jest.fn() }))
+jest.mock('../../src/controllers/whatsapp/_shared', () => ({ ...jest.requireActual('../../src/controllers/whatsapp/_shared'), assertConversation: jest.fn() }))
 jest.mock('../../src/controllers/ventas/_shared', () => ({ logLeadEvent: jest.fn() }))
 
 const prisma = require('../../src/lib/prisma')

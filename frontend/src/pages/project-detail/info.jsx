@@ -114,6 +114,7 @@ export default function InfoTab({
         filesEnabled={data.project.filesEnabled !== false}
         contenidoEnabled={data.project.contenidoEnabled !== false}
         marketingEnabled={data.project.marketingEnabled !== false}
+        whatsappEnabled={data.project.whatsappEnabled === true}
       />
 
       {/* Equipo */}

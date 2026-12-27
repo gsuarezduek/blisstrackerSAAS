@@ -14,4 +14,4 @@
 
 `GET /api/public/client-portal/:slug` (sin auth) — meta pública: proyecto, branding del workspace, informes publicados, briefs, `hasLiveSections`, y **`hasContent`/`pendingApprovalCount`** (booleano + conteo de piezas en estado `aprobacion`, solo si `portal.contentEnabled` **y** el flag `contenido` está grant+sin opt-out para el workspace — nunca expone títulos ni piezas en este endpoint abierto).
 
-
+**WhatsApp del proyecto en el portal:** con `ProjectClientPortal.whatsappEnabled` y los permisos por contacto `whatsappInbox` / `whatsappBot` (opt-in), el cliente atiende la bandeja y entrena el bot del WhatsApp del proyecto desde la sección "WhatsApp" del portal. Llaves, qué puede y qué no, límites y desvíos: "WhatsApp por proyecto — en el portal del cliente" en `whatsapp.md`.

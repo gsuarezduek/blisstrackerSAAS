@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken')
+const { portalWhatsappAccess } = require('../middleware/portalWhatsapp')
 const prisma = require('../lib/prisma')
 const { aggregateReportData } = require('../services/monthlyReport.service')
 const { computeObjectives } = require('../services/marketingObjectives.service')
@@ -57,6 +58,7 @@ function shapePortal(portal, workspaceSlug) {
     showTeam:       portal.showTeam,
     showObjectives: portal.showObjectives,
     showFiles:      portal.showFiles,
+    whatsappEnabled: portal.whatsappEnabled,
     hasBanner:      !!portal.bannerMimeType,
     liveSections:   JSON.parse(portal.liveSections || '[]'),
     contactCount:   portal.contacts?.length ?? 0,
@@ -71,6 +73,8 @@ function shapeContact(c) {
     email:       c.email,
     name:        c.name,
     canApprove:  c.canApprove,
+    whatsappInbox: c.whatsappInbox,
+    whatsappBot:   c.whatsappBot,
     active:      c.active,
     lastLoginAt: c.lastLoginAt,
   }
@@ -135,7 +139,7 @@ async function saveClientPortal(req, res, next) {
       return res.status(403).json({ error: 'No tenés acceso a este proyecto' })
     }
 
-    const { slug, active, contentEnabled, showMeetings, showTeam, showObjectives, showFiles, liveSections, clientEmail, clientName } = req.body || {}
+    const { slug, active, contentEnabled, showMeetings, showTeam, showObjectives, showFiles, whatsappEnabled, liveSections, clientEmail, clientName } = req.body || {}
 
     if (!slug || !SLUG_RE.test(slug)) {
       return res.status(400).json({ error: 'El slug debe tener 3-40 caracteres: minúsculas, números y guiones.' })
@@ -155,6 +159,8 @@ async function saveClientPortal(req, res, next) {
       showTeam:       showTeam === true,
       showObjectives: showObjectives === true,
       showFiles:      showFiles === true,
+      // Ausente (un bundle viejo) no lo apaga: queda lo guardado.
+      ...(whatsappEnabled !== undefined ? { whatsappEnabled: whatsappEnabled === true } : {}),
       liveSections:   JSON.stringify(cleanSections),
     }
 
@@ -307,7 +313,7 @@ async function createContact(req, res, next) {
     const portal = await findPortalOr404(projectId, res)
     if (!portal) return
 
-    const { email, name, canApprove } = req.body || {}
+    const { email, name, canApprove, whatsappInbox, whatsappBot } = req.body || {}
     if (!validEmail(email)) return res.status(400).json({ error: 'Email inválido.' })
 
     try {
@@ -318,6 +324,8 @@ async function createContact(req, res, next) {
           email:      email.trim().toLowerCase(),
           name:       name ? String(name).trim() : null,
           canApprove: canApprove !== false,
+          whatsappInbox: whatsappInbox === true,
+          whatsappBot:   whatsappBot === true,
         },
       })
       res.status(201).json(shapeContact(contact))
@@ -342,11 +350,13 @@ async function updateContact(req, res, next) {
     const contact = await prisma.clientPortalContact.findFirst({ where: { id: Number(req.params.cid), portalId: portal.id } })
     if (!contact) return res.status(404).json({ error: 'Contacto no encontrado' })
 
-    const { name, canApprove, active } = req.body || {}
+    const { name, canApprove, active, whatsappInbox, whatsappBot } = req.body || {}
     const data = {}
     if (name       !== undefined) data.name       = name ? String(name).trim() : null
     if (canApprove !== undefined) data.canApprove = canApprove !== false
     if (active     !== undefined) data.active     = active !== false
+    if (whatsappInbox !== undefined) data.whatsappInbox = whatsappInbox === true
+    if (whatsappBot   !== undefined) data.whatsappBot   = whatsappBot === true
 
     const updated = await prisma.clientPortalContact.update({ where: { id: contact.id }, data })
     res.json(shapeContact(updated))
@@ -577,6 +587,9 @@ async function getPortalData(req, res, next) {
     const viewer = contact
       ? { name: contact.name || null, email: contact.email, canApprove: contact.canApprove !== false }
       : null
+    // WhatsApp del proyecto: solo si el portal, el workspace y el proyecto lo
+    // tienen prendido y este contacto tiene algún permiso (middleware/portalWhatsapp.js).
+    const whatsapp = await portalWhatsappAccess(portal, contact)
 
     res.json({
       viewer,
@@ -612,6 +625,7 @@ async function getPortalData(req, res, next) {
       showObjectives: portal.showObjectives,
       objectives: objectivesResults,
       showFiles: portal.showFiles && project?.filesEnabled !== false,
+      whatsapp,
     })
   } catch (err) { next(err) }
 }

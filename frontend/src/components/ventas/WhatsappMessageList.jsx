@@ -262,6 +262,11 @@ export default function WhatsappMessageList({ messages, loading, loadingMore, ha
                 {out && m.senderType === 'user' && !m.senderAgentId && m.senderUser && (
                   <span className="block text-[10px] font-semibold opacity-75 mb-0.5">{m.senderUser.name}</span>
                 )}
+                {out && m.senderType === 'client' && (
+                  <span className="block text-[10px] font-semibold opacity-75 mb-0.5" title="Lo respondió el cliente desde su portal">
+                    {m.senderPortalContact?.name || m.senderPortalContact?.email || 'Cliente'} (cliente, desde el portal)
+                  </span>
+                )}
                 {out && m.senderType === 'app_echo' && (
                   <span className="block text-[10px] font-semibold uppercase tracking-wide opacity-75 mb-0.5" title="Enviado a mano desde la app/WhatsApp Web del número, no desde BlissTracker">WhatsApp</span>
                 )}

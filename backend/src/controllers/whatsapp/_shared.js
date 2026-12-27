@@ -1,5 +1,6 @@
 const prisma = require('../../lib/prisma')
 const { conversationScopeWhere } = require('../../lib/whatsappScope')
+const { requestAgentId, requestAgentName } = require('../tasks/_shared')
 
 /**
  * La conversación de `:id`, solo si es del ámbito de la ruta (req.waScope, ver
@@ -30,4 +31,22 @@ function assertSalesScope(req) {
   }
 }
 
-module.exports = { assertConversation, assertSalesScope }
+/**
+ * Quién actúa, para los servicios que no dependen de req
+ * (services/whatsappConversationActions.service.js): una persona del equipo o
+ * un agente (MCP) con su dueño.
+ */
+function actorFromReq(req) {
+  const agentId = requestAgentId(req)
+  return agentId === null
+    ? { type: 'user', userId: req.user.userId }
+    : { type: 'agent', userId: req.user.userId, agentId, agentName: requestAgentName(req) }
+}
+
+/** Un error de servicio con `status` + `body` se responde tal cual; el resto sigue. */
+function sendActionError(res, next, err) {
+  if (err?.body && err.status) return res.status(err.status).json(err.body)
+  return next(err)
+}
+
+module.exports = { assertConversation, assertSalesScope, actorFromReq, sendActionError }

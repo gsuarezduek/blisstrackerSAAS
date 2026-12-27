@@ -170,8 +170,8 @@ GET    /api/projects/:id/client-portal                       # config del portal
 PUT    /api/projects/:id/client-portal                       # upsert: slug, active, contentEnabled, liveSections
 DELETE /api/projects/:id/client-portal                        # elimina el portal (corta el acceso del cliente)
 GET    /api/projects/:id/client-portal/contacts               # lista contactos autorizados
-POST   /api/projects/:id/client-portal/contacts               # agrega contacto { email, name?, canApprove? }
-PATCH  /api/projects/:id/client-portal/contacts/:cid          # { name?, canApprove?, active? }
+POST   /api/projects/:id/client-portal/contacts               # agrega contacto { email, name?, canApprove?, whatsappInbox?, whatsappBot? }
+PATCH  /api/projects/:id/client-portal/contacts/:cid          # { name?, canApprove?, active?, whatsappInbox?, whatsappBot? }
 DELETE /api/projects/:id/client-portal/contacts/:cid
 GET    /api/projects/:id/meetings                            # lista reuniones + miembros (cualquier miembro del workspace)
 POST   /api/projects/:id/meetings                            # crea reunión (date?, type?) — admin/owner o miembro del proyecto
@@ -795,6 +795,19 @@ GET    /api/public/client-portal/:slug/files[?parentId=]           # lista carpe
 GET    /api/public/client-portal/:slug/files/search?q=             # buscador global del proyecto (solo lectura)
 GET    /api/public/client-portal/:slug/files/:fileId/signed-url[?inline=1]  # URL firmada de R2, vida corta (descarga del navegador / streaming de video con Range)
 GET    /api/public/client-portal/:slug/files/:fileId/download[?inline=1]  # proxy a R2 — el portal ya no lo usa (todo va por signed-url), se mantiene por compatibilidad
+# WhatsApp del proyecto en el portal (clientPortalAuth + requirePortalWhatsapp; ver whatsapp.md)
+GET    /api/public/client-portal/:slug/whatsapp                         # { canInbox, canBot } del contacto
+GET    /api/public/client-portal/:slug/whatsapp/conversations           # bandeja (permiso whatsappInbox)
+GET    /api/public/client-portal/:slug/whatsapp/conversations/:id/messages
+POST   /api/public/client-portal/:slug/whatsapp/conversations/:id/messages  # { content } — texto, ventana de 24 h
+PATCH  /api/public/client-portal/:slug/whatsapp/conversations/:id/bot   # { botEnabled, note? } — atenderla / devolver al bot
+GET    /api/public/client-portal/:slug/whatsapp/bot                     # campos editables + estado/modelo/tope en lectura (permiso whatsappBot)
+PUT    /api/public/client-portal/:slug/whatsapp/bot                     # solo PORTAL_EDITABLE_FIELDS
+POST   /api/public/client-portal/:slug/whatsapp/bot/test                # playground: 20/contacto y 50/proyecto por 24 h → 429
+GET    /api/public/client-portal/:slug/whatsapp/bot/usage               # gasto del mes
+GET    /api/public/client-portal/:slug/whatsapp/bot/documents
+POST   /api/public/client-portal/:slug/whatsapp/bot/documents           # multipart `file`
+DELETE /api/public/client-portal/:slug/whatsapp/bot/documents/:docId
 GET    /api/public/content-asset/:publicId                         # sin auth — asset de una pieza, servido por publicId no adivinable
 
 # Documentos legales — acceso público (sin auth)

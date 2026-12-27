@@ -431,6 +431,38 @@ describe('Portal de cliente — contactos (ABM)', () => {
     expect(prisma.clientPortalContact.update).toHaveBeenCalledWith({ where: { id: 1 }, data: { active: false } })
   })
 
+  it('POST guarda los permisos de WhatsApp (opt-in: sin mandarlos quedan en false)', async () => {
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
+    prisma.clientPortalContact.create.mockResolvedValue(makeContact({ whatsappInbox: true, whatsappBot: false }))
+
+    const res = await request(app)
+      .post(BASE)
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send({ email: 'cliente@example.com', whatsappInbox: true })
+
+    expect(res.status).toBe(201)
+    expect(prisma.clientPortalContact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ whatsappInbox: true, whatsappBot: false }),
+    }))
+    expect(res.body.whatsappInbox).toBe(true)
+  })
+
+  it('PATCH cambia solo el permiso de WhatsApp que se manda', async () => {
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
+    prisma.clientPortalContact.findFirst.mockResolvedValue(makeContact())
+    prisma.clientPortalContact.update.mockResolvedValue(makeContact({ whatsappBot: true }))
+
+    const res = await request(app)
+      .patch(`${BASE}/1`)
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send({ whatsappBot: true })
+
+    expect(res.status).toBe(200)
+    expect(prisma.clientPortalContact.update).toHaveBeenCalledWith({ where: { id: 1 }, data: { whatsappBot: true } })
+  })
+
   it('PATCH 404 si el contacto no es de este portal', async () => {
     prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
     prisma.clientPortalContact.findFirst.mockResolvedValue(null)

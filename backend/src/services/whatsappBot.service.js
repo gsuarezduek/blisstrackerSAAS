@@ -433,14 +433,15 @@ async function notifyEscalation({ workspaceId, projectId = null, contact, conver
 }
 
 // true si alguien del equipo ya mandó un mensaje en esta conversación: desde la
-// app (`user`, incluidos los agentes) o desde el celular (`app_echo`). Ni el bot
+// app (`user`, incluidos los agentes), desde el celular (`app_echo`) o desde el
+// portal del cliente (`client`). Ni el bot
 // ni el motor de reglas (`system`) cuentan. Si la conversación se le devolvió
 // al bot (`botDelegatedAt`), solo cuenta lo posterior: lo anterior ya lo vio
 // quien se la delegó.
 async function humanAlreadyReplied(conversationId, since = null) {
   const count = await prisma.whatsappMessage.count({
     where: {
-      conversationId, senderType: { in: ['user', 'app_echo'] }, reactionEmoji: null,
+      conversationId, senderType: { in: ['user', 'app_echo', 'client'] }, reactionEmoji: null,
       ...(since ? { createdAt: { gt: since } } : {}),
     },
   })

@@ -16,6 +16,7 @@ const SYSTEM_TYPES = {
   CONTENT_COPY_EDITED: 'content_copy_edited',
   BRIEF_COMPLETED: 'brief_completed',
   MEETING_HELD: 'meeting_held',
+  WHATSAPP_BOT_EDITED: 'whatsapp_bot_edited',
 }
 
 // Publica un mensaje del sistema (ChatMessage.authorId=null) en el canal de chat del
