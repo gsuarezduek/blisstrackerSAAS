@@ -54,6 +54,10 @@ function transport(creds) {
 function classify(err) {
   const code = Number(err?.responseCode) || 0
   if (err?.code === 'EAUTH') return { retryable: false, fatal: true }
+  // Dirección que nodemailer (desde la v11) se niega a armar: falla ese mensaje y
+  // nada más. Sin esto caía en "conexión caída" y una sola dirección rara cortaba
+  // el lote y lo reintentaba para siempre.
+  if (err?.code === 'EENVELOPE') return { retryable: false, fatal: false }
   if (code >= 500) return { retryable: false, fatal: false }
   if (code >= 400) return { retryable: true, fatal: false }
   // ECONNECTION, ETIMEDOUT, ESOCKET, EDNS…: el servidor no responde, el resto del

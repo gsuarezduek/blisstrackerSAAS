@@ -49,7 +49,7 @@ Email marketing **por proyecto**: cada cliente tiene su remitente, sus bases de 
   - Permisos IAM mínimos: `ses:SendEmail`, `ses:GetAccount`, `ses:GetEmailIdentity`.
   - Los rebotes llegan por **SNS** (ver "Webhook de SES" abajo), que la persona configura en AWS siguiendo los pasos de la pantalla.
 - **SMTP:**
-  - Usa `nodemailer` con pool.
+  - Usa `nodemailer` (v11) con pool. Desde la v11, nodemailer no arma un mensaje con una dirección mal formada (texto después de la dirección, dos en una, comillas alrededor) y falla con `EENVELOPE` antes de conectar: `classify` lo trata como falla permanente de ESE mensaje, no como caída de conexión que corta el lote.
   - **SSRF:** `assertPublicSmtpHost` rechaza hosts locales, IPs privadas y dominios que resuelven a una privada. Solo acepta los puertos 25/465/587/2525. Se valida al guardar y antes de cada lote, porque el DNS puede cambiar.
   - **No hay rebotes asincrónicos**, solo los rechazos sincrónicos del servidor, y la UI lo avisa.
 - **Errores:**

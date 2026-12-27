@@ -80,6 +80,16 @@ describe('smtp.classify', () => {
     expect(smtp.classify({ code: 'EAUTH', responseCode: 535 })).toMatchObject({ fatal: true })
     expect(smtp.classify({ code: 'ECONNECTION' })).toMatchObject({ retryable: true, abort: true })
   })
+
+  it('una dirección que nodemailer rechaza (EENVELOPE) falla solo ese mensaje, sin cortar el lote', async () => {
+    expect(smtp.classify({ code: 'EENVELOPE' })).toEqual({ retryable: false, fatal: false })
+    // Con nodemailer real: la dirección se rechaza antes de conectar.
+    const nodemailer = jest.requireActual('nodemailer')
+    const t = nodemailer.createTransport({ host: '127.0.0.1', port: 1, connectionTimeout: 200 })
+    const err = await t.sendMail({ from: '"Bliss" <f@example.com>', to: 'a@b.com texto', subject: 's', text: 't' }).catch(e => e)
+    expect(err.code).toBe('EENVELOPE')
+    expect(smtp.classify(err).abort).toBeUndefined()
+  })
 })
 
 describe('smtp.assertPublicSmtpHost', () => {
