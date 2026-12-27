@@ -24,7 +24,7 @@ export default function GamificationFab() {
   const [tab, setTab] = useState(0)          // juego seleccionado cuando hay varios
   const [pendingGameId, setPendingGameId] = useState(null) // abierto desde una notificación
 
-  // Al clickear una notificación de "nuevo juego" (NotificationBell) o el ícono del dock.
+  // Al clickear una notificación de "nuevo juego" (NotificationsPanel) o el ícono del dock.
   //
   // En DESKTOP navega a la página; el panel queda para mobile, que es donde el botón
   // flotante sigue existiendo (FloatingDock lo oculta desde lg). El breakpoint se

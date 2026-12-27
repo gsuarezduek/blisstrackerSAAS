@@ -46,8 +46,8 @@ async function mentionableUsers(workspaceId, project = null) {
   return wsMembers.map(m => m.user)
 }
 
-// Destinatarios de una notificación sobre el ciclo de vida de una tarea (completar,
-// bloquear, desbloquear): miembros del proyecto + seguidores (TaskFollow) + quien la
+// Destinatarios de una notificación sobre el ciclo de vida de una tarea (bloquear,
+// desbloquear): miembros del proyecto + seguidores (TaskFollow) + quien la
 // delegó (createdById), aunque no sea miembro del proyecto. Sin duplicar, sin el actor.
 async function taskLifecycleRecipients(task, actorId) {
   const members = await prisma.projectMember.findMany({
@@ -64,10 +64,10 @@ async function taskLifecycleRecipients(task, actorId) {
   return recipients
 }
 
-// Destinatarios del aviso "empezó la tarea": solo quienes la siguen (TaskFollow) y
-// quien la delegó — no todo el equipo del proyecto, que llenaría la campana con cada
-// tarea que alguien arranca. Sin duplicar, sin el actor.
-async function taskStartedRecipients(task, actorId) {
+// Destinatarios de "empezó" y "completó": solo quienes la siguen (TaskFollow) y quien la
+// delegó — no todo el equipo del proyecto, que llenaría las notificaciones con cada tarea
+// que alguien arranca o cierra (para eso está Actividad). Sin duplicar, sin el actor.
+async function taskProgressRecipients(task, actorId) {
   const followers = await prisma.taskFollow.findMany({
     where: { taskId: task.id, userId: { not: actorId } },
     select: { userId: true },
@@ -431,7 +431,7 @@ async function startTask(req, res, next) {
     // Aviso a seguidores y a quien la delegó. Solo al iniciar (no al reanudar, que
     // avisaría en cada pausa/retomo). Las tareas de agente no avisan, igual que al completar.
     if (!task.isAgentTask) {
-      const recipients = await taskStartedRecipients(task, userId)
+      const recipients = await taskProgressRecipients(task, userId)
       if (recipients.size > 0) {
         const desc = task.description.length > 60 ? task.description.slice(0, 57) + '...' : task.description
         const message = `empezó "${desc}"`
@@ -629,7 +629,7 @@ async function completeTask(req, res, next) {
 
     // Lo que completa un agente no genera aviso: es trabajo de su dueño, que ya lo ve
     // en la pestaña "Agentes" — un agente que cierra 20 tareas por día llenaría la campana.
-    const recipients = task.isAgentTask ? new Set() : await taskLifecycleRecipients(task, userId)
+    const recipients = task.isAgentTask ? new Set() : await taskProgressRecipients(task, userId)
     if (recipients.size > 0) {
       const desc = task.description.length > 60 ? task.description.slice(0, 57) + '...' : task.description
       const message = `completó "${desc}"`

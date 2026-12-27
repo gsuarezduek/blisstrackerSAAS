@@ -14,7 +14,7 @@ import { connectSocket } from '../lib/socket'
 //
 // Cadencias: TTL 60s (una navegación después de un rato de inactividad trae dato
 // fresco) y polling cada 120s, que es la cadencia ya establecida en la app para
-// frescura de fondo (`NotificationBell`, el `/workspaces/mine` de Navbar). Una
+// frescura de fondo (`useNotifications`, el `/workspaces/mine` de Navbar). Una
 // solicitud de vacaciones o una factura vencida no son eventos de tiempo real; lo que
 // sí lo es — un mensaje de WhatsApp entrante — llega por socket.
 //

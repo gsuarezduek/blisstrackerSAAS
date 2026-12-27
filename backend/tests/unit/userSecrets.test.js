@@ -5,7 +5,10 @@
  * necesita los pide con `omit: WITH_SECRETS`; si se olvida, todo tiene que FALLAR
  * CERRADO: un totpSecret ausente leído como "sin 2FA" saltearía el segundo factor.
  */
-jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(function PrismaClient(opts) { this.opts = opts }) }))
+jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(function PrismaClient(opts) {
+  this.opts = opts
+  this.$extends = () => this // lib/prisma.js le suma lib/notificationEmitter.js
+}) }))
 
 const bcrypt = require('bcryptjs')
 const { WITH_SECRETS, checkPassword, assertLoaded } = require('../../src/lib/userSecrets')

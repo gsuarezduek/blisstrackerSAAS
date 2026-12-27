@@ -679,16 +679,19 @@ describe('avisos de tareas de agente', () => {
     expect(prisma.projectMember.findMany).not.toHaveBeenCalled()
   })
 
-  it('completar una tarea humana sigue notificando al equipo', async () => {
-    prisma.task.findFirst.mockResolvedValueOnce(makeTask({ status: 'IN_PROGRESS' }))
-    prisma.task.update.mockResolvedValue(makeTask({ status: 'COMPLETED' }))
+  it('completar una tarea humana avisa a quien la sigue o la delegó, no al equipo del proyecto', async () => {
+    prisma.taskFollow.findMany.mockResolvedValueOnce([{ userId: 5 }])
+    prisma.task.findFirst.mockResolvedValueOnce(makeTask({ createdById: 8 }))
+    prisma.task.update.mockResolvedValueOnce(makeTask({ status: 'COMPLETED', createdById: 8 }))
 
     await request(app)
-      .patch('/api/tasks/1/complete')
+      .patch('/api/tasks/10/complete')
       .set('Authorization', authHeader())
       .set('X-Workspace', WORKSPACE_SLUG)
 
-    expect(prisma.notification.createMany).toHaveBeenCalled()
+    expect(prisma.projectMember.findMany).not.toHaveBeenCalled()
+    const { data } = prisma.notification.createMany.mock.calls[0][0]
+    expect(data.map(n => [n.userId, n.type]).sort()).toEqual([[5, 'COMPLETED'], [8, 'COMPLETED']])
   })
 
   it('completar una tarea la deja como novedad para el agente que la creó (también si se recompleta)', async () => {

@@ -236,7 +236,7 @@ DELETE /api/admin/rrhh/one-on-ones/:id
 PATCH  /api/admin/rrhh/one-on-ones/:id/agreements/:agreementId   # tildar un acuerdo
 GET    /api/admin/rrhh/attendance               # ?month=YYYY-MM — asistencia del mes por persona (presencia, licencias, ausencias, tardanzas, hora promedio de llegada, horas disponibles) + resumen. Reusa getAttendanceStats de Productividad; alimenta RRHH → Tiempo y asistencia
 
-GET    /api/notifications
+GET    /api/notifications                                # array con bucket ('action'|'info') y urgent; ver plataforma.md
 POST   /api/notifications/read-all
 
 # Avisos de la barra lateral — un solo request para todos los módulos.

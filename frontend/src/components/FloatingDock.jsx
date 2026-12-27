@@ -12,7 +12,7 @@ import { Icon } from './ui/Icon'
 // nueva tarea, chat y gamification. No absorbe la lógica de cada uno — solo decide
 // cuándo mostrar el trigger + badge, y dispara la MISMA señal (`window` CustomEvent)
 // que ya escuchan esos componentes para abrirse, así los deep-links externos
-// (NotificationBell.jsx, ProjectDetail.jsx → bliss:open-chat/bliss:open-game)
+// (NotificationsPanel.jsx, ProjectDetail.jsx → bliss:open-chat/bliss:open-game)
 // siguen funcionando sin ningún cambio.
 //
 // Desde lg la barra lateral (Navbar.jsx) ya tiene Nueva tarea, Chat y Juegos, así

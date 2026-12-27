@@ -1,9 +1,9 @@
-import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import {
   Search, Plus, ChevronsUpDown, ChevronDown, StickyNote, BookOpen, Moon, Sun,
   PanelLeftClose, PanelLeftOpen, Ellipsis, User, Settings, CreditCard, Eye, Lock,
-  Building2, LogOut, Menu, X, Star, Check,
+  Building2, LogOut, Menu, X, Star, Check, Bell,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useWorkspace } from '../context/WorkspaceContext'
@@ -14,9 +14,10 @@ import { useFeatureFlag } from '../hooks/useFeatureFlag'
 import useActiveGames from '../hooks/useActiveGames'
 import useStarredProjects from '../hooks/useStarredProjects'
 import useNavCounts from '../hooks/useNavCounts'
+import useNotifications from '../hooks/useNotifications'
 import { buildNavBlocks } from '../lib/navCatalog'
 import FloatingDock from './FloatingDock'
-import NotificationBell from './NotificationBell'
+import NotificationsPanel from './notifications/NotificationsPanel'
 import BlissLogo from './BlissLogo'
 import AnnouncementBanner from './AnnouncementBanner'
 import EmailVerifiedBanner from './EmailVerifiedBanner'
@@ -98,7 +99,9 @@ function NavItem({ item, active, collapsed, onNavigate }) {
         : <Icon as={item.icon} size={17} className={iconTone} />}
       {!collapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
       {!collapsed && <Trailing item={item} />}
-      {collapsed && hasAttention(item) && (
+      {collapsed && item.countCollapsed && item.badge?.n > 0 ? (
+        <span className="absolute -top-0.5 -right-1"><Badge n={item.badge.n} /></span>
+      ) : collapsed && hasAttention(item) && (
         <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-800" />
       )}
     </>
@@ -114,7 +117,7 @@ function NavItem({ item, active, collapsed, onNavigate }) {
     )
   }
   return (
-    <button type="button" title={title} onClick={() => { onNavigate?.(); item.onClick?.() }}
+    <button type="button" title={title} aria-expanded={item.expanded} onClick={() => { onNavigate?.(); item.onClick?.() }}
       className={`${base} ${layout} ${tone}`}>
       {content}
     </button>
@@ -189,6 +192,7 @@ export default function Navbar() {
   const games    = useActiveGames()
   const starred  = useStarredProjects()
   const counts   = useNavCounts()
+  const notifications = useNotifications()
 
   const [otherWorkspaces, setOtherWorkspaces] = useState([])
   const [switchLoading, setSwitchLoading]     = useState(null)
@@ -197,6 +201,9 @@ export default function Navbar() {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [wsMenuOpen, setWsMenuOpen]     = useState(false)
   const [mobileOpen, setMobileOpen]     = useState(false)
+  const [notifOpen, setNotifOpen]       = useState(false)
+  const closeNotif = useCallback(() => setNotifOpen(false), [])
+  const notifBtnRef = useRef(null)
 
   const userMenuRef = useRef(null)
   const wsMenuRef   = useRef(null)
@@ -237,6 +244,11 @@ export default function Navbar() {
 
   function toggleCollapsed() {
     setCollapsed(c => { writeFlag(LS_COLLAPSED, !c); return !c })
+    setUserMenuOpen(false)
+    setWsMenuOpen(false)
+  }
+  function toggleNotif() {
+    setNotifOpen(o => !o)
     setUserMenuOpen(false)
     setWsMenuOpen(false)
   }
@@ -492,6 +504,19 @@ export default function Navbar() {
           </button>
         </div>
 
+        {/* Notificaciones: arriba de todo y fuera del scroll, siempre a la vista */}
+        <div ref={notifBtnRef} className={`pb-1 ${collapsed ? 'px-0' : 'px-2'}`}>
+          <NavItem
+            item={{
+              key: 'notifications', label: 'Notificaciones', icon: Bell, countCollapsed: true, onClick: toggleNotif, expanded: notifOpen,
+              // Número solo por lo que espera algo de la persona; lo informativo, un punto gris.
+              badge: notifications.count > 0 ? { n: notifications.count } : notifications.hasInfo && !collapsed ? { dot: true } : null,
+            }}
+            active={notifOpen}
+            collapsed={collapsed}
+          />
+        </div>
+
         {/* Ítems */}
         <nav className={`flex-1 overflow-y-auto overflow-x-hidden pb-3 ${collapsed ? 'px-0' : 'px-2'}`}>
           {renderNavBlocks({ collapsed })}
@@ -500,10 +525,6 @@ export default function Navbar() {
         {/* Herramientas + persona */}
         <div className="border-t border-gray-200 dark:border-gray-700 px-2 pt-2 pb-2.5">
           <div className={`flex items-center gap-0.5 pb-2 ${collapsed ? 'flex-col' : 'px-1'}`}>
-            <NotificationBell
-              buttonClassName={toolBtn}
-              panelClassName={`fixed bottom-3 w-80 ${collapsed ? 'left-[4.5rem]' : 'left-[16.5rem]'}`}
-            />
             {notesEnabled && (
               <button type="button" onClick={emit('bliss:toggle-notes')} className={toolBtn} title="Pizarra de notas (Ctrl/Cmd+B)">
                 <Icon as={StickyNote} size={18} />
@@ -578,7 +599,11 @@ export default function Navbar() {
             <button type="button" onClick={emit('bliss:open-palette')} className="p-1.5 text-gray-500 dark:text-gray-400" title="Buscar">
               <Icon as={Search} size={20} />
             </button>
-            <NotificationBell />
+            <button type="button" onClick={toggleNotif} aria-expanded={notifOpen} className="relative p-1.5 text-gray-500 dark:text-gray-400"
+              title="Notificaciones" aria-label={notifications.count > 0 ? `Notificaciones, ${notifications.count} para vos` : 'Notificaciones'}>
+              <Icon as={Bell} size={20} />
+              {notifications.count > 0 && <span className="absolute -top-0.5 -right-1"><Badge n={notifications.count} /></span>}
+            </button>
             <button type="button" onClick={toggleTheme} className="p-1.5 text-gray-500 dark:text-gray-400" title={dark ? 'Modo claro' : 'Modo oscuro'}>
               <Icon as={dark ? Sun : Moon} size={20} />
             </button>
@@ -619,6 +644,17 @@ export default function Navbar() {
 
       {/* Pizarra de notas — entre la navegación y el contenido */}
       {user && <NotesBoard />}
+
+      {/* z-50: tiene que tapar los banners (z-40). Los modales también son z-50, pero vienen
+          después en el DOM y quedan encima. */}
+      {notifOpen && (
+        <NotificationsPanel
+          {...notifications}
+          onClose={closeNotif}
+          triggerRef={notifBtnRef}
+          className={`left-0 right-0 lg:right-auto lg:w-[26rem] ${collapsed ? 'lg:left-16' : 'lg:left-64'}`}
+        />
+      )}
     </>
   )
 }
