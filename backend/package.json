@@ -8,6 +8,7 @@
     "start": "prisma generate && prisma migrate deploy && node prisma/seeds/seedAvatarsIfEmpty.js && node src/index.js",
     "test": "jest",
     "test:watch": "jest --watch",
+    "test:db": "jest -c jest.db.config.js --forceExit",
     "test:coverage": "jest --coverage",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",

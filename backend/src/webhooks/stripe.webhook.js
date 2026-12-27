@@ -405,4 +405,5 @@ async function processEvent(event) {
   }
 }
 
-module.exports = { handleWebhook, invoiceSubscriptionId, subscriptionRole }
+// _test: la suite contra Postgres real (tests/db) prueba el reclamo con pedidos simultáneos.
+module.exports = { handleWebhook, invoiceSubscriptionId, subscriptionRole, _test: { claimEvent, markProcessed } }

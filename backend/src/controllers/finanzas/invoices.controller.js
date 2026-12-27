@@ -851,9 +851,11 @@ async function sendEmail(req, res, next) {
   } catch (err) { next(err) }
 }
 
+// _test: la suite contra Postgres real (tests/db) prueba la idempotencia con pedidos simultáneos.
 module.exports = {
   listInvoices, createInvoice, updateInvoice, deleteInvoice, restoreInvoice,
   createCreditNote, createDebitNote, reconcile, getByIdempotencyKey,
   presignAttachment, confirmAttachment, deleteAttachment, downloadAttachment, downloadZip, listExports, getExport, downloadExport, sendEmail,
+  _test: { reserveEmission },
   INVOICE_INCLUDE, shapeInvoice,
 }
