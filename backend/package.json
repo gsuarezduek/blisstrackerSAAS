@@ -61,7 +61,7 @@
     "node-ical": "^0.27.5",
     "nodemailer": "^11.4.0",
     "openai": "^7.28.0",
-    "otplib": "^12.0.1",
+    "otplib": "^13.6.0",
     "pdf-parse": "^2.4.5",
     "puppeteer-core": "^26.3.0",
     "qrcode": "1.5.4",
