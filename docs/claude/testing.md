@@ -9,7 +9,7 @@ backend/
     setup.js          ← define JWT_SECRET, NODE_ENV, RESEND_API_KEY (dummy) para evitar que email.service.js falle al importarse
     unit/
       auth.middleware.test.js
-      notificationCatalog.test.js         # pestaña y urgencia por tipo: los tipos existen en el enum, uno sin clasificar no se esconde, bloqueo urgente solo si sigue y le toca, resumen de vencimientos vencido, una emisión por persona
+      notificationCatalog.test.js         # pestaña y urgencia por tipo: los tipos existen en el enum, uno sin clasificar no se esconde, bloqueo urgente solo si sigue y le toca, resumen de vencimientos vencido, qué acción se ofrece y cuáles se quedan hasta resolverse, una emisión por persona
       jobRuns.test.js                     # registro de la cadena mensual: período en ART, lo hecho se saltea, lo fallido se reintenta hasta el tope, un proyecto que falla deja el paso pendiente y la recuperación corre solo ese, uno que falla siempre no la deja pendiente para siempre, y una corrida cortada por un deploy se retoma sin repetir ni perder proyectos
       staleJobs.test.js                   # trabajos colgados: pasa a error lo que no tuvo novedad en 30 min (por updatedAt; PageSpeed por createdAt, refresco masivo por startedAt con 3 h y finishedAt), cada modelo con su estado de error, un modelo que falla no frena a los demás
       financeExport.test.js               # zip de facturas en segundo plano: zip real subido a R2 con vencimiento a 24 h y aviso a quien lo pidió, progreso por factura, salteadas sin PDF, sin nada para bajar → fallido con el motivo, error inesperado sin filtrar detalles, purga de vencidos, POST 202, 413 con más de 200, el zip de otra persona da 404, descarga 409/410/URL firmada
@@ -120,7 +120,7 @@ backend/
       workedMinutesRule.test.js           # minutos trabajados (taskMins): override, sesiones con tope de 10 h salvo revisadas, sesión abierta solo si está en curso, lo completado antes del 1/12/2026 y lo sin sesiones con la fórmula vieja — mismos casos que frontend utils/workedMinutes.test.js
       workedMinutesScripts.test.js        # scripts de la auditoría: resumen del cierre de sesiones colgadas (qué cambia métricas y qué es de un mes cerrado) y la comparación vieja/nueva por persona y proyecto (tarea de varios días 8 h → 18 h, tope de 10 h salvo revisada, último mes cerrado en hora de BA)
     integration/
-      notificationsList.test.js           # GET /notifications: lo pendiente con límite propio, completadas solo delegadas o seguidas, bucket/urgent/orden
+      notificationsList.test.js           # GET /notifications: lo pendiente con límite propio, completadas solo delegadas o seguidas, bucket/urgent/orden, lo resuelto llega leído, comentario oculto en proyecto privado, contexto de solicitudes; POST /unread y closeNotifications
       gamification.controller.test.js    # crear/reordenar/votación a ciegas en /active, caché de rankings (dos pedidos = un cálculo, el voto invalida) y `gamification:changed` (cerrar y lanzar avisan, un borrador editado no)
       contentComments.test.js             # hilo de una pieza (equipo): lista mezclada + clientRecipients (vacío sin portal/Contenido, todos los contactos o solo los que participaron), responder al cliente exige portal y contactos activos, menciones, borrado
       contentPortal.controller.test.js    # portal → Contenido: gating, fuga de comentarios internos, aprobar/pedir cambios, comentario suelto del cliente y su aviso in-app (CONTENT_CLIENT_COMMENT) al equipo, la responsable y quien ya le respondió
@@ -209,7 +209,7 @@ frontend/
       linkify.test.jsx
       webTabDates.test.js                 # getDateParams, formatDateLabel, currentMonthStr, prevMonthStr
     lib/
-      notificationDisplay.test.js       # a dónde lleva cada notificación, secciones por urgencia/día y por proyecto, cuáles se abren como tarea
+      notificationDisplay.test.js       # a dónde lleva cada notificación, secciones por urgencia/día y por proyecto, cuáles se abren como tarea, agrupado por tarea, etiquetas de los botones
       agentFolders.test.js              # Preferencias → Agentes IA: groupAgents (Sin carpeta al final, archivadas y revocados aparte, carpeta desaparecida no esconde al agente, búsqueda), linkableProjects (activos, visibles, donde estoy, sin otra carpeta mía vinculada) y el aviso de salida del equipo
       backdropClickGuard.test.jsx       # modales: seleccionar texto adentro y soltar sobre el fondo (o al revés) no cierra; un clic normal en el fondo sí; clics dentro del panel, elementos que no son fondo y clics sintéticos pasan intactos; fondo marcado con data-modal-backdrop
       monitoring.test.js                # Sentry en la app: espejo del limpiador del backend, sin DSN no descarga el SDK, opciones sin PII ni tracing, captureError con el componentStack, si el SDK no carga la app sigue
@@ -222,7 +222,7 @@ frontend/
       chatContextPatches.test.jsx       # un mensaje no recarga la lista de canales: no leídos, lectura y menciones se aplican con los datos del evento (sin contar dos veces ni el propio), canal desconocido = una sola recarga juntada, canal privado no vuelve a recargar, la primera conexión no recarga y una reconexión sí
       authConnection.test.jsx           # al abrir: red caída o 5xx conserva el token y reintenta (backoff y evento online), un 401 real cierra la sesión
     components/
-      notificationsPanel.test.jsx       # panel de notificaciones: urgente primero, abrirlo no marca nada, tildar baja el número, "Para enterarte" se marca al verla (sin bucle si falla), una tarea se abre en el lugar, el socket vuelve a pedir
+      notificationsPanel.test.jsx       # panel de notificaciones: urgente primero, abrirlo no marca nada, "Listo" baja el número y se deshace, responder/destrabar/aprobar/rechazar/invitación desde la fila, "Para enterarte" se marca al verla (sin bucle si falla), una tarea se abre en el lugar, el socket vuelve a pedir
       projectSituationCollab.test.jsx   # Situación colaborativa: "Editar" monta el editor de `situation:<id>`, anteriores sin editar, "+ Nueva hoja" la crea en el acto y "Listo" sin escribir la borra (solo si la creó este pedido), lo último del editor se muestra aunque el listado venga atrasado
       ventasOriginsAndSort.test.jsx     # `sortLeadsByColumn` (texto sin mayúsculas, estado por orden del pipeline, vacíos al final, origen por label) + `nextSort`; DashboardTab: click en título ordena y `aria-sort`, el select lo apaga, origen propio en la tabla y el filtro; ConfiguracionOrigenes: alta, renombre, borrar deshabilitado si hay leads, error del backend
       configuracionSitioWeb.test.jsx    # Configuración de Ventas → Sitio web: script + formulario con campos ocultos + botones de WhatsApp (clics/conversaciones), `?section=formulario` viejo abre Sitio web, sin cuenta o sin módulo WhatsApp no rompe

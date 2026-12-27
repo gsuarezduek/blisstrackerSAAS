@@ -112,6 +112,7 @@ async function addComment(req, res, next) {
           userId:      uid,
           actorId:     userId,
           taskId:      task.id,
+          taskCommentId: comment.id,
           projectId:   task.projectId,
           workspaceId,
           type:        'TASK_MENTION',
@@ -150,7 +151,7 @@ async function addComment(req, res, next) {
     if (agentId) {
       const ownerMessage = `Tu agente «${agentName}» comentó en "${desc}"`
       await prisma.notification.create({
-        data: { userId, actorId: null, taskId: task.id, projectId: task.projectId, workspaceId, type: 'TASK_COMMENT', message: ownerMessage },
+        data: { userId, actorId: null, taskId: task.id, taskCommentId: comment.id, projectId: task.projectId, workspaceId, type: 'TASK_COMMENT', message: ownerMessage },
       })
       sendPushToUser({ userId, workspaceId, type: 'TASK_COMMENT', taskId: task.id, message: ownerMessage }).catch(() => {})
     }
@@ -162,6 +163,7 @@ async function addComment(req, res, next) {
           userId:      uid,
           actorId:     userId,
           taskId:      task.id,
+          taskCommentId: comment.id,
           projectId:   task.projectId,
           workspaceId,
           type:        'TASK_COMMENT',

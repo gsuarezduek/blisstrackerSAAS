@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Check, ChevronDown, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { ChevronDown, X } from 'lucide-react'
 import api from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
 import { refreshNotifications } from '../../hooks/useNotifications'
-import { avatarUrl } from '../../utils/avatarUrl'
-import { actionSections, infoSections, notificationDest, notificationIcon, opensTask, shortTime } from '../../lib/notificationDisplay'
+import { actionSections, infoSections, notificationDest, opensTask, readOnOpen } from '../../lib/notificationDisplay'
 import { Icon } from '../ui/Icon'
+import NotificationRow from './NotificationRow'
+
+const NOTICE_MS = 7000
 
 // Con un modal encima, Escape es del modal. Se mira que esté en pantalla porque la pizarra
 // queda montada fuera de ella.
@@ -18,56 +20,6 @@ function modalOnScreen() {
 }
 
 const openEvent = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }))
-
-function Row({ n, dest, highlight, showProject = true, onOpen, onRead }) {
-  const red = n.urgent && !n.read
-  const badge = red ? 'bg-red-600 text-white' : 'bg-gray-500 text-white dark:bg-gray-600'
-  return (
-    <li className="group flex items-start border-b border-gray-100 dark:border-gray-700/60">
-      <Link
-        to={dest || '#'}
-        onClick={e => onOpen(e, n, dest)}
-        className="flex-1 min-w-0 flex items-start gap-3 pl-5 pr-2 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/40 focus-visible:bg-gray-50 dark:focus-visible:bg-gray-700/40 outline-none transition-colors"
-      >
-        <span className="relative flex-shrink-0 mt-0.5">
-          {n.actor ? (
-            <>
-              <img src={avatarUrl(n.actor.avatar)} alt="" className="w-8 h-8 rounded-full object-cover border border-gray-200 dark:border-gray-600" />
-              <span className={`absolute -bottom-0.5 -right-1 w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-white dark:ring-gray-800 ${badge}`}>
-                <Icon as={notificationIcon(n)} size={9} strokeWidth={2.75} />
-              </span>
-            </>
-          ) : (
-            <span className={`w-8 h-8 rounded-full flex items-center justify-center ${red ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'}`}>
-              <Icon as={notificationIcon(n)} size={16} />
-            </span>
-          )}
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className={`block text-sm leading-snug break-words ${highlight ? 'text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'}`}>
-            {/* Sin actor, el mensaje ya dice quién fue ("María (cliente) aprobó…"). */}
-            {n.actor && <span className="font-semibold">{n.actor.name} </span>}
-            {n.message}
-          </span>
-          <span className="block mt-0.5 text-xs text-gray-500 dark:text-gray-400 truncate">
-            {showProject && n.project?.name ? `${n.project.name} · ` : ''}{shortTime(n.createdAt)}
-          </span>
-        </span>
-      </Link>
-      {onRead && (
-        <button
-          type="button"
-          onClick={() => onRead([n.id])}
-          title="Marcar como leída"
-          aria-label="Marcar como leída"
-          className="flex-shrink-0 w-11 h-11 lg:w-8 lg:h-8 mt-1.5 mr-2 lg:mr-3 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200 transition-colors"
-        >
-          <Icon as={Check} size={16} />
-        </button>
-      )}
-    </li>
-  )
-}
 
 function Section({ title, urgent, children }) {
   return (
@@ -81,11 +33,12 @@ function Section({ title, urgent, children }) {
 /**
  * Panel de notificaciones: se abre al costado de la barra (pantalla completa en mobile).
  *
- * En "Para vos" abrir el panel NO marca nada como leído: se lee al abrir cada una o al
- * tildarla. Así el número dice cuánto falta y no cuánto se miró. "Para enterarte" es lo
+ * En "Para vos" abrir el panel NO marca nada como leído: se va al abrir cada una, con
+ * "Listo" o al resolverla. Y lo que espera una decisión (`selfCloses`) ni siquiera al
+ * abrirla. Así el número dice cuánto falta y no cuánto se miró. "Para enterarte" es lo
  * contrario: verla alcanza.
  */
-export default function NotificationsPanel({ items, loading, count, hasInfo, markRead, onClose, triggerRef, className = '' }) {
+export default function NotificationsPanel({ items, loading, count, hasInfo, markRead, markUnread, onClose, triggerRef, className = '' }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [tab, setTab] = useState('action')
@@ -93,9 +46,16 @@ export default function NotificationsPanel({ items, loading, count, hasInfo, mar
   const [seenOpen, setSeenOpen] = useState(false)
   // Las que estaban sin leer al entrar a "Para enterarte" siguen resaltadas mientras se mira.
   const [fresh, setFresh] = useState(() => new Set())
+  const [notice, setNotice] = useState(null) // { text, undo?: ids }
   const panelRef = useRef(null)
 
   useEffect(() => { refreshNotifications() }, [])
+
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), NOTICE_MS)
+    return () => clearTimeout(t)
+  }, [notice])
 
   useEffect(() => {
     // Un modal abierto desde el panel (la tarea) no es "afuera": cerrarlo no cierra el panel.
@@ -147,8 +107,29 @@ export default function NotificationsPanel({ items, loading, count, hasInfo, mar
     if (dest) navigate(dest)
   }
 
-  function handleOpen(e, n, dest) {
-    if (!n.read) markRead([n.id])
+  function done(ids, text = 'Marcada como lista') {
+    markRead(ids)
+    setNotice({ text, undo: ids })
+  }
+
+  async function undo() {
+    const ids = notice.undo
+    setNotice(null)
+    try { await markUnread(ids) } catch { setNotice({ text: 'No se pudo deshacer. Está en "Ya leídas".' }) }
+  }
+
+  // Resuelta desde la fila. La lista se vuelve a pedir porque puede haber cambiado algo más.
+  function handleResolved(ids, text, action) {
+    markRead(ids)
+    setNotice({ text })
+    refreshNotifications()
+    // Destrabar o aceptar una reunión mueve tareas: que se vea en la pantalla de atrás.
+    if (action === 'unblock' || action === 'invite') openEvent('bliss:task-created')
+  }
+
+  function handleOpen(e, group, dest) {
+    const n = group.lead
+    markRead(readOnOpen(group))
     // Ctrl/Cmd+clic: que el navegador abra la pestaña nueva.
     if (dest && (e.metaKey || e.ctrlKey || e.shiftKey)) return
     if (opensTask(n)) {
@@ -168,8 +149,8 @@ export default function NotificationsPanel({ items, loading, count, hasInfo, mar
       ? 'border-primary-600 text-gray-900 dark:text-white'
       : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'
   }`
-  const row = (n, extra) => (
-    <Row key={n.id} n={n} dest={notificationDest(n, { isAdmin: user?.isAdmin === true })} onOpen={handleOpen} {...extra} />
+  const row = (g, extra) => (
+    <NotificationRow key={g.id} group={g} dest={notificationDest(g.lead, { isAdmin: user?.isAdmin === true })} onOpen={handleOpen} {...extra} />
   )
 
   return (
@@ -183,7 +164,7 @@ export default function NotificationsPanel({ items, loading, count, hasInfo, mar
         <div className="flex items-center gap-2">
           <h2 className="flex-1 text-lg font-bold text-gray-900 dark:text-white">Notificaciones</h2>
           {tab === 'action' && unreadVisible.length > 0 && (
-            <button type="button" onClick={() => markRead(unreadVisible.map(n => n.id))}
+            <button type="button" onClick={() => done(unreadVisible.map(n => n.id), 'Todas marcadas como listas')}
               className="px-2 py-1.5 rounded-lg text-xs font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200 transition-colors">
               Marcar todas
             </button>
@@ -214,9 +195,9 @@ export default function NotificationsPanel({ items, loading, count, hasInfo, mar
       <div className="flex-1 overflow-y-auto overscroll-contain pb-6">
         {sections.map(s => (
           <Section key={s.title} title={s.title} urgent={s.urgent}>
-            {s.items.map(n => row(n, tab === 'action'
-              ? { highlight: true, onRead: markRead }
-              : { highlight: !n.read || fresh.has(n.id), showProject: false }))}
+            {s.rows.map(g => row(g, tab === 'action'
+              ? { highlight: true, onRead: ids => done(ids), onResolved: handleResolved }
+              : { highlight: g.items.some(n => !n.read || fresh.has(n.id)), showProject: false }))}
           </Section>
         ))}
 
@@ -236,10 +217,19 @@ export default function NotificationsPanel({ items, loading, count, hasInfo, mar
               Ya leídas
               <Icon as={ChevronDown} size={14} className={`transition-transform ${seenOpen ? '' : '-rotate-90'}`} />
             </button>
-            {seenOpen && <ul>{seen.map(n => row(n))}</ul>}
+            {seenOpen && <ul>{seen.map(g => row(g))}</ul>}
           </section>
         )}
       </div>
+
+      {notice && (
+        <div role="status" className="flex items-center gap-3 mx-4 mb-4 px-4 py-1.5 min-h-11 rounded-xl bg-gray-900 dark:bg-gray-700 text-sm text-white shadow-lg">
+          <span className="flex-1 min-w-0">{notice.text}</span>
+          {notice.undo && (
+            <button type="button" onClick={undo} className="min-h-11 lg:min-h-8 px-2 font-semibold underline underline-offset-2">Deshacer</button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

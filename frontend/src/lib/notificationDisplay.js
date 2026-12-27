@@ -83,6 +83,62 @@ export function opensTask(n) {
   return !!n.taskId && !n.leadId && !n.calendarEvent && !n.contentPieceId && n.type !== 'TASK_DELETED'
 }
 
+/** Qué dice el botón que abre la notificación. */
+export function openLabel(n) {
+  if (opensTask(n)) return 'Ver tarea'
+  if (n.type === 'WHATSAPP_CONNECTION' || n.type === 'WHATSAPP_APP_INACTIVE' || n.type === 'CALENDAR_CONNECTION') return 'Revisar conexión'
+  if (n.type === 'WHATSAPP_MESSAGE' || n.type === 'CHAT_MENTION') return 'Abrir chat'
+  if (n.type === 'VACATION_REQUEST' || n.type === 'BENEFIT_REQUEST') return 'Ver en RRHH'
+  if (n.type === 'TASK_DUE') return 'Ver tareas'
+  if (n.type === 'FINANCE_EXPORT') return 'Descargar'
+  if (n.leadId) return 'Ver lead'
+  if (n.calendarEvent) return 'Ver en Calendario'
+  if (n.contentPieceId) return 'Ver pieza'
+  return 'Abrir'
+}
+
+/** Aclaración para lo que se va solo: evita tildarlo "para sacarlo de encima". */
+export function closingHint(n) {
+  if (!n.selfCloses) return null
+  if (openLabel(n) === 'Revisar conexión') return 'Se cierra sola cuando vuelva la conexión'
+  if (n.type === 'TASK_DUE') return n.taskId ? 'Se cierra sola al completarla' : 'Se cierra sola al completarlas'
+  return null
+}
+
+/** Quién y qué. Los avisos viejos de solicitudes ya traen el nombre en el mensaje. */
+export function messageParts(n) {
+  const name = n.actor?.name
+  return { name: name && !n.message.startsWith(`${name} `) ? name : null, text: n.message }
+}
+
+/**
+ * Junta las novedades de una misma tarea en una sola fila; el resto queda de a una.
+ * Se agrupa ANTES de separar en secciones: si una es urgente, va toda la tarea junta.
+ * @returns {{ id: string, items: object[], lead: object, urgent: boolean }[]} — `lead` es
+ *   la más nueva; el orden es el de la novedad más reciente de cada fila.
+ */
+export function groupByTask(items) {
+  const groups = new Map()
+  for (const n of items) {
+    const id = opensTask(n) ? `task-${n.taskId}` : `n-${n.id}`
+    if (!groups.has(id)) groups.set(id, { id, items: [], lead: n, urgent: false })
+    const g = groups.get(id)
+    g.items.push(n)
+    if (n.urgent) g.urgent = true
+  }
+  return [...groups.values()]
+}
+
+/** La acción de la fila: destrabar al agente gana, porque responderle ya es comentar. */
+export function groupAction(group) {
+  return (group.items.find(n => n.action === 'unblock') || group.items.find(n => n.action))?.action || null
+}
+
+/** Lo que se marca leído al abrir la fila: lo que espera una decisión sigue pendiente. */
+export function readOnOpen(group) {
+  return group.items.filter(n => !n.read && !n.selfCloses).map(n => n.id)
+}
+
 const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 
 function dayLabel(createdAt, now) {
@@ -94,24 +150,25 @@ function dayLabel(createdAt, now) {
 
 function groupBy(items, labelOf) {
   const groups = new Map()
-  for (const n of items) {
-    const title = labelOf(n)
+  for (const g of groupByTask(items)) {
+    const title = labelOf(g.lead)
     if (!groups.has(title)) groups.set(title, [])
-    groups.get(title).push(n)
+    groups.get(title).push(g)
   }
-  return [...groups].map(([title, list]) => ({ title, items: list }))
+  return [...groups].map(([title, rows]) => ({ title, rows }))
 }
 
 /** "Para vos": sin leer, lo urgente primero y el resto por día. Las leídas van aparte. */
 export function actionSections(items, now = new Date()) {
-  const unread = items.filter(n => !n.read)
-  const urgent = unread.filter(n => n.urgent)
+  const groups = groupByTask(items.filter(n => !n.read))
+  const urgent = groups.filter(g => g.urgent)
+  const rest = groups.filter(g => !g.urgent).flatMap(g => g.items)
   return {
     sections: [
-      ...(urgent.length ? [{ title: 'Urgente', urgent: true, items: urgent }] : []),
-      ...groupBy(unread.filter(n => !n.urgent), n => dayLabel(n.createdAt, now)),
+      ...(urgent.length ? [{ title: 'Urgente', urgent: true, rows: urgent }] : []),
+      ...groupBy(rest, n => dayLabel(n.createdAt, now)),
     ],
-    seen: items.filter(n => n.read),
+    seen: groupByTask(items.filter(n => n.read)),
   }
 }
 

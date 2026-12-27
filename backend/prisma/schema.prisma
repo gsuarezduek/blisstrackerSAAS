@@ -1414,7 +1414,8 @@ model TaskComment {
   replies   TaskComment[] @relation("CommentReplies")
   createdAt DateTime      @default(now())
 
-  reactions TaskCommentReaction[]
+  reactions     TaskCommentReaction[]
+  notifications Notification[]
 
   @@index([taskId])
 }
@@ -1553,6 +1554,15 @@ model Notification {
   // — ver services/whatsappNotify.service.js.
   whatsappConversationId Int?
   whatsappConversation   WhatsappConversation? @relation(fields: [whatsappConversationId], references: [id], onDelete: SetNull)
+  // Lo que el panel necesita para resolver el aviso sin salir de él: qué comentario mostrar
+  // y qué solicitud aprobar. También cierran el aviso cuando la solicitud se decide
+  // (closedWhere en lib/notificationCatalog.js).
+  taskCommentId          Int?
+  taskComment            TaskComment?          @relation(fields: [taskCommentId], references: [id], onDelete: SetNull)
+  vacationRequestId      Int?
+  vacationRequest        VacationRequest?      @relation(fields: [vacationRequestId], references: [id], onDelete: SetNull)
+  benefitRequestId       Int?
+  benefitRequest         BenefitBankRequest?   @relation(fields: [benefitRequestId], references: [id], onDelete: SetNull)
   type                   NotificationType      @default(COMPLETED)
   message                String
   read                   Boolean               @default(false)
@@ -1562,6 +1572,9 @@ model Notification {
   @@index([userId, read])
   @@index([workspaceId])
   @@index([whatsappConversationId])
+  @@index([taskCommentId])
+  @@index([vacationRequestId])
+  @@index([benefitRequestId])
 }
 
 // ─── AI: INSIGHTS, MEMORY, TOKENS ────────────────────────────────────────────
@@ -1803,6 +1816,8 @@ model VacationRequest {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
+  notifications Notification[]
+
   @@index([workspaceId, userId])
   @@index([workspaceId, status])
 }
@@ -1846,6 +1861,8 @@ model BenefitBankRequest {
   reviewedAt   DateTime?
   reviewNote   String?
   createdAt    DateTime  @default(now())
+
+  notifications Notification[]
 
   @@index([workspaceId, userId, bank])
   @@index([workspaceId, status])

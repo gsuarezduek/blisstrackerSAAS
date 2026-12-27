@@ -1,6 +1,6 @@
 const fs = require('fs')
 const path = require('path')
-const { INFO_TYPES, URGENT_TYPES, bucketOf, isUrgent, pendingActionWhere } = require('../../src/lib/notificationCatalog')
+const { INFO_TYPES, URGENT_TYPES, bucketOf, isUrgent, pendingActionWhere, actionOf, selfCloses } = require('../../src/lib/notificationCatalog')
 const { recipientsOf } = require('../../src/lib/notificationEmitter')
 
 const schema = fs.readFileSync(path.join(__dirname, '../../prisma/schema.prisma'), 'utf8')
@@ -32,9 +32,27 @@ describe('notificationCatalog', () => {
 
   it('el resumen de vencimientos deja de contar al día', () => {
     const now = new Date('2026-12-26T12:00:00Z')
-    expect(pendingActionWhere(now).NOT).toEqual({
+    expect(pendingActionWhere({ now, userId: 1, today: '2026-12-26' }).NOT[0]).toEqual({
       type: 'TASK_DUE', actorId: null, createdAt: { lt: new Date('2026-12-25T12:00:00Z') },
     })
+  })
+
+  it('ofrece solo lo que la persona puede hacer', () => {
+    expect(actionOf({ type: 'BLOCKED' }, task({ isAgentTask: true, userId: 9 }), 9)).toBe('unblock')
+    expect(actionOf({ type: 'BLOCKED' }, task(), 3)).toBe('reply') // destrabar es del responsable
+    expect(actionOf({ type: 'TASK_COMMENT' }, null, 3)).toBeNull()
+    expect(actionOf({ type: 'TASK_DUE', actorId: null }, task(), 3)).toBeNull()
+    expect(actionOf({ type: 'TASK_DUE', actorId: 2 }, task(), 3)).toBe('reply')
+    const request = { type: 'VACATION_REQUEST', vacationRequestId: 5 }
+    expect(actionOf(request, null, 3)).toBeNull() // sin acceso a RRHH
+    expect(actionOf(request, null, 3, { canReviewLeave: true })).toBe('leave')
+    expect(actionOf({ type: 'VACATION_REQUEST' }, null, 3, { canReviewLeave: true })).toBeNull() // aviso viejo
+  })
+
+  it('un bloqueo se queda hasta destrabarse solo para quien lo espera', () => {
+    expect(selfCloses({ type: 'BLOCKED' }, task(), 3)).toBe(true)
+    expect(selfCloses({ type: 'BLOCKED' }, task(), 9)).toBe(false)
+    expect(selfCloses({ type: 'TASK_COMMENT' }, task(), 3)).toBe(false)
   })
 
   it('emite una vez por persona aunque el lote traiga varias', () => {

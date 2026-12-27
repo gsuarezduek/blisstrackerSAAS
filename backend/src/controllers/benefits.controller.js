@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const { activeMemberUserWhere } = require('../lib/assertActiveMember')
 const { sendBenefitRequestEmail, sendBenefitReviewEmail } = require('../services/email.service')
 const { BANKS, isValidBank, balanceFieldFor, labelFor } = require('../lib/benefitBanks')
+const { closeNotifications } = require('../lib/notificationEmitter')
 
 // ─── ADMIN ────────────────────────────────────────────────────────────────────
 
@@ -203,6 +204,8 @@ async function reviewRequest(req, res, next) {
       throw e
     }
 
+    await closeNotifications({ benefitRequestId: id })
+
     const bankLabel = labelFor(request.bank)
     prisma.notification.create({
       data: {
@@ -307,7 +310,8 @@ async function createRequest(req, res, next) {
           userId:  m.user.id,
           actorId: userId,
           type:    'BENEFIT_REQUEST',
-          message: `${requester.name} pidió usar ${amount} de ${bankLabel} el ${date}.`,
+          benefitRequestId: request.id,
+          message: `pidió usar ${amount} de ${bankLabel} el ${date}.`,
         })),
       }).catch(err => console.error('[Benefits] Error al crear notificaciones de solicitud:', err.message))
 

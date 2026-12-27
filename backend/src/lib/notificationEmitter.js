@@ -31,9 +31,27 @@ async function runAndEmit({ args, query }) {
   return result
 }
 
+/**
+ * Da por leídos los avisos cuyo motivo se acaba de resolver y le avisa al navegador de
+ * cada persona que los tenía. El panel ya los deduce cerrados (closedWhere); esto es para
+ * que desaparezcan al momento, y para que un bloqueo viejo no reviva si la tarea se vuelve
+ * a bloquear. Best-effort: nunca hace fallar la acción que lo dispara.
+ */
+async function closeNotifications(where) {
+  try {
+    const prisma = require('./prisma')
+    const open = await prisma.notification.findMany({
+      where: { ...where, read: false }, select: { id: true, userId: true, workspaceId: true },
+    })
+    if (open.length === 0) return
+    await prisma.notification.updateMany({ where: { id: { in: open.map(n => n.id) } }, data: { read: true } })
+    emitNotificationsChanged(open)
+  } catch (err) { console.error('[notificaciones] error al cerrar avisos:', err.message) }
+}
+
 const notificationExtension = {
   name: 'notification-realtime',
   query: { notification: { create: runAndEmit, createMany: runAndEmit } },
 }
 
-module.exports = { notificationExtension, recipientsOf, emitNotificationsChanged }
+module.exports = { notificationExtension, recipientsOf, emitNotificationsChanged, closeNotifications }

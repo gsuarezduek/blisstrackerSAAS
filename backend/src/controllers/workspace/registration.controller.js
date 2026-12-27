@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs')
 const prisma = require('../../lib/prisma')
 const { pendingActionWhere } = require('../../lib/notificationCatalog')
+const { todayString } = require('../../utils/dates')
 const { signSessionToken } = require('../../lib/sessionToken')
 const stripe  = require('../../lib/stripe')
 const { sendPlatformNotification, platformCard, escHtml } = require('../../services/email.service')
@@ -33,7 +34,7 @@ async function getMine(req, res, next) {
     const unreadGroups = workspaceIds.length
       ? await prisma.notification.groupBy({
           by: ['workspaceId'],
-          where: { userId: req.user.userId, workspaceId: { in: workspaceIds }, ...pendingActionWhere() },
+          where: { userId: req.user.userId, workspaceId: { in: workspaceIds }, ...pendingActionWhere({ userId: req.user.userId, today: todayString() }) },
           _count: true,
         })
       : []

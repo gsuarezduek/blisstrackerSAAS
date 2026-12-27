@@ -6,6 +6,7 @@ const {
 const { isAdmin, canWrite, privateTaskError } = require('../../lib/projectAccess')
 const { resolveMentions } = require('../../lib/mentions')
 const { emitTo } = require('../../lib/socket')
+const { closeNotifications } = require('../../lib/notificationEmitter')
 const { nextOnTaskDone } = require('../../lib/contentCatalog')
 const { maybeAutoFinishMeeting } = require('../../lib/projectMeetingLifecycle')
 const { loadEvent } = require('../../lib/calendarEvents')
@@ -627,6 +628,8 @@ async function completeTask(req, res, next) {
     // esto es el empujón para no esperar a que alguien lo invoque.
     if (closedByOwner) notifyAgentOfNewsInBackground({ event: 'task.completed', task, workspaceId })
 
+    await closeNotifications({ taskId, type: { in: ['BLOCKED', 'TASK_DUE'] } })
+
     // Lo que completa un agente no genera aviso: es trabajo de su dueño, que ya lo ve
     // en la pestaña "Agentes" — un agente que cierra 20 tareas por día llenaría la campana.
     const recipients = task.isAgentTask ? new Set() : await taskProgressRecipients(task, userId)
@@ -844,6 +847,8 @@ async function unblockTask(req, res, next) {
     // empujón para que no haya que esperar a que alguien lo invoque. En segundo plano:
     // el despertador es un loop de LLM y puede tardar minutos.
     if (parked) notifyAgentOfNewsInBackground({ event: 'task.unblocked', task, workspaceId })
+
+    await closeNotifications({ taskId, type: 'BLOCKED' })
 
     // Cierra el loop del BLOCKED: avisa a los mismos destinatarios que se desbloqueó.
     // En una tarea de agente el bloqueo solo le llegó a su dueño, que es quien la destraba.

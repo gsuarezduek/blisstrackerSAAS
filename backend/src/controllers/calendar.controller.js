@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma')
 const { emitTo } = require('../lib/socket')
+const { closeNotifications } = require('../lib/notificationEmitter')
 const { isAdmin, canWrite } = require('../lib/projectAccess')
 const { todayString } = require('../utils/dates')
 const { getBusyBlocks, findCommonFreeSlots, DEFAULT_TASK_BLOCK_MINS } = require('../services/availability.service')
@@ -853,6 +854,8 @@ async function respondEvent(req, res, next) {
       await removeTaskIfPending(participant)
     }
 
+    await closeNotifications({ userId, type: 'CALENDAR_INVITE', calendarEventId: existing.id })
+
     const verb = status === 'accepted' ? 'aceptó' : 'rechazó'
     await notifyOne(existing, existing.organizerId, userId, `${verb} tu invitación a "${existing.title}"`)
 
@@ -901,6 +904,7 @@ async function respondEventAcceptSeries(req, res, next, existing) {
       emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { id: freshOcc.id })
     }
 
+    await closeNotifications({ userId, type: 'CALENDAR_INVITE', calendarEventId: { in: occurrences.map(o => o.id) } })
     await notifyOne(existing, existing.organizerId, userId, `aceptó tu invitación a "${existing.title}" (y todas las siguientes de la serie)`)
 
     const fresh = await loadEvent(existing.id, workspaceId)
@@ -943,6 +947,7 @@ async function respondEventDeclineSeries(req, res, next, existing) {
       emitTo(`workspace:${workspaceId}`, 'calendar:event:responded', { id: occId })
     }
 
+    await closeNotifications({ userId, type: 'CALENDAR_INVITE', calendarEventId: { in: occurrences.map(o => o.id) } })
     await notifyOne(existing, existing.organizerId, userId, `rechazó tu invitación a "${existing.title}" (y las siguientes de la serie)`)
 
     const fresh = await loadEvent(existing.id, workspaceId)

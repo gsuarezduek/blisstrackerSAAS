@@ -3,6 +3,7 @@ const { activeMemberUserWhere } = require('../lib/assertActiveMember')
 const { sendVacationRequestEmail, sendVacationReviewEmail } = require('../services/email.service')
 const { DEFAULT_TZ } = require('../utils/dates')
 const { countVacationDays } = require('../lib/vacationDays')
+const { closeNotifications } = require('../lib/notificationEmitter')
 
 
 // ─── ADMIN ────────────────────────────────────────────────────────────────────
@@ -176,6 +177,8 @@ async function reviewRequest(req, res, next) {
       throw e
     }
 
+    await closeNotifications({ vacationRequestId: id })
+
     // Notificación in-app al usuario
     prisma.notification.create({
       data: {
@@ -346,6 +349,8 @@ async function editRequest(req, res, next) {
       throw e
     }
 
+    if (finalStatus !== 'pending') await closeNotifications({ vacationRequestId: id })
+
     // Notificación in-app al usuario avisando que su solicitud fue modificada
     const dateRange = `${updated.startDate}${updated.startDate !== updated.endDate ? ' → ' + updated.endDate : ''}`
     const statusWord = finalStatus === 'approved' ? 'aprobada' : finalStatus === 'rejected' ? 'rechazada' : 'marcada como pendiente'
@@ -454,7 +459,8 @@ async function createRequest(req, res, next) {
           userId:  m.user.id,
           actorId: userId,
           type:    'VACATION_REQUEST',
-          message: `${requester.name} solicitó días de licencia (${type}) del ${startDate}${startDate !== endDate ? ' al ' + endDate : ''}.`,
+          vacationRequestId: request.id,
+          message: `solicitó días de licencia (${type}) del ${startDate}${startDate !== endDate ? ' al ' + endDate : ''}.`,
         })),
       }).catch(err => console.error('[Vacation] Error al crear notificaciones de solicitud:', err.message))
 

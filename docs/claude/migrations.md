@@ -142,3 +142,6 @@ Valor nuevo `WHATSAPP_BOT_CHANGED` en `NotificationType` (va sola: un valor de e
 
 ### `20261227120000_whatsapp_client_portal`
 `ProjectClientPortal.whatsappEnabled`, `ClientPortalContact.whatsappInbox` / `whatsappBot` (los tres `BOOLEAN DEFAULT false`), `WhatsappMessage.senderPortalContactId` (FK SetNull al contacto del portal, para `senderType 'client'`) y la tabla nueva `WhatsappBotConfigEvent` (registro de cambios y pruebas del bot por actor, índices `[workspaceId, projectId, createdAt]` y `[portalContactId, kind, createdAt]`). Sin backfill. Ver "WhatsApp por proyecto — en el portal del cliente" en `whatsapp.md`.
+
+### `notification_actions`
+`Notification.taskCommentId`, `vacationRequestId` y `benefitRequestId` (FK `SetNull`, indexadas): lo que el panel necesita para mostrar el comentario y aprobar una solicitud sin salir de él, y para cerrar el aviso cuando se decide. Con backfill de las dos solicitudes (misma persona, workspace, momento y fecha pedida en el texto); los comentarios viejos quedan sin enlace.
