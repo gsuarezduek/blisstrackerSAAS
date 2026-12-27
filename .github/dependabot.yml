@@ -1,0 +1,48 @@
+# Actualizaciones de dependencias (auditoría 9.6). Una vez por mes, agrupadas para
+# que lleguen pocos PR: uno con todo lo menor/parche por proyecto y uno aparte por
+# cada cambio mayor, que se revisa y prueba de a uno (ver docs/claude/deploy.md).
+# Los avisos de seguridad no esperan al mes si están prendidas las "Dependabot security
+# updates" (Settings → Code security del repo): ahí el PR sale apenas aparece el aviso.
+#
+# Grupos que tienen que subir juntos:
+# - tiptap: backend y frontend van en la misma versión exacta (editor colaborativo).
+#   Llegan en dos PR (uno por carpeta): se mergean juntos.
+# - puppeteer-core + @sparticuz/chromium: puppeteer espera una versión de Chrome.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /backend
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 5
+    groups:
+      tiptap:
+        patterns: ['@tiptap/*']
+      pdf:
+        patterns: ['puppeteer-core', '@sparticuz/chromium']
+      menores:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 5
+    groups:
+      tiptap:
+        patterns: ['@tiptap/*']
+      menores:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 3
+    groups:
+      menores:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ['*']
