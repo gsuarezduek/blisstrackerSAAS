@@ -23,6 +23,8 @@ vi.mock('../../context/ProjectContext', () => ({
   useActiveProject: () => ({ activeProject: active.project, setActiveProject: active.set, clearActiveProject: vi.fn() }),
 }))
 vi.mock('../../lib/socket', () => ({ connectSocket: () => null }))
+// La barra lateral se dibuja con su propio contexto (tema, workspace, contadores): acá alcanza con saber que está.
+vi.mock('../../components/Navbar', () => ({ default: () => <nav data-testid="navbar" /> }))
 vi.mock('../../context/WorkspaceContext', () => ({
   useWorkspace: () => ({ workspace: { timezone: 'America/Argentina/Buenos_Aires' } }),
 }))
@@ -77,6 +79,12 @@ describe('página /whatsapp', () => {
     expect(options).toEqual(['Todos los proyectos', 'Cliente A'])
   })
 
+  it('muestra la barra lateral, como el resto de las pantallas (también sin el flag)', async () => {
+    renderPage()
+    expect(await screen.findByLabelText('Proyecto')).toBeInTheDocument()
+    expect(screen.getByTestId('navbar')).toBeInTheDocument()
+  })
+
   it('sin ningún proyecto con WhatsApp explica dónde se prende', async () => {
     get.mockImplementation(url => Promise.resolve({ data: url === '/projects' ? [{ id: 11, name: 'B', whatsappEnabled: false }] : [] }))
     renderPage()
@@ -88,6 +96,7 @@ describe('página /whatsapp', () => {
     flag.enabled = false
     renderPage()
     expect(await screen.findByText('WhatsApp no está habilitado')).toBeInTheDocument()
+    expect(screen.getByTestId('navbar')).toBeInTheDocument()
     expect(get).not.toHaveBeenCalled()
   })
 

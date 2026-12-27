@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { useActiveProject } from '../context/ProjectContext'
 import { ProjectWhatsappScope, useWhatsappScope } from '../context/WhatsappScopeContext'
 import { connectSocket } from '../lib/socket'
+import Navbar from '../components/Navbar'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { Icon } from '../components/ui/Icon'
 import WhatsappTab from '../components/ventas/WhatsappTab'
@@ -84,7 +85,7 @@ export default function WhatsappProyectos() {
     setParams({ projectId: id || null, conversation: null })
   }
 
-  if (flagLoading) return <LoadingSpinner size="sm" className="py-16" />
+  if (flagLoading) return <Page><LoadingSpinner size="sm" className="py-16" /></Page>
   if (!enabled) {
     return (
       <Page>
@@ -128,8 +129,14 @@ export default function WhatsappProyectos() {
   )
 }
 
+// Como el resto de las pantallas: barra lateral (Navbar) + contenido.
 function Page({ children }) {
-  return <div className="max-w-7xl mx-auto px-4 py-6">{children}</div>
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      <Navbar />
+      <main className="max-w-7xl mx-auto px-4 py-6">{children}</main>
+    </div>
+  )
 }
 
 function EmptyCard({ title, text, children }) {
