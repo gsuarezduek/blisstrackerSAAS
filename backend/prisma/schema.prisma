@@ -540,6 +540,7 @@ model User {
   createdLeads                      Lead[]                      @relation("LeadCreatedBy")
   leadActivities                    LeadActivity[]              @relation("LeadActivityUser")
   proposalsCreated                  Proposal[]                  @relation("ProposalCreatedBy")
+  proposalPdfsUploaded              Proposal[]                  @relation("ProposalPdfUploadedBy")
   researchesCreated                 LeadResearch[]              @relation("ResearchCreatedBy")
   ownedLeadActions                  LeadAction[]                @relation("LeadActionOwner")
   resolvedLeadActions               LeadAction[]                @relation("LeadActionDoneBy")
@@ -4630,6 +4631,14 @@ model Proposal {
   signatureId String? // id (dentro de Workspace.salesSignatures) de la firma elegida para esta propuesta
   status      String    @default("draft") // draft | confirmed
   publicToken String    @unique // UUID (crypto.randomUUID(), generado en createProposal, mismo criterio que MonthlyReport.token) — GET /api/public/proposal/:token solo sirve la propuesta si status:'confirmed' (mismo gate draft/published de los Informes)
+  // PDF final hecho por fuera: si está (pdfKey), es lo que ve el cliente en el link público y
+  // `doc`/`content` quedan como referencia interna (null si la propuesta nació de un PDF).
+  pdfKey          String? // key en R2 (`proposals/<workspaceId>/...`) — no sale nunca en la API
+  pdfName         String?
+  pdfSize         Int?
+  pdfUploadedAt   DateTime?
+  pdfUploadedById Int?
+  pdfUploadedBy   User?     @relation("ProposalPdfUploadedBy", fields: [pdfUploadedById], references: [id], onDelete: SetNull)
   createdById Int?
   createdBy   User?     @relation("ProposalCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime  @default(now())

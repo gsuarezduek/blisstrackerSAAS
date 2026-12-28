@@ -29,7 +29,7 @@ const sectionTitle = 'text-xs font-semibold text-gray-400 dark:text-gray-500 upp
 const EVENT_ICON = {
   lead_created: Sparkles, form_resubmitted: Repeat, status_changed: ArrowRightLeft, owner_changed: UserRound, note_added: StickyNote,
   next_action_set: Pin, next_action_added: Pin, next_action_done: CircleCheck,
-  proposal_created: FileText, research_run: Search, diagnostic_report_created: Megaphone,
+  proposal_created: FileText, proposal_pdf_uploaded: FileText, proposal_pdf_removed: FileText, research_run: Search, diagnostic_report_created: Megaphone,
   converted_to_client: PartyPopper, project_created: Rocket,
   archived: Archive, unarchived: ArchiveRestore, whatsapp_message: MessageCircle, whatsapp_insight: Lightbulb,
 }

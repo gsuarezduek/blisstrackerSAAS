@@ -1,5 +1,7 @@
 const prisma = require('../../lib/prisma')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
+const { proposalPdfKeys } = require('./_shared')
+const objectStorage = require('../../services/objectStorage.service')
 
 // GET /api/ventas/companies?search=
 async function listCompanies(req, res, next) {
@@ -87,7 +89,9 @@ async function deleteCompany(req, res, next) {
     const id = Number(req.params.id)
     const existing = await prisma.company.findFirst({ where: { id, workspaceId }, select: { id: true } })
     if (!existing) return res.status(404).json({ error: 'Empresa no encontrada' })
+    const pdfKeys = await proposalPdfKeys({ lead: { companyId: id } })
     await prisma.company.delete({ where: { id } })
+    await objectStorage.deleteObjects(pdfKeys)
     res.json({ ok: true })
   } catch (err) { next(err) }
 }

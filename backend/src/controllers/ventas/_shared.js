@@ -13,6 +13,12 @@ const ACTIONS_INCLUDE = {
   orderBy: [{ status: 'asc' }, { dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
 }
 
+// `pdfKey` (dónde vive el PDF final en R2) no sale nunca en la API: para saber si hay PDF está `pdfName`.
+const PROPOSAL_INCLUDE = {
+  omit: { pdfKey: true },
+  include: { createdBy: OWNER_SELECT, pdfUploadedBy: { select: { id: true, name: true } } },
+}
+
 const LEAD_LIST_INCLUDE = {
   company:        { select: { id: true, name: true, website: true, industry: true } },
   primaryContact: { select: { id: true, name: true, title: true, email: true, phone: true } },
@@ -27,7 +33,7 @@ const LEAD_DETAIL_INCLUDE = {
   createdBy:      OWNER_SELECT,
   convertedProject: { select: { id: true, name: true, active: true } },
   activities:     { include: { user: OWNER_SELECT }, orderBy: { createdAt: 'desc' } },
-  proposals:      { orderBy: [{ version: 'desc' }] },
+  proposals:      { omit: { pdfKey: true }, orderBy: [{ version: 'desc' }] },
   researches:     { orderBy: { createdAt: 'desc' } },
   actions:        ACTIONS_INCLUDE,
 }
@@ -44,6 +50,12 @@ async function logLeadEvent({ workspaceId, leadId, userId, type, content, meta =
   } catch (err) {
     console.error('[ventas] logLeadEvent error:', err.message)
   }
+}
+
+/** Keys en R2 de los PDF de propuestas que se van en cascada con un lead o una empresa. Juntarlas ANTES de borrar. */
+async function proposalPdfKeys(where) {
+  const rows = await prisma.proposal.findMany({ where: { ...where, pdfKey: { not: null } }, select: { pdfKey: true } })
+  return rows.map(r => r.pdfKey)
 }
 
 /**
@@ -145,4 +157,7 @@ async function attachLastActivity(leads, workspaceId) {
   })
 }
 
-module.exports = { OWNER_SELECT, LEAD_LIST_INCLUDE, LEAD_DETAIL_INCLUDE, logLeadEvent, assertContactAvailable, attachWhatsappStatus, attachLastActivity }
+module.exports = {
+  PROPOSAL_INCLUDE, proposalPdfKeys,
+  OWNER_SELECT, LEAD_LIST_INCLUDE, LEAD_DETAIL_INCLUDE, logLeadEvent, assertContactAvailable, attachWhatsappStatus, attachLastActivity,
+}

@@ -6,7 +6,9 @@ const { normalizeDoc } = require('../../lib/proposalDoc')
 const { htmlToText } = require('../../lib/htmlText')
 const { resolveQuality } = require('../../lib/proposalModels')
 const { sanitizeBriefing } = require('../../lib/proposalBrief')
-const { logLeadEvent } = require('./_shared')
+const { sanitizePlans, serviceNamesOf } = require('../../lib/proposalPlans')
+const objectStorage = require('../../services/objectStorage.service')
+const { PROPOSAL_INCLUDE, logLeadEvent } = require('./_shared')
 
 async function findLeadWithCompany(id, workspaceId) {
   return prisma.lead.findFirst({ where: { id: Number(id), workspaceId }, include: { company: true, primaryContact: true } })
@@ -44,7 +46,7 @@ async function listProposals(req, res, next) {
     const proposals = await prisma.proposal.findMany({
       where: { workspaceId, leadId },
       orderBy: [{ version: 'desc' }],
-      include: { createdBy: { select: { id: true, name: true, avatar: true } } },
+      ...PROPOSAL_INCLUDE,
     })
     res.json(proposals)
   } catch (err) { next(err) }
@@ -159,7 +161,7 @@ async function createProposal(req, res, next) {
         publicToken: randomUUID(),
         createdById: userId,
       },
-      include: { createdBy: { select: { id: true, name: true, avatar: true } } },
+      ...PROPOSAL_INCLUDE,
     })
 
     await logLeadEvent({
@@ -195,24 +197,15 @@ async function updateProposal(req, res, next) {
     if (signatureId !== undefined) data.signatureId = typeof signatureId === 'string' && signatureId.trim() ? signatureId.trim() : null
     if (plans !== undefined) {
       if (!Array.isArray(plans) || plans.length === 0) return res.status(400).json({ error: 'Se requiere al menos un plan' })
-      data.plans = plans.map((p, i) => {
-        const priceNum = p?.price === '' || p?.price == null ? null : Number(p.price)
-        return {
-          label: typeof p?.label === 'string' && p.label.trim() ? p.label.trim() : `Plan ${i + 1}`,
-          price: Number.isFinite(priceNum) ? priceNum : null,
-          currency: typeof p?.currency === 'string' && p.currency.trim() ? p.currency.trim() : 'ARS',
-          plusIva: p?.plusIva === true,
-          services: Array.isArray(p?.services) ? p.services.filter(s => s && typeof s.name === 'string').map(s => ({ name: s.name, description: s.description ?? null })) : [],
-        }
-      })
+      data.plans = sanitizePlans(plans)
       // Un servicio renombrado desde el editor de bloques viaja renombrado en los planes.
-      data.services = [...new Set(data.plans.flatMap(p => p.services.map(s => s.name)))]
+      data.services = serviceNamesOf(data.plans)
     }
     if (status  !== undefined) {
       if (!['draft', 'confirmed'].includes(status)) return res.status(400).json({ error: 'Estado de propuesta inválido' })
       data.status = status
     }
-    const proposal = await prisma.proposal.update({ where: { id: pid }, data, include: { createdBy: { select: { id: true, name: true, avatar: true } } } })
+    const proposal = await prisma.proposal.update({ where: { id: pid }, data, ...PROPOSAL_INCLUDE })
     res.json(proposal)
   } catch (err) { next(err) }
 }
@@ -222,11 +215,19 @@ async function deleteProposal(req, res, next) {
   try {
     const workspaceId = req.workspace.id
     const pid = Number(req.params.pid)
-    const existing = await prisma.proposal.findFirst({ where: { id: pid, workspaceId, leadId: Number(req.params.id) }, select: { id: true } })
+    const existing = await prisma.proposal.findFirst({ where: { id: pid, workspaceId, leadId: Number(req.params.id) }, select: { id: true, pdfKey: true } })
     if (!existing) return res.status(404).json({ error: 'Propuesta no encontrada' })
     await prisma.proposal.delete({ where: { id: pid } })
+    if (existing.pdfKey) await objectStorage.deleteObject(existing.pdfKey)
     res.json({ ok: true })
   } catch (err) { next(err) }
+}
+
+// Lo de la agencia que se ve en el link público: nombre, logo y color.
+function publicWorkspace(ws) {
+  let brandColors = []
+  try { brandColors = JSON.parse(ws?.brandColors || '[]') } catch { /* deja [] */ }
+  return { slug: ws?.slug, name: ws?.companyName || ws?.name || '', hasLogo: !!ws?.logoData, brandColors }
 }
 
 // GET /api/public/proposal/:token — sin auth. Solo sirve propuestas
@@ -240,6 +241,7 @@ async function getPublicProposal(req, res, next) {
       where: { publicToken: req.params.token },
       select: {
         title: true, content: true, doc: true, plans: true, version: true, signatureId: true, createdAt: true, status: true,
+        pdfKey: true, pdfName: true, pdfSize: true, pdfUploadedAt: true,
         workspaceId: true,
         lead: { select: { company: { select: { name: true } } } },
       },
@@ -254,6 +256,19 @@ async function getPublicProposal(req, res, next) {
       select: { slug: true, name: true, companyName: true, logoData: true, brandColors: true, salesSignatures: true },
     })
 
+    // Con PDF final, el cliente ve solo el PDF: el documento original y sus planes pueden tener
+    // precios viejos, así que no viajan ni escondidos en la respuesta.
+    if (proposal.pdfKey) {
+      return res.json({
+        title: proposal.title,
+        pdf: { name: proposal.pdfName, size: proposal.pdfSize },
+        version: proposal.version,
+        createdAt: proposal.pdfUploadedAt || proposal.createdAt,
+        companyName: proposal.lead?.company?.name || null,
+        workspace: publicWorkspace(ws),
+      })
+    }
+
     // Misma resolución de firma que exportProposalPdf: la elegida por
     // signatureId, o si nunca se eligió una (propuestas de antes de soportar
     // múltiples firmas) la única/primera configurada.
@@ -261,9 +276,6 @@ async function getPublicProposal(req, res, next) {
     const signature = allSignatures.find(s => s.id === proposal.signatureId)
       || (proposal.signatureId == null ? allSignatures[0] : null)
       || null
-
-    let brandColors = []
-    try { brandColors = JSON.parse(ws?.brandColors || '[]') } catch { /* deja [] */ }
 
     res.json({
       title: proposal.title,
@@ -274,13 +286,7 @@ async function getPublicProposal(req, res, next) {
       createdAt: proposal.createdAt,
       signatureId: proposal.signatureId, // para pasarle a exportProposalPdf, que resuelve la firma él mismo contra workspace.salesSignatures
       companyName: proposal.lead?.company?.name || null,
-      workspace: {
-        slug: ws?.slug,
-        name: ws?.companyName || ws?.name || '',
-        hasLogo: !!ws?.logoData,
-        brandColors,
-        salesSignatures: allSignatures,
-      },
+      workspace: { ...publicWorkspace(ws), salesSignatures: allSignatures },
       signature, // ya resuelta, para el bloque de contacto de esta misma página
     })
   } catch (err) { next(err) }

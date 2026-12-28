@@ -20,6 +20,8 @@ export default function ProposalPublic() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [pdfSrc, setPdfSrc] = useState(null) // URL firmada del PDF final, si la propuesta tiene uno
+  const [pdfError, setPdfError] = useState('')
 
   useEffect(() => {
     if (!token) return
@@ -30,6 +32,29 @@ export default function ProposalPublic() {
       .catch(err => setError(err.response?.data?.error || 'No se pudo cargar la propuesta'))
       .finally(() => setLoading(false))
   }, [token])
+
+  const hasPdf = !!data?.pdf
+  useEffect(() => {
+    if (!hasPdf) return
+    axios.get(`${API}/api/public/proposal/${token}/pdf?inline=1`)
+      .then(r => setPdfSrc(r.data.url))
+      .catch(() => setPdfError('No se pudo cargar el PDF. Probá recargar la página.'))
+  }, [hasPdf, token])
+
+  // La URL firmada vence: se pide una nueva en cada clic, así el link funciona aunque la
+  // página haya quedado abierta. La pestaña se abre antes del pedido para que no la bloqueen.
+  async function openPdf({ inline }) {
+    setPdfError('')
+    const win = inline ? window.open('', '_blank') : null
+    try {
+      const { data: signed } = await axios.get(`${API}/api/public/proposal/${token}/pdf${inline ? '?inline=1' : ''}`)
+      if (win) win.location.href = signed.url
+      else window.location.assign(signed.url)
+    } catch {
+      win?.close()
+      setPdfError('No se pudo abrir el PDF. Probá de nuevo en un momento.')
+    }
+  }
 
   if (loading) {
     return (
@@ -63,7 +88,7 @@ export default function ProposalPublic() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className={`${data.doc ? 'max-w-4xl' : 'max-w-3xl'} mx-auto px-6 py-10`}>
+      <div className={`${data.doc || hasPdf ? 'max-w-4xl' : 'max-w-3xl'} mx-auto px-6 py-10`}>
         <div className="flex items-end justify-between gap-4 border-b-[3px] pb-5 mb-7" style={{ borderColor: accent }}>
           {logoUrl
             ? <img src={logoUrl} alt={ws.name} className="max-h-14 max-w-[200px] object-contain" />
@@ -74,7 +99,14 @@ export default function ProposalPublic() {
           </div>
         </div>
 
-        {data.doc ? (
+        {hasPdf ? (
+          <>
+            <h1 className="text-2xl font-extrabold text-gray-900 mb-6">{data.title || `Propuesta v${data.version}`}</h1>
+            {/* En el celular los navegadores no muestran bien un PDF embebido: ahí van solo los botones. */}
+            {pdfSrc && <iframe src={pdfSrc} title={data.pdf.name} className="hidden md:block w-full h-[80vh] rounded-2xl border border-gray-200 bg-white" />}
+            {pdfError && <p role="alert" className="text-sm text-red-600 mt-3">{pdfError}</p>}
+          </>
+        ) : data.doc ? (
           <div className="bg-white border border-gray-100 rounded-2xl p-6 sm:p-10 shadow-sm">
             <ProposalDocView doc={data.doc} plans={data.plans} accent={accent} title={data.title || `Propuesta v${data.version}`} />
           </div>
@@ -105,9 +137,14 @@ export default function ProposalPublic() {
           </div>
         )}
 
-        <div className="mt-8 flex justify-center">
+        <div className="mt-8 flex justify-center gap-3">
+          {hasPdf && (
+            <button onClick={() => openPdf({ inline: true })} className="px-4 py-2 text-sm font-medium rounded-xl border border-gray-300 text-gray-700 bg-white">
+              Ver PDF
+            </button>
+          )}
           <button
-            onClick={() => exportProposalPdf(
+            onClick={() => hasPdf ? openPdf({ inline: false }) : exportProposalPdf(
               { createdAt: data.createdAt, title: data.title, content: data.content, doc: data.doc, plans: data.plans, version: data.version, signatureId: data.signatureId },
               { companyName: data.companyName, workspace: ws },
             )}

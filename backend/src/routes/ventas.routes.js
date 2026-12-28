@@ -1,4 +1,5 @@
 const router = require('express').Router()
+const multer = require('multer')
 const { auth } = require('../middleware/auth')
 const { resolveWorkspace, salesGuard, workspaceAdminOnly } = require('../middleware/workspace')
 const { requireFeatureFlag } = require('../lib/featureFlags')
@@ -9,9 +10,27 @@ const contacts    = require('../controllers/ventas/contacts.controller')
 const leads       = require('../controllers/ventas/leads.controller')
 const research    = require('../controllers/ventas/leadResearch.controller')
 const proposals   = require('../controllers/ventas/proposals.controller')
+const proposalPdf = require('../controllers/ventas/proposalPdf.controller')
 const metrics     = require('../controllers/ventas/salesMetrics.controller')
 const leadWebhook = require('../controllers/ventas/leadWebhook.controller')
 const origins     = require('../controllers/ventas/origins.controller')
+
+// PDF final de una propuesta. `defParamCharset`: sin esto multer lee el nombre del archivo en
+// latin1 y "Propuesta diseño.pdf" le llega roto al cliente.
+const PDF_MAX_MB = 30
+const pdfUpload = multer({
+  storage: multer.memoryStorage(), limits: { fileSize: PDF_MAX_MB * 1024 * 1024, files: 1 }, defParamCharset: 'utf8',
+})
+function uploadPdfFile(req, res, next) {
+  pdfUpload.single('file')(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      return err.code === 'LIMIT_FILE_SIZE'
+        ? res.status(413).json({ error: `El PDF supera el máximo de ${PDF_MAX_MB} MB.` })
+        : res.status(400).json({ error: `No se pudo subir el archivo: ${err.message}` })
+    }
+    next(err)
+  })
+}
 
 // Todo el módulo Ventas requiere: autenticación + workspace + pertenecer al equipo
 // comercial (o ser admin/owner) + que el feature flag `ventas` esté habilitado
@@ -79,5 +98,10 @@ router.post('/leads/:id/proposals/brief', proposals.createBrief)
 router.post('/leads/:id/proposals',     proposals.createProposal)
 router.patch('/leads/:id/proposals/:pid',  proposals.updateProposal)
 router.delete('/leads/:id/proposals/:pid', proposals.deleteProposal)
+// PDF final hecho por fuera (reemplaza a la propuesta en el link público)
+router.post('/leads/:id/proposals/pdf',        uploadPdfFile, proposalPdf.createFromPdf)
+router.put('/leads/:id/proposals/:pid/pdf',    uploadPdfFile, proposalPdf.uploadPdf)
+router.get('/leads/:id/proposals/:pid/pdf',    proposalPdf.getPdfUrl)
+router.delete('/leads/:id/proposals/:pid/pdf', proposalPdf.removePdf)
 
 module.exports = router

@@ -4,7 +4,8 @@ const { privateTaskError } = require('../../lib/projectAccess')
 const { isValidStatus, isValidOriginFor, statusMeta } = require('../../lib/salesCatalog')
 const { assertActiveMember } = require('../../lib/assertActiveMember')
 const { normalizePhone } = require('../../lib/phone')
-const { LEAD_LIST_INCLUDE, LEAD_DETAIL_INCLUDE, logLeadEvent, assertContactAvailable, attachWhatsappStatus, attachLastActivity } = require('./_shared')
+const { LEAD_LIST_INCLUDE, LEAD_DETAIL_INCLUDE, logLeadEvent, assertContactAvailable, attachWhatsappStatus, attachLastActivity, proposalPdfKeys } = require('./_shared')
+const objectStorage = require('../../services/objectStorage.service')
 const { createProject } = require('../../services/projects.service')
 const { todayString } = require('../../utils/dates')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
@@ -540,7 +541,9 @@ async function deleteLead(req, res, next) {
     if (confirmedCount > 0) {
       return res.status(409).json({ error: 'Este lead tiene propuestas confirmadas — no se puede eliminar' })
     }
+    const pdfKeys = await proposalPdfKeys({ leadId: lead.id })
     await prisma.lead.delete({ where: { id: lead.id } })
+    await objectStorage.deleteObjects(pdfKeys)
     res.json({ ok: true })
   } catch (err) { next(err) }
 }

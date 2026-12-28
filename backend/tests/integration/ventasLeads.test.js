@@ -9,7 +9,7 @@ jest.mock('../../src/lib/prisma', () => {
     leadAction: { create: jest.fn(), findFirst: jest.fn(), update: jest.fn(), delete: jest.fn() },
     leadActivity: { create: jest.fn() },
     notification: { create: jest.fn() },
-    proposal: { count: jest.fn() },
+    proposal: { count: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     task: { updateMany: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
     taskSession: { updateMany: jest.fn() },
   }

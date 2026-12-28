@@ -200,6 +200,12 @@ export default function ProposalModal({ leadId, companyName, currency: defaultCu
 
         {error && <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2 mb-3">{error}</p>}
 
+        {proposal?.pdfName && (
+          <p className="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 rounded-lg px-3 py-2 mb-3">
+            Esta es la versión original. El cliente ve el PDF final ({proposal.pdfName}): los cambios que hagas acá no le aparecen.
+          </p>
+        )}
+
         {step === 'form' ? (
           <div className="space-y-4">
             <div>

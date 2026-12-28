@@ -3,6 +3,7 @@ jest.mock('../../src/lib/prisma', () => {
     workspace: { findUnique: jest.fn() },
     featureFlag: { findUnique: jest.fn() },
     company: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
+    proposal: { findMany: jest.fn().mockResolvedValue([]) },
   }
   prisma.$transaction = jest.fn((arg) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg)))
   return prisma

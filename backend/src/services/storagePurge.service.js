@@ -19,7 +19,7 @@ const objectStorage = require('./objectStorage.service')
  * `deleteWorkspaceImageObjects` por fila) y `avatars/` (es de la persona, que
  * sigue existiendo).
  */
-const WORKSPACE_PREFIXES = ['files', 'content', 'chat', 'finance', 'whatsapp', 'whatsapp-bot-doc', 'mailing']
+const WORKSPACE_PREFIXES = ['files', 'content', 'chat', 'finance', 'whatsapp', 'whatsapp-bot-doc', 'mailing', 'proposals']
 
 /**
  * Keys de R2 de todo lo que se va en cascada con un proyecto: la Nube (papelera

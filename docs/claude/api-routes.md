@@ -386,6 +386,10 @@ GET    /api/ventas/leads/:id/proposals             # lista de propuestas (versio
 POST   /api/ventas/leads/:id/proposals             # { plans: [{ label?, price?, currency?, serviceIds?, serviceNames? }], objectives? } — genera propuesta con IA (HTML)
 PATCH  /api/ventas/leads/:id/proposals/:pid        # { content?, title?, status? } — editar/confirmar
 DELETE /api/ventas/leads/:id/proposals/:pid
+POST   /api/ventas/leads/:id/proposals/pdf         # multipart: file, title?, plans? (JSON) — propuesta nueva hecha por fuera, sin IA; nace confirmada
+PUT    /api/ventas/leads/:id/proposals/:pid/pdf    # multipart: file, title?, plans? (JSON) — carga/reemplaza el PDF final y confirma
+GET    /api/ventas/leads/:id/proposals/:pid/pdf    # ?inline=1 — { url, expiresIn } firmada
+DELETE /api/ventas/leads/:id/proposals/:pid/pdf    # quita el PDF y vuelve la original (409 si la propuesta es solo el PDF)
 
 # WhatsApp — motor de reglas de reactivación automática (admin-only, ver concepto homónimo)
 POST   /api/whatsapp/conversations/:id/messages/:messageId/reaction  # { emoji } reacciona a un mensaje ('' = saca la nuestra); 24 hs y ≤30 días (ver "Reacciones" en whatsapp.md)
@@ -773,7 +777,8 @@ POST   /api/public/report/:token/feedback                   # el cliente calific
 GET    /api/public/report-print/:printToken                 # datos del informe para la vista de impresión (token firmado de 3 min; sirve borradores) — solo lo abre el render de PDF
 GET    /api/public/report-banner/:token                     # imagen de portada del informe (también usada como og:image)
 GET    /api/public/logo/:slug                               # logo del workspace (usado en el hero del informe público)
-GET    /api/public/proposal/:token                          # propuesta de Ventas de solo lectura — solo si status:'confirmed' (404 code PROPOSAL_DRAFT si no)
+GET    /api/public/proposal/:token                          # propuesta de Ventas de solo lectura — solo si status:'confirmed' (404 code PROPOSAL_DRAFT si no); con PDF final devuelve `pdf` en vez de doc/planes
+GET    /api/public/proposal/:token/pdf                      # ?inline=1 — { url, expiresIn } firmada del PDF final, solo si está confirmada
 POST   /api/public/leads/:token                              # intake público de Leads (ej. WP Webhooks/Contact Form 7) → crea Company+Contact+Lead; honeypot `website`; rate limit por token
 GET    /api/public/wa/:slug                                  # link de seguimiento de WhatsApp: guarda el clic (utm_*, gclid/gbraid/wbraid/fbclid, referrer, landing) y redirige 302 a wa.me con "(ref: CÓDIGO)"; crawlers sin clic; rate limit 20/min por IP
 GET    /api/public/wa/:slug/snippet.js                       # script para el sitio del cliente: primera visita en sessionStorage + reescribe los links a WhatsApp hacia el endpoint de arriba

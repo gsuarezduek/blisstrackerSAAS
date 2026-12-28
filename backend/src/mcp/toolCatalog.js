@@ -1935,7 +1935,7 @@ const tools = [
   },
   {
     name: 'ventas_lead_proposals_list',
-    description: 'Lista las versiones de propuesta de un lead (la más nueva primero). Cada una trae `plans` (planes con precio y servicios), `signatureId` y `doc`: el documento como lista de bloques (`doc.blocks`, el índice de cada uno es su `blockIndex` para ventas_lead_proposal_block_update). Las propuestas viejas traen `content` (HTML) y `doc` null.',
+    description: 'Lista las versiones de propuesta de un lead (la más nueva primero). Cada una trae `plans` (planes con precio y servicios), `signatureId` y `doc`: el documento como lista de bloques (`doc.blocks`, el índice de cada uno es su `blockIndex` para ventas_lead_proposal_block_update). Las propuestas viejas traen `content` (HTML) y `doc` null. Si `pdfName` no es null, el equipo cargó un PDF final hecho por fuera: el cliente ve ese PDF, y `doc` es la versión anterior (los planes sí están al día).',
     inputSchema: { leadId: z.number().int() },
     request: ({ leadId }) => ({ method: 'GET', path: `/ventas/leads/${leadId}/proposals` }),
   },
@@ -2018,6 +2018,7 @@ const tools = [
       }
       const edit = applyProposalBlockEdit(doc.blocks[blockIndex], block, proposal.plans)
       if (edit.error) return { status: 400, data: { error: edit.error } }
+      if (proposal.pdfName) edit.warnings.push(`Esta propuesta tiene un PDF final cargado (${proposal.pdfName}): el cliente ve ese PDF, así que este cambio NO le aparece. Para que lo vea, hay que subir un PDF nuevo o quitarlo desde la app.`)
       const blocks = doc.blocks.map((b, i) => (i === blockIndex ? edit.block : b))
       const res = await call('PATCH', `/ventas/leads/${leadId}/proposals/${proposalId}`, { body: { doc: { ...doc, blocks } } })
       if (res.status >= 400) return res

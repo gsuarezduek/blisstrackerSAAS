@@ -145,3 +145,6 @@ Valor nuevo `WHATSAPP_BOT_CHANGED` en `NotificationType` (va sola: un valor de e
 
 ### `notification_actions`
 `Notification.taskCommentId`, `vacationRequestId` y `benefitRequestId` (FK `SetNull`, indexadas): lo que el panel necesita para mostrar el comentario y aprobar una solicitud sin salir de él, y para cerrar el aviso cuando se decide. Con backfill de las dos solicitudes (misma persona, workspace, momento y fecha pedida en el texto); los comentarios viejos quedan sin enlace.
+
+### `20261228120000_proposal_final_pdf`
+`Proposal.pdfKey`, `pdfName`, `pdfSize`, `pdfUploadedAt` y `pdfUploadedById` (FK `SetNull` a User): el PDF final de una propuesta, cargado a mano. Todas nullable, sin backfill.
