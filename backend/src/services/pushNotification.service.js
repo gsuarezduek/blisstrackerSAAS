@@ -6,7 +6,7 @@ const prisma = require('../lib/prisma')
 // Expo — es justo lo que Expo simplifica. No requiere configuración para
 // funcionar (a diferencia de Stripe/Apify no hay env var "no configurado" acá).
 //
-// `expo-server-sdk` (7.x) es un paquete ESM-only ("type": "module") — el resto
+// `expo-server-sdk` (desde la 6) es un paquete ESM-only ("type": "module") — el resto
 // del backend es CommonJS, así que se carga con `import()` dinámico en vez de
 // `require()` (que fallaría con "Cannot use import statement outside a
 // module"), cacheando la instancia entre llamadas.
