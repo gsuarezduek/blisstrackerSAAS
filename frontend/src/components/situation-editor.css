@@ -142,3 +142,24 @@
   color: #f97316;
   text-decoration: underline;
 }
+
+/* Bloques de código (edición y lectura). El editor no los ofrece en la barra: aparecen solos
+   al pegar texto que viene con formato de código (ej. copiado de un chat de IA). Se muestran
+   como texto común y cortan las líneas; con el <pre> por defecto se salían del recuadro. */
+.situation-editor .tiptap,
+.situation-content {
+  overflow-wrap: break-word; /* links o palabras larguísimas */
+}
+.situation-editor .tiptap pre,
+.situation-content pre {
+  font-family: inherit;
+  font-size: inherit;
+  white-space: pre-wrap;
+  margin: 0.25em 0;
+}
+.situation-editor .tiptap pre code,
+.situation-content pre code {
+  font-family: inherit;
+  font-size: inherit;
+  white-space: inherit;
+}
