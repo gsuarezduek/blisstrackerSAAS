@@ -148,3 +148,6 @@ Valor nuevo `WHATSAPP_BOT_CHANGED` en `NotificationType` (va sola: un valor de e
 
 ### `20261228120000_proposal_final_pdf`
 `Proposal.pdfKey`, `pdfName`, `pdfSize`, `pdfUploadedAt` y `pdfUploadedById` (FK `SetNull` a User): el PDF final de una propuesta, cargado a mano. Todas nullable, sin backfill.
+
+### `20261229120000_proposal_followup`
+Seguimiento de propuestas: `Workspace.salesProposalFollowup` (JSON, `{}` = apagado), `Lead.proposalFollowupStartedAt` y `proposalRepliedAt`, `LeadAction.followupDay` (null = acción cargada a mano). Sin backfill: los leads que ya están en Propuesta arrancan al prender la config.

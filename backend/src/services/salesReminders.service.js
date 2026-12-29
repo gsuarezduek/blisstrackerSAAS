@@ -25,13 +25,13 @@ function fmtDue(d, tz) {
   return new Date(d).toLocaleDateString('es-AR', { timeZone: tz, day: '2-digit', month: 'short' })
 }
 
-// Arma, por responsable, las próximas acciones para hoy / vencidas (estado no terminal).
+// Arma, por responsable, las próximas acciones para hoy / vencidas (lead abierto y sin archivar).
 async function buildReminders(workspace) {
   const tz = workspace.timezone
   const todayStr = todayString(tz)
 
   const actions = await prisma.leadAction.findMany({
-    where: { workspaceId: workspace.id, status: 'pending', dueAt: { not: null }, lead: { status: { notIn: ['ganado', 'perdido'] } } },
+    where: { workspaceId: workspace.id, status: 'pending', dueAt: { not: null }, lead: { status: { notIn: ['ganado', 'perdido'] }, archived: false } },
     select: {
       id: true, title: true, dueAt: true, ownerId: true,
       lead: { select: { id: true, title: true, ownerId: true, company: { select: { name: true } } } },

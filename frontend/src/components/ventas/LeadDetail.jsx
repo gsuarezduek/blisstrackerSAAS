@@ -6,6 +6,8 @@ import HowToButton from '../HowToButton'
 import ConfirmModal from '../ConfirmModal'
 import StatusBadge, { fmtMoney } from './StatusBadge'
 import ReasonModal from './ReasonModal'
+import OwnerRequiredModal, { isOwnerRequired } from './OwnerRequiredModal'
+import ProposalFollowupStatus from './ProposalFollowupStatus'
 import LeadModal from './LeadModal'
 import CompanyModal from './CompanyModal'
 import ContactModal from './ContactModal'
@@ -15,10 +17,10 @@ import ProposalsPanel from './ProposalsPanel'
 import WhatsappLeadCard from './WhatsappLeadCard'
 import LeadNotes from './LeadNotes'
 import CollapsibleSectionHeader from './CollapsibleSectionHeader'
-import { LEAD_STATUSES, statusMeta } from './salesCatalog'
+import { LEAD_STATUSES, OPEN_STATUSES, statusMeta } from './salesCatalog'
 import { useLeadOrigins } from './LeadOriginsContext'
 import AttributionDetail from './AttributionDetail'
-import { Archive, ArchiveRestore, ArrowRightLeft, CalendarDays, CircleCheck, Dot, FileText, Lightbulb, Megaphone, MessageCircle, PartyPopper, Pin, Repeat, Rocket, Search, Sparkles, StickyNote, UserRound, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowRightLeft, CalendarDays, CircleCheck, Dot, FileText, Lightbulb, Megaphone, MessageCircle, PartyPopper, Pin, Repeat, Reply, Rocket, Search, Sparkles, StickyNote, UserRound, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
@@ -31,6 +33,7 @@ const EVENT_ICON = {
   next_action_set: Pin, next_action_added: Pin, next_action_done: CircleCheck,
   proposal_created: FileText, proposal_pdf_uploaded: FileText, proposal_pdf_removed: FileText, research_run: Search, diagnostic_report_created: Megaphone,
   converted_to_client: PartyPopper, project_created: Rocket,
+  proposal_replied: Reply, proposal_followup_started: Repeat,
   archived: Archive, unarchived: ArchiveRestore, whatsapp_message: MessageCircle, whatsapp_insight: Lightbulb,
 }
 
@@ -82,6 +85,9 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
   // Al archivar también se pide el motivo (opcional) para poder evaluarlos después.
   const [archivePending, setArchivePending] = useState(false)
   const [archiveSaving, setArchiveSaving] = useState(false)
+  // Pasar a Propuesta sin responsable: se pide uno y se reintenta.
+  const [ownerPending, setOwnerPending] = useState(false)
+  const [actionError, setActionError] = useState('')
 
   const load = useCallback(async () => {
     const { data } = await api.get(`/ventas/leads/${leadId}`)
@@ -97,13 +103,24 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
     onChanged?.()
   }
 
-  function handleStatusChange(status) {
+  async function handleStatusChange(status) {
     if (status === lead.status) return
     if (statusMeta(status)?.isLost) {
       setLostPendingStatus(status) // pide el motivo antes de aplicar el cambio
       return
     }
-    patch(`/ventas/leads/${leadId}/status`, { status })
+    setActionError('')
+    try {
+      await patch(`/ventas/leads/${leadId}/status`, { status })
+    } catch (err) {
+      if (isOwnerRequired(err)) setOwnerPending(true)
+      else setActionError(err.response?.data?.error || 'No se pudo cambiar el estado')
+    }
+  }
+
+  async function confirmOwner(ownerId) {
+    await patch(`/ventas/leads/${leadId}/status`, { status: 'propuesta', ownerId })
+    setOwnerPending(false)
   }
 
   async function confirmLost(reason) {
@@ -161,7 +178,7 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
   }
 
   async function deleteAction(actionId) {
-    await api.delete(`/ventas/leads/${leadId}/actions/${actionId}`)
+    await api.delete(`/ventas/leads/${leadId}/actions/${actionId}`) // si es un seguimiento automático, lo saltea
     await load()
   }
 
@@ -189,10 +206,10 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
     setArchivePending(true) // pide el motivo (opcional) antes de archivar
   }
 
-  async function confirmArchive(reason) {
+  async function confirmArchive(reason, markLost) {
     setArchiveSaving(true)
     try {
-      await patch(`/ventas/leads/${leadId}/archive`, { archived: true, reason })
+      await patch(`/ventas/leads/${leadId}/archive`, { archived: true, reason, markLost: !!markLost })
       setArchivePending(false)
     } finally {
       setArchiveSaving(false)
@@ -215,6 +232,7 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
 
   const c = lead.company
   const ct = lead.primaryContact
+  const isOpen = OPEN_STATUSES.some(s => s.key === lead.status)
   const canDeleteNote = a => a.userId === user?.id || user?.isAdmin
 
   return (
@@ -271,6 +289,7 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
                 <select value={lead.status} onChange={e => handleStatusChange(e.target.value)} className="border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2 py-1 text-sm">
                   {LEAD_STATUSES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
                 </select>
+                {actionError && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{actionError}</p>}
               </Row>
               <Row label="Responsable">
                 <select value={lead.ownerId || ''} onChange={e => patch(`/ventas/leads/${leadId}/owner`, { ownerId: e.target.value ? Number(e.target.value) : null })} className="border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-2 py-1 text-sm">
@@ -370,6 +389,8 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
             <h3 className={`${sectionTitle} mb-0`}>Próximas acciones</h3>
             <button onClick={toggleAddAction} className="text-xs text-primary-600 hover:underline">{naOpen ? 'Cerrar' : '+ Agregar'}</button>
           </div>
+
+          <ProposalFollowupStatus lead={lead} onChanged={async () => { await load(); onChanged?.() }} />
 
           {naOpen && (
             <div className="space-y-2 mb-3 pb-3 border-b border-gray-100 dark:border-gray-700">
@@ -489,7 +510,14 @@ export default function LeadDetail({ leadId, team, companies, onBack, onChanged 
         placeholder="Ej. Ya es cliente por otro proyecto, dejó de responder, duplicado…"
         confirmLabel="Archivar"
         confirmColor="bg-gray-700 hover:bg-gray-800"
+        initialReason={lead.status === 'propuesta' ? 'Sin respuesta' : ''}
+        option={isOpen ? {
+          label: 'Marcarlo también como Perdido',
+          hint: 'Si no, sigue sumando en el pipeline y el forecast aunque esté archivado.',
+          defaultChecked: lead.status === 'propuesta',
+        } : null}
       />
+      <OwnerRequiredModal open={ownerPending} onConfirm={confirmOwner} onCancel={() => setOwnerPending(false)} />
     </div>
   )
 }

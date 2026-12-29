@@ -24,9 +24,9 @@ async function getDashboard(req, res, next) {
       prisma.lead.count({ where: { workspaceId, wonAt:  { gte: start, lt: end } } }),
       prisma.lead.count({ where: { workspaceId, lostAt: { gte: start, lt: end } } }),
       // Próximas acciones pendientes de todo el equipo (no solo las propias), de leads
-      // no terminales (ganado/perdido no cuentan).
+      // no terminales y sin archivar.
       prisma.leadAction.findMany({
-        where: { workspaceId, status: 'pending', dueAt: { not: null }, lead: { status: { notIn: ['ganado', 'perdido'] } } },
+        where: { workspaceId, status: 'pending', dueAt: { not: null }, lead: { status: { notIn: ['ganado', 'perdido'] }, archived: false } },
         select: {
           id: true, title: true, dueAt: true,
           lead:  { select: { id: true, title: true, company: { select: { name: true } } } },

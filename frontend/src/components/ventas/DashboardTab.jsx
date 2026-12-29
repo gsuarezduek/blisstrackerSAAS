@@ -3,6 +3,7 @@ import api from '../../api/client'
 import LoadingSpinner from '../LoadingSpinner'
 import { fmtMoney } from './StatusBadge'
 import ReasonModal from './ReasonModal'
+import OwnerRequiredModal, { isOwnerRequired } from './OwnerRequiredModal'
 import { LEAD_STATUSES, statusMeta, STATUS_BADGE } from './salesCatalog'
 import { useLeadOrigins } from './LeadOriginsContext'
 import { avatarUrl } from '../../utils/avatarUrl'
@@ -124,6 +125,8 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
   const [savingStatusId, setSavingStatusId] = useState(null)
   const [lostPending, setLostPending] = useState(null) // { id } — pide motivo antes de aplicar "Perdido"
   const [lostSaving, setLostSaving] = useState(false)
+  const [ownerPending, setOwnerPending] = useState(null) // id del lead que pasa a Propuesta sin responsable
+  const [statusError, setStatusError] = useState('')
 
   // Estructura de filtros extensible: agregar un objeto acá suma un control + su query param.
   // `archived`: '' = solo activos (default), 'true' = solo archivados (vista excluyente, no aditiva).
@@ -184,15 +187,25 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
 
   async function applyStatusChange(id, status, lostReason) {
     setSavingStatusId(id)
+    setStatusError('')
     setLeads(ls => ls.map(l => (l.id === id ? { ...l, status, ...(lostReason !== undefined ? { lostReason } : {}) } : l)))
     try {
       await api.patch(`/ventas/leads/${id}/status`, { status, ...(lostReason ? { lostReason } : {}) })
       onDataChange?.() // refresca las tarjetas del dashboard (ganados/perdidos del mes, etc.)
-    } catch {
+    } catch (err) {
       await loadLeads() // revertir ante error
+      if (isOwnerRequired(err)) setOwnerPending(id)
+      else setStatusError(err.response?.data?.error || 'No se pudo cambiar el estado')
     } finally {
       setSavingStatusId(null)
     }
+  }
+
+  async function confirmOwner(ownerId) {
+    await api.patch(`/ventas/leads/${ownerPending}/status`, { status: 'propuesta', ownerId })
+    setOwnerPending(null)
+    await loadLeads()
+    onDataChange?.()
   }
 
   function handleStatusChange(lead, status) {
@@ -273,6 +286,8 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
         </div>
       </div>
 
+      {statusError && <p className="text-sm text-red-600 dark:text-red-400">{statusError}</p>}
+
       {/* Listado de leads */}
       <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl overflow-hidden">
         {sortedLeads.length === 0 ? (
@@ -330,6 +345,7 @@ export default function DashboardTab({ team, onOpenLead, onDataChange }) {
       </div>
 
       <ReasonModal open={!!lostPending} loading={lostSaving} onConfirm={confirmLost} onCancel={() => setLostPending(null)} />
+      <OwnerRequiredModal open={!!ownerPending} onConfirm={confirmOwner} onCancel={() => setOwnerPending(null)} />
     </div>
   )
 }

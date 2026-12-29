@@ -1,6 +1,7 @@
 const { z } = require('zod')
 const { BLOCK_TYPES, normalizeBlock } = require('../lib/proposalDoc')
 const { todayString, DEFAULT_TZ } = require('../utils/dates')
+const { financeTools } = require('./financeTools')
 
 // Catálogo declarativo de tools del MCP. Cada entrada mapea 1:1 a un endpoint
 // que ya existe en la API (ver docs/claude/api-routes.md) — acá no hay lógica
@@ -1839,9 +1840,9 @@ const tools = [
   },
   {
     name: 'ventas_lead_set_status',
-    description: 'Cambia el estado de un lead (mueve la columna del pipeline). lostReason es obligatorio si el estado nuevo es "perdido".',
-    inputSchema: { leadId: z.number().int(), status: LEAD_STATUS_ENUM, lostReason: z.string().optional() },
-    request: ({ leadId, status, lostReason }) => ({ method: 'PATCH', path: `/ventas/leads/${leadId}/status`, body: { status, lostReason } }),
+    description: 'Cambia el estado de un lead (mueve la columna del pipeline). lostReason es obligatorio si el estado nuevo es "perdido". Si al pasar a "propuesta" responde OWNER_REQUIRED, el lead no tiene responsable: preguntale a la persona quién lo lleva y reintentá con ownerId.',
+    inputSchema: { leadId: z.number().int(), status: LEAD_STATUS_ENUM, lostReason: z.string().optional(), ownerId: z.number().int().optional().describe('Asigna el responsable en el mismo paso') },
+    request: ({ leadId, status, lostReason, ownerId }) => ({ method: 'PATCH', path: `/ventas/leads/${leadId}/status`, body: { status, lostReason, ownerId } }),
   },
   {
     name: 'ventas_lead_set_owner',
@@ -1851,9 +1852,15 @@ const tools = [
   },
   {
     name: 'ventas_lead_archive',
-    description: 'Archiva o desarchiva un lead (lo saca del Pipeline sin borrarlo).',
-    inputSchema: { leadId: z.number().int(), archived: z.boolean(), reason: z.string().optional() },
-    request: ({ leadId, archived, reason }) => ({ method: 'PATCH', path: `/ventas/leads/${leadId}/archive`, body: { archived, reason } }),
+    description: 'Archiva o desarchiva un lead (lo saca del Pipeline sin borrarlo). Un lead abierto archivado sigue sumando en el pipeline y el forecast: si la oportunidad se cayó, mandá markLost con el motivo en reason (ej. "Sin respuesta").',
+    inputSchema: { leadId: z.number().int(), archived: z.boolean(), reason: z.string().optional(), markLost: z.boolean().optional().describe('Además lo marca Perdido; reason pasa a ser obligatorio') },
+    request: ({ leadId, archived, reason, markLost }) => ({ method: 'PATCH', path: `/ventas/leads/${leadId}/archive`, body: { archived, reason, markLost } }),
+  },
+  {
+    name: 'ventas_lead_followup',
+    description: 'Seguimiento automático de una propuesta enviada (lead en "propuesta"). replied: true = el cliente respondió, se cortan los seguimientos pendientes; false = retomarlo, contando desde hoy.',
+    inputSchema: { leadId: z.number().int(), replied: z.boolean() },
+    request: ({ leadId, replied }) => ({ method: 'PATCH', path: `/ventas/leads/${leadId}/followup`, body: { replied } }),
   },
   {
     name: 'ventas_lead_convert',
@@ -2933,6 +2940,9 @@ const tools = [
     inputSchema: {},
     request: () => ({ method: 'GET', path: '/eos/assessment' }),
   },
+
+  // ── Finanzas (solo lectura): en su propio archivo ───────────────────────
+  ...financeTools,
 ]
 
 module.exports = { tools, shapeResult, compactTask, compactMeetings, waPath, botConfigBody }

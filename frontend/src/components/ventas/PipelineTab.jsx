@@ -4,6 +4,7 @@ import LoadingSpinner from '../LoadingSpinner'
 import HowToButton from '../HowToButton'
 import { fmtMoney } from './StatusBadge'
 import ReasonModal from './ReasonModal'
+import OwnerRequiredModal, { isOwnerRequired } from './OwnerRequiredModal'
 import { LEAD_STATUSES, STATUS_BADGE, statusMeta } from './salesCatalog'
 
 function ScrollArrow({ side, onClick, disabled }) {
@@ -45,6 +46,8 @@ export default function PipelineTab({ onOpenLead }) {
   // antes de aplicar el cambio; { id, status } de la card en espera de confirmación.
   const [lostPending, setLostPending] = useState(null)
   const [lostSaving, setLostSaving] = useState(false)
+  const [ownerPending, setOwnerPending] = useState(null) // id del lead que pasa a Propuesta sin responsable
+  const [moveError, setMoveError] = useState('')
 
   const load = useCallback(async () => {
     const { data } = await api.get('/ventas/leads')
@@ -102,13 +105,22 @@ export default function PipelineTab({ onOpenLead }) {
   }
 
   async function applyStatusChange(id, status, lostReason) {
+    setMoveError('')
     // Optimista: mover la card ya.
     setLeads(ls => ls.map(l => (l.id === id ? { ...l, status, ...(lostReason ? { lostReason } : {}) } : l)))
     try {
       await api.patch(`/ventas/leads/${id}/status`, { status, ...(lostReason ? { lostReason } : {}) })
-    } catch {
+    } catch (err) {
       load() // revertir ante error
+      if (isOwnerRequired(err)) setOwnerPending(id)
+      else setMoveError(err.response?.data?.error || 'No se pudo mover el lead')
     }
+  }
+
+  async function confirmOwner(ownerId) {
+    await api.patch(`/ventas/leads/${ownerPending}/status`, { status: 'propuesta', ownerId })
+    setOwnerPending(null)
+    await load()
   }
 
   async function moveTo(status) {
@@ -159,6 +171,8 @@ export default function PipelineTab({ onOpenLead }) {
           </div>
         )}
       </div>
+
+      {moveError && <p className="text-sm text-red-600 dark:text-red-400 mb-2">{moveError}</p>}
 
       {showArchived ? (
         archivedLoading ? <LoadingSpinner /> : (
@@ -235,6 +249,7 @@ export default function PipelineTab({ onOpenLead }) {
       )}
 
       <ReasonModal open={!!lostPending} loading={lostSaving} onConfirm={confirmLost} onCancel={() => setLostPending(null)} />
+      <OwnerRequiredModal open={!!ownerPending} onConfirm={confirmOwner} onCancel={() => setOwnerPending(null)} />
     </div>
   )
 }

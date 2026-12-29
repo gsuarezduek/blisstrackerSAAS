@@ -111,6 +111,9 @@ model Workspace {
   // de leads (que todavía no tienen proyecto propio). null = no se auto-crean tareas.
   salesTasksProjectId             Int?
   salesTasksProject               Project?        @relation("WorkspaceSalesTasksProject", fields: [salesTasksProjectId], references: [id], onDelete: SetNull)
+  // Seguimiento automático de propuestas sin respuesta: { enabled, days: [7, 14] }.
+  // {} = apagado. Se lee siempre con followupConfigOf (lib/proposalFollowup.js).
+  salesProposalFollowup           Json            @default("{}")
   // Token público de bajo privilegio (UUID, texto plano) que habilita el intake público
   // de Leads desde integraciones externas (ej. WP Webhooks + Contact Form 7, ver
   // POST /api/public/leads/:token). null = integración desactivada. Solo permite CREAR
@@ -4538,6 +4541,12 @@ model Lead {
   archivedAt     DateTime?
   archivedReason String? // motivo opcional, para poder evaluar patrones después
 
+  // Seguimiento de la propuesta (services/proposalFollowup.service.js). Solo tienen valor
+  // con el lead en "propuesta": StartedAt = desde cuándo se espera la respuesta;
+  // RepliedAt = el cliente respondió y el seguimiento se cortó.
+  proposalFollowupStartedAt DateTime?
+  proposalRepliedAt         DateTime?
+
   createdById Int?
   createdBy   User?    @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now())
@@ -4580,6 +4589,9 @@ model LeadAction {
   doneAt   DateTime?
   doneById Int?
   doneBy   User?     @relation("LeadActionDoneBy", fields: [doneById], references: [id], onDelete: SetNull)
+
+  // Seguimiento automático de la propuesta: qué día es (7, 14…). null = cargada a mano.
+  followupDay Int?
 
   taskId Int?  @unique
   task   Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)

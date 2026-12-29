@@ -20,6 +20,7 @@ const { getOrCreateWorkDay, rehomeToTodayData } = require('../../lib/workDay')
 const { sendPushToUser } = require('../../services/pushNotification.service')
 const { notifyAgentOfNewsInBackground } = require('../../services/agentNotify.service')
 const { parseDueDateInput, notifyDueChange } = require('../../lib/taskDueDate')
+const proposalFollowup = require('../../services/proposalFollowup.service')
 
 // Resuelve @menciones de un texto contra los miembros activos del workspace (cualquiera
 // puede ser mencionado en una tarea, sea o no su responsable — la etiqueta de proyecto/
@@ -696,7 +697,7 @@ async function completeTask(req, res, next) {
     // sentidos con el botón "Resolver" del lead — ver leads.controller.js resolveAction).
     const linkedAction = await prisma.leadAction.findUnique({
       where: { taskId: task.id },
-      select: { id: true, leadId: true, workspaceId: true, title: true, status: true },
+      select: { id: true, leadId: true, workspaceId: true, title: true, status: true, followupDay: true },
     })
     if (linkedAction && linkedAction.status !== 'done') {
       await prisma.leadAction.update({ where: { id: linkedAction.id }, data: { status: 'done', doneAt: now, doneById: userId } })
@@ -709,6 +710,9 @@ async function completeTask(req, res, next) {
           },
         })
       } catch (err) { console.error('[ventas] log next_action_done error:', err.message) }
+      if (linkedAction.followupDay) {
+        await proposalFollowup.scheduleNext({ req, leadId: linkedAction.leadId, afterDay: linkedAction.followupDay })
+      }
     }
 
     res.json(task)

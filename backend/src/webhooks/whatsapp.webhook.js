@@ -3,6 +3,7 @@ const { getProvider, decryptAccount } = require('../lib/whatsappProvider')
 const { emitTo } = require('../lib/socket')
 const { ACTIVE_LEAD_STATUS_KEYS } = require('../lib/salesCatalog')
 const { logLeadEvent } = require('../controllers/ventas/_shared')
+const { restartFromMessage } = require('../services/proposalFollowup.service')
 const { downloadInboundMedia } = require('../services/whatsappMedia.service')
 const { handleInboundForBot } = require('../services/whatsappBot.service')
 const { stopBotOnHumanReply } = require('../services/whatsappBotRules.service')
@@ -240,6 +241,10 @@ async function notifyInboundMessage({ workspaceId, projectId = null, contact, co
       ? `${contactLabel} reaccionó con ${event.reactionEmoji} a tu mensaje por WhatsApp`
       : `${contactLabel} te escribió por WhatsApp: "${(event.text || event.mediaCaption || '[mensaje]').slice(0, 120)}"`
     await notifyWhatsappConversation({ workspaceId, projectId, conversation, lead, message, ownerOnly: isReaction })
+
+    // Escribió el cliente: el seguimiento de la propuesta, si había uno, cuenta de
+    // nuevo desde hoy. Una reacción no.
+    if (lead && !isReaction) await restartFromMessage({ workspaceId, leadId: lead.id })
   } catch (err) {
     console.error('[WhatsApp Webhook] Error notificando el mensaje:', err.message)
   }

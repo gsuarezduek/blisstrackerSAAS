@@ -1,16 +1,17 @@
 const prisma = require('../../lib/prisma')
 const { activeAccount, conversationScopeWhere } = require('../../lib/whatsappScope')
-const { privateTaskError } = require('../../lib/projectAccess')
 const { isValidStatus, isValidOriginFor, statusMeta } = require('../../lib/salesCatalog')
 const { assertActiveMember } = require('../../lib/assertActiveMember')
 const { normalizePhone } = require('../../lib/phone')
 const { LEAD_LIST_INCLUDE, LEAD_DETAIL_INCLUDE, logLeadEvent, assertContactAvailable, attachWhatsappStatus, attachLastActivity, proposalPdfKeys } = require('./_shared')
 const objectStorage = require('../../services/objectStorage.service')
 const { createProject } = require('../../services/projects.service')
-const { todayString } = require('../../utils/dates')
 const { buildTextSearchFilters } = require('../../lib/textSearch')
 const { attributionForContact } = require('../../services/whatsappAttribution.service')
 const { closeTask } = require('../../lib/taskClose')
+const { followupConfigOf } = require('../../lib/proposalFollowup')
+const { createTaskForAction } = require('../../services/leadActionTask.service')
+const followup = require('../../services/proposalFollowup.service')
 
 // ── Helpers ──────────────────────────────────────────────────
 
@@ -46,6 +47,14 @@ async function notifyOwner({ workspaceId, actorId, ownerId, leadTitle, leadId })
 
 function leadTitleOf(lead) {
   return lead.title?.trim() || lead.company?.name || 'Lead'
+}
+
+// Con el seguimiento de propuestas prendido, un lead no entra a "propuesta" sin
+// responsable: no habría a quién crearle los seguimientos. El `code` le dice al
+// frontend que pida uno y reintente con `ownerId`.
+const OWNER_REQUIRED = {
+  error: 'Asigná un responsable: con la propuesta enviada se le crean los seguimientos',
+  code: 'OWNER_REQUIRED',
 }
 
 // ── Handlers ─────────────────────────────────────────────────
@@ -111,6 +120,9 @@ async function createLead(req, res, next) {
 
     const nextContact = parseDate(nextContactAt)
     if (nextContact === undefined) return res.status(400).json({ error: 'Fecha de próximo contacto inválida' })
+
+    const startsFollowup = status === 'propuesta' && followupConfigOf(req.workspace).enabled
+    if (startsFollowup && ownerId == null) return res.status(400).json(OWNER_REQUIRED)
 
     // Resolver empresa (existente o nueva) + contacto en una transacción.
     const lead = await prisma.$transaction(async (tx) => {
@@ -183,6 +195,7 @@ async function createLead(req, res, next) {
           nextContactAt: nextContact,
           wonAt:  initMeta?.isWon  ? new Date() : null,
           lostAt: initMeta?.isLost ? new Date() : null,
+          ...(startsFollowup ? followup.startedFollowup() : {}),
           createdById: userId,
         },
         include: LEAD_LIST_INCLUDE,
@@ -190,6 +203,7 @@ async function createLead(req, res, next) {
     })
 
     await logLeadEvent({ workspaceId, leadId: lead.id, userId, type: 'lead_created', content: 'creó el lead' })
+    if (startsFollowup) await followup.scheduleNext({ req, leadId: lead.id })
     await notifyOwner({ workspaceId, actorId: userId, ownerId: lead.ownerId, leadTitle: leadTitleOf(lead), leadId: lead.id })
     res.status(201).json(lead)
   } catch (err) {
@@ -242,12 +256,13 @@ async function updateLead(req, res, next) {
   }
 }
 
-// PATCH /api/ventas/leads/:id/status  { status, lostReason? }
+// PATCH /api/ventas/leads/:id/status  { status, lostReason?, ownerId? }
+// `ownerId` asigna el responsable en el mismo paso (ver OWNER_REQUIRED).
 async function changeStatus(req, res, next) {
   try {
     const workspaceId = req.workspace.id
     const userId = req.user.userId
-    const { status, lostReason } = req.body
+    const { status, lostReason, ownerId } = req.body
     if (!isValidStatus(status)) return res.status(400).json({ error: 'Estado inválido' })
 
     const lead = await findLead(req.params.id, workspaceId, { company: { select: { name: true } } })
@@ -263,7 +278,25 @@ async function changeStatus(req, res, next) {
     if (!meta?.isWon && !meta?.isLost) {
       await assertContactAvailable(prisma, { workspaceId, contactId: lead.primaryContactId, excludeLeadId: lead.id })
     }
+    const newOwnerId = ownerId != null ? Number(ownerId) : lead.ownerId
+    const ownerChanged = newOwnerId !== lead.ownerId
+    if (ownerChanged && !(await assertActiveMember(newOwnerId, workspaceId))) {
+      return res.status(400).json({ error: 'El responsable no es un miembro activo del workspace' })
+    }
+
+    // Reabrir un lead cerrado y archivado lo devuelve al Pipeline: si no, quedaría
+    // activo pero escondido.
+    const prev = statusMeta(lead.status)
+    const reopened = lead.archived && (prev?.isWon || prev?.isLost) && !meta?.isWon && !meta?.isLost
+    const staysArchived = lead.archived && !reopened
+
+    const startsFollowup = status === 'propuesta' && !staysArchived && followupConfigOf(req.workspace).enabled
+    if (startsFollowup && newOwnerId == null) return res.status(400).json(OWNER_REQUIRED)
+
     const data = { status }
+    if (ownerChanged) data.ownerId = newOwnerId
+    if (reopened) Object.assign(data, { archived: false, archivedAt: null, archivedReason: null })
+    Object.assign(data, startsFollowup ? followup.startedFollowup() : followup.NO_FOLLOWUP)
     data.wonAt  = meta?.isWon  ? new Date() : null
     data.lostAt = meta?.isLost ? new Date() : null
     data.lostReason = meta?.isLost ? lostReason.trim() : null
@@ -274,6 +307,16 @@ async function changeStatus(req, res, next) {
       content: `cambió el estado a "${meta?.label || status}"`,
       meta: { from: lead.status, to: status },
     })
+    if (reopened) await logLeadEvent({ workspaceId, leadId: lead.id, userId, type: 'unarchived', content: 'desarchivó el lead' })
+    if (ownerChanged) {
+      await logLeadEvent({
+        workspaceId, leadId: lead.id, userId, type: 'owner_changed',
+        content: 'cambió el responsable comercial', meta: { from: lead.ownerId, to: newOwnerId },
+      })
+      await notifyOwner({ workspaceId, actorId: userId, ownerId: newOwnerId, leadTitle: leadTitleOf(lead), leadId: lead.id })
+    }
+    if (lead.status === 'propuesta') await followup.clearPending([lead.id])
+    if (startsFollowup) await followup.scheduleNext({ req, leadId: lead.id })
     res.json(await findLead(lead.id, workspaceId, LEAD_DETAIL_INCLUDE))
   } catch (err) { next(err) }
 }
@@ -291,7 +334,18 @@ async function changeOwner(req, res, next) {
     const lead = await findLead(req.params.id, workspaceId, { company: { select: { name: true } } })
     if (!lead) return res.status(404).json({ error: 'Lead no encontrado' })
 
-    await prisma.lead.update({ where: { id: lead.id }, data: { ownerId: newOwnerId } })
+    // Estaba en Propuesta esperando un responsable: recién ahora arranca el seguimiento.
+    const startsFollowup = newOwnerId != null && lead.status === 'propuesta' && !lead.archived
+      && !lead.proposalFollowupStartedAt && followupConfigOf(req.workspace).enabled
+
+    await prisma.lead.update({
+      where: { id: lead.id },
+      data: { ownerId: newOwnerId, ...(startsFollowup ? followup.startedFollowup() : {}) },
+    })
+    if (startsFollowup) await followup.scheduleNext({ req, leadId: lead.id })
+    else if (newOwnerId != null && newOwnerId !== lead.ownerId && lead.proposalFollowupStartedAt) {
+      await followup.reassign({ req, lead, ownerId: newOwnerId })
+    }
     await logLeadEvent({
       workspaceId, leadId: lead.id, userId, type: 'owner_changed',
       content: newOwnerId ? 'cambió el responsable comercial' : 'quitó el responsable comercial',
@@ -302,11 +356,13 @@ async function changeOwner(req, res, next) {
   } catch (err) { next(err) }
 }
 
-// PATCH /api/ventas/leads/:id/archive  { archived, reason? }
+// PATCH /api/ventas/leads/:id/archive  { archived, reason?, markLost? }
 // Saca (o devuelve) el lead del Pipeline/lista principal. No borra nada ni
 // restringe por estado — a diferencia de delete, conserva historial y métricas.
 // `reason` es opcional y solo aplica al archivar (para poder evaluar patrones
 // después, análogo a Lead.lostReason); se limpia al desarchivar.
+// `markLost`: además cierra un lead abierto como Perdido, con `reason` de motivo
+// (ahí obligatorio). Archivar solo lo dejaría sumando en el pipeline y el forecast.
 async function archiveLead(req, res, next) {
   try {
     const workspaceId = req.workspace.id
@@ -318,80 +374,36 @@ async function archiveLead(req, res, next) {
     if (!lead) return res.status(404).json({ error: 'Lead no encontrado' })
     if (lead.archived === archived) return res.json(await findLead(lead.id, workspaceId, LEAD_DETAIL_INCLUDE))
 
+    const meta = statusMeta(lead.status)
+    const markLost = archived && !!req.body.markLost && !meta?.isWon && !meta?.isLost
+    if (markLost && !reason) return res.status(400).json({ error: 'Indicá el motivo de la pérdida' })
+
+    const startsFollowup = !archived && lead.status === 'propuesta' && lead.ownerId != null
+      && followupConfigOf(req.workspace).enabled
+
     await prisma.lead.update({
       where: { id: lead.id },
-      data: { archived, archivedAt: archived ? new Date() : null, archivedReason: archived ? reason : null },
+      data: {
+        archived, archivedAt: archived ? new Date() : null, archivedReason: archived ? reason : null,
+        ...(markLost ? { status: 'perdido', lostAt: new Date(), wonAt: null, lostReason: reason } : {}),
+        ...(startsFollowup ? followup.startedFollowup() : followup.NO_FOLLOWUP),
+      },
     })
+    if (markLost) {
+      await logLeadEvent({
+        workspaceId, leadId: lead.id, userId, type: 'status_changed',
+        content: `cambió el estado a "${statusMeta('perdido').label}"`, meta: { from: lead.status, to: 'perdido' },
+      })
+    }
     await logLeadEvent({
       workspaceId, leadId: lead.id, userId,
       type: archived ? 'archived' : 'unarchived',
       content: archived ? 'archivó el lead' : 'desarchivó el lead',
     })
+    if (archived && lead.status === 'propuesta') await followup.clearPending([lead.id])
+    if (startsFollowup) await followup.scheduleNext({ req, leadId: lead.id })
     res.json(await findLead(lead.id, workspaceId, LEAD_DETAIL_INCLUDE))
   } catch (err) { next(err) }
-}
-
-// Crea (best-effort) la tarea futura del dashboard vinculada a una LeadAction recién
-// creada. Requiere fecha (dueAt) y responsable (ownerId) en la acción, y un proyecto
-// resuelto: el del cliente si el lead ya se convirtió, si no el configurado en
-// Workspace.salesTasksProjectId. Nunca lanza: si falta algo, la acción queda igual
-// guardada, solo sin tarea vinculada (no bloquea el alta).
-// La descripción lleva el nombre de la empresa (`lead.company.name`): fuera de la vista
-// de Ventas (ej. el Dashboard normal, donde el proyecto suele ser el genérico de tareas
-// de Ventas y no dice a qué cliente corresponde) es la única pista de a quién se refiere.
-async function createTaskForAction({ req, workspaceId, tz, lead, action, requesterId }) {
-  if (!action.dueAt || !action.ownerId) return null
-
-  let projectId = lead.convertedProjectId
-  if (!projectId) {
-    const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { salesTasksProjectId: true } })
-    projectId = ws?.salesTasksProjectId || null
-  }
-  if (!projectId) return null
-
-  const [project, member] = await Promise.all([
-    prisma.project.findFirst({ where: { id: projectId, workspaceId, active: true }, select: { id: true, isPrivate: true } }),
-    prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId: action.ownerId } },
-      select: { active: true },
-    }),
-  ])
-  if (!project || !member?.active) return null
-  // Proyecto privado: misma barrera que POST /api/tasks. Acá la tarea es opcional, así
-  // que no corta el alta: la acción queda guardada sin tarea vinculada.
-  if (await privateTaskError(req, project, action.ownerId)) return null
-
-  const today = todayString(tz)
-  const dueStr = action.dueAt.toLocaleDateString('en-CA', { timeZone: tz })
-  const scheduledFor = dueStr > today ? dueStr : null // hoy/pasado = tarea normal, no futura
-
-  const wdKey = { userId_workspaceId_date: { userId: action.ownerId, workspaceId, date: today } }
-  let workDay = await prisma.workDay.findUnique({ where: wdKey })
-  if (!workDay) {
-    try {
-      workDay = await prisma.workDay.create({ data: { userId: action.ownerId, workspaceId, date: today } })
-    } catch (e) {
-      if (e.code === 'P2002') workDay = await prisma.workDay.findUnique({ where: wdKey })
-      else throw e
-    }
-  }
-  if (!workDay) return null
-
-  const companyName = lead.company?.name
-  return prisma.task.create({
-    data: {
-      description: companyName ? `Ventas - ${companyName}: ${action.title}` : `Ventas - ${action.title}`,
-      projectId:   project.id,
-      userId:      action.ownerId,
-      workDayId:   workDay.id,
-      createdById: action.ownerId !== requesterId ? requesterId : null,
-      scheduledFor,
-      // La fecha de la acción es un vencimiento, no solo el día en que aparece: con
-      // dueDate la tarea se pinta en el semáforo del Dashboard y entra al resumen diario
-      // (lib/taskDueDate.js). Una acción con fecha pasada nace vencida, que es lo que es.
-      dueDate:     dueStr,
-    },
-  })
 }
 
 // POST /api/ventas/leads/:id/actions  { title, dueAt?, ownerId? }
@@ -471,6 +483,7 @@ async function resolveAction(req, res, next) {
         workspaceId, leadId: lead.id, userId, type: 'next_action_done',
         content: `resolvió la acción: "${action.title}"`,
       })
+      if (action.followupDay) await followup.scheduleNext({ req, leadId: lead.id, afterDay: action.followupDay })
     }
     res.json(await findLead(lead.id, workspaceId, LEAD_DETAIL_INCLUDE))
   } catch (err) { next(err) }
@@ -488,7 +501,13 @@ async function deleteAction(req, res, next) {
     const action = await prisma.leadAction.findFirst({ where: { id: actionId, workspaceId, leadId: lead.id } })
     if (!action) return res.status(404).json({ error: 'Acción no encontrada' })
 
-    await prisma.leadAction.delete({ where: { id: action.id } })
+    if (action.followupDay && action.status === 'pending') {
+      // Borrar un seguimiento automático es saltearlo: se va con su tarea y sigue el próximo.
+      await followup.clearPending([lead.id])
+      await followup.scheduleNext({ req, leadId: lead.id, afterDay: action.followupDay })
+    } else {
+      await prisma.leadAction.delete({ where: { id: action.id } })
+    }
     res.json(await findLead(lead.id, workspaceId, LEAD_DETAIL_INCLUDE))
   } catch (err) { next(err) }
 }
@@ -588,8 +607,10 @@ async function convertToProject(req, res, next) {
         status: 'ganado',
         wonAt: lead.wonAt || new Date(),
         lostAt: null,
+        ...followup.NO_FOLLOWUP,
       },
     })
+    if (lead.status === 'propuesta') await followup.clearPending([lead.id])
 
     await logLeadEvent({ workspaceId, leadId: lead.id, userId, type: 'converted_to_client', content: 'marcó el lead como cliente ganado' })
     await logLeadEvent({ workspaceId, leadId: lead.id, userId, type: 'project_created', content: `creó el proyecto "${projectName}"`, meta: { projectId: project.id } })

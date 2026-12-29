@@ -13,17 +13,27 @@ export default function ReasonModal({
   confirmLabel = 'Marcar como perdido',
   confirmColor = 'bg-red-500 hover:bg-red-600',
   required = true,
+  initialReason = '',
+  // Casilla opcional: { label, hint, defaultChecked }. Tildada, el motivo es
+  // obligatorio; su valor llega como segundo argumento de onConfirm.
+  option = null,
 }) {
   const [reason, setReason] = useState('')
+  const [checked, setChecked] = useState(false)
 
-  useEffect(() => { if (open) setReason('') }, [open])
+  // Se reinicia al abrir, no cuando el padre re-renderiza con el modal abierto.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setReason(initialReason); setChecked(!!option?.defaultChecked) } }, [open])
 
   if (!open) return null
 
+  const needsReason = required || (!!option && checked)
+
   function submit() {
     const trimmed = reason.trim()
-    if ((required && !trimmed) || loading) return
-    onConfirm(trimmed || null)
+    if ((needsReason && !trimmed) || loading) return
+    if (option) onConfirm(trimmed || null, checked)
+    else onConfirm(trimmed || null)
   }
 
   return (
@@ -45,6 +55,15 @@ export default function ReasonModal({
           onChange={e => setReason(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit() }}
         />
+        {option && (
+          <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+            <input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} className="mt-0.5 rounded text-primary-600 focus:ring-primary-500" />
+            <span>
+              {option.label}
+              {option.hint && <span className="block text-xs text-gray-500 dark:text-gray-400">{option.hint}</span>}
+            </span>
+          </label>
+        )}
         <div className="flex gap-3">
           <button
             onClick={onCancel}
@@ -55,7 +74,7 @@ export default function ReasonModal({
           </button>
           <button
             onClick={submit}
-            disabled={loading || (required && !reason.trim())}
+            disabled={loading || (needsReason && !reason.trim())}
             className={`flex-1 text-white rounded-xl py-2.5 text-sm font-medium transition-colors disabled:opacity-60 ${confirmColor}`}
           >
             {loading ? 'Un momento…' : confirmLabel}

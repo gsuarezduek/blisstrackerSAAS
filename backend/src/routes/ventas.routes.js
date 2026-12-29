@@ -14,6 +14,7 @@ const proposalPdf = require('../controllers/ventas/proposalPdf.controller')
 const metrics     = require('../controllers/ventas/salesMetrics.controller')
 const leadWebhook = require('../controllers/ventas/leadWebhook.controller')
 const origins     = require('../controllers/ventas/origins.controller')
+const followup    = require('../controllers/ventas/proposalFollowup.controller')
 
 // PDF final de una propuesta. `defParamCharset`: sin esto multer lee el nombre del archivo en
 // latin1 y "Propuesta diseño.pdf" le llega roto al cliente.
@@ -55,6 +56,10 @@ router.post('/origins',         workspaceAdminOnly, origins.createOrigin)
 router.patch('/origins/:key',   workspaceAdminOnly, origins.renameOrigin)
 router.delete('/origins/:key',  workspaceAdminOnly, origins.deleteOrigin)
 
+// Seguimiento de propuestas sin respuesta. Configurar, admin-only.
+router.get('/proposal-followup', followup.getConfig)
+router.put('/proposal-followup', workspaceAdminOnly, followup.saveConfig)
+
 // Empresas
 router.get('/companies',        companies.listCompanies)
 router.post('/companies',       companies.createCompany)
@@ -77,6 +82,7 @@ router.delete('/leads/:id',             leads.deleteLead)
 router.patch('/leads/:id/status',       leads.changeStatus)
 router.patch('/leads/:id/owner',        leads.changeOwner)
 router.patch('/leads/:id/archive',      leads.archiveLead)
+router.patch('/leads/:id/followup',     followup.setReplied)
 router.post('/leads/:id/actions',                leads.addAction)
 router.patch('/leads/:id/actions/:actionId/resolve', leads.resolveAction)
 router.delete('/leads/:id/actions/:actionId',     leads.deleteAction)

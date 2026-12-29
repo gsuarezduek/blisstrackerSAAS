@@ -369,9 +369,12 @@ POST   /api/ventas/leads                           # empresa/contacto inline opc
 GET    /api/ventas/leads/:id                       # detalle: empresa+contactos, timeline, propuestas, investigaciones
 PATCH  /api/ventas/leads/:id                       # campos generales
 DELETE /api/ventas/leads/:id
-PATCH  /api/ventas/leads/:id/status                # { status, lostReason? } — loguea status_changed
+PATCH  /api/ventas/leads/:id/status                # { status, lostReason?, ownerId? } — loguea status_changed; 400 OWNER_REQUIRED al pasar a propuesta sin responsable con el seguimiento prendido
 PATCH  /api/ventas/leads/:id/owner                 # { ownerId } — loguea owner_changed + notifica LEAD_ASSIGNED
-PATCH  /api/ventas/leads/:id/archive               # { archived, reason? } — archiva/desarchiva (fuera del Pipeline/lista principal, sin borrar; sin restricción de estado); reason opcional, solo al archivar
+PATCH  /api/ventas/leads/:id/followup              # { replied } — true corta el seguimiento de la propuesta, false lo retoma desde hoy
+GET    /api/ventas/proposal-followup               # { enabled, days, hasTasksProject }
+PUT    /api/ventas/proposal-followup               # { enabled, days } — admin; devuelve además { started, withoutOwner }
+PATCH  /api/ventas/leads/:id/archive               # { archived, reason?, markLost? } — archiva/desarchiva (fuera del Pipeline/lista principal, sin borrar; sin restricción de estado); reason opcional, solo al archivar (obligatorio con markLost, que además lo pasa a Perdido)
 POST   /api/ventas/leads/:id/actions               # { title, dueAt?, ownerId? } — agrega próxima acción (ownerId default: quien la crea)
 PATCH  /api/ventas/leads/:id/actions/:actionId/resolve  # marca resuelta (queda en el historial) + completa su tarea vinculada si tiene
 DELETE /api/ventas/leads/:id/actions/:actionId
