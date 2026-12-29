@@ -443,7 +443,7 @@ export function PublishNotifyModal({ projectId, month, contacts = [], onClose })
             )}
 
             <p className="text-[11px] text-gray-400 dark:text-gray-500 mb-4">
-              ¿Falta alguien o querés cambiar los destinatarios? Se administra desde Proyecto → Info → Portal Cliente.
+              ¿Falta alguien o querés cambiar los destinatarios? Se administra desde la ficha del proyecto → Portal del cliente.
             </p>
 
             {error && <p className="text-xs text-red-600 dark:text-red-400 mb-3">{error}</p>}

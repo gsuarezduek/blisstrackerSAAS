@@ -1,404 +1,208 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import api from '../api/client'
-import ConfirmModal from './ConfirmModal'
 import ClientPortalContacts from './ClientPortalContacts'
 import HowToButton from './HowToButton'
+import LoadingSpinner from './LoadingSpinner'
+import PortalVisibility from './clientPortal/PortalVisibility'
+import PortalAppearance, { cleanSlug } from './clientPortal/PortalAppearance'
+import { buildPortalGroups, suggestSlug } from './clientPortal/portalSections'
+import { Toggle } from '../pages/preferences/shared'
 import { useFeatureFlag } from '../hooks/useFeatureFlag'
 
-const API = import.meta.env.VITE_API_URL || ''
+const amberBox = 'text-sm text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-2'
 
-// Mismas claves que SECTION_KEYS en backend/src/controllers/monthlyReport.controller.js
-// (labels/iconos espejo de SECTION_CATALOG en marketing/InformesTabParts.jsx).
-const LIVE_SECTIONS = [
-  { key: 'objectives',  label: 'Objetivos'},
-  { key: 'analytics',   label: 'Analítica web (GA4)'},
-  { key: 'performance', label: 'Performance web'},
-  { key: 'geo',         label: 'Presencia en IA (GEO)'},
-  { key: 'seo',         label: 'Rendimiento del sitio (Search Console)'},
-  { key: 'keywords',    label: 'Posicionamiento SEO (keywords)'},
-  { key: 'authority',   label: 'Autoridad y enlaces'},
-  { key: 'email',       label: 'Email marketing'},
-  { key: 'instagram',   label: 'Instagram'},
-  { key: 'tiktok',      label: 'TikTok'},
-  { key: 'linkedin',    label: 'LinkedIn'},
-  { key: 'facebook',    label: 'Facebook'},
-  { key: 'metaAds',     label: 'Meta Ads'},
-  { key: 'googleAds',   label: 'Google Ads'},
-  { key: 'chatgptAds',  label: 'ChatGPT Ads'},
-  { key: 'competitors', label: 'Competidores'},
-  { key: 'tasks',       label: 'Trabajo realizado'},
-]
+function Card({ title, subtitle, children }) {
+  return (
+    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 sm:p-5">
+      {title && <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>}
+      {subtitle && <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{subtitle}</p>}
+      <div className={title ? 'mt-4' : ''}>{children}</div>
+    </div>
+  )
+}
 
-// Espejo de NON_MARKETING_SECTION_KEYS en backend/src/controllers/monthlyReport/_shared.js:
-// la única sección de arriba que no es de Marketing. Con Marketing apagado para esta
-// cuenta (ver concepto "Secciones por proyecto (Marketing, Contenido, Briefs)") es la única que se puede
-// ofrecer — y el backend filtra igual lo que el cliente ve, por si quedó algo guardado.
-const NON_MARKETING_SECTION_KEYS = ['tasks']
+function CreatePortal({ projectId, project, onCreated }) {
+  const [slug, setSlug]     = useState(() => suggestSlug(project.name))
+  const [saving, setSaving] = useState(false)
+  const [error, setError]   = useState('')
 
-// Configuración del portal de cliente (Info → antes de Equipo). Acceso externo,
-// por proyecto, a Informes + Briefs (abierto), Datos Actuales (con código OTP) y,
-// si el módulo Contenido está habilitado, el calendario de piezas (aprobación).
-// Los contactos autorizados (multi-contacto) se administran en ClientPortalContacts,
-// con sus propios endpoints — no dependen de este "Guardar".
-export default function ClientPortalConfig({
-  projectId, canEdit, filesEnabled,
-  contenidoEnabled: projectContenido = true,
-  marketingEnabled: projectMarketing = true,
-  whatsappEnabled: projectWhatsapp = false,
-}) {
-  const { enabled: contenidoFlag } = useFeatureFlag('contenido')
-  // WhatsApp en el portal: el flag del workspace y la sección prendida en el
-  // proyecto. Sin las dos, el toggle no aparece (como Nube con filesEnabled).
-  const { enabled: whatsappFlag } = useFeatureFlag('whatsapp_proyectos')
-  const whatsappAvailable = whatsappFlag && projectWhatsapp
-  // Dos capas: el flag dice si el workspace tiene el módulo, el toggle del proyecto
-  // si esta cuenta lo usa (ver concepto "Secciones por proyecto (Marketing, Contenido, Briefs)").
-  const contenidoEnabled = contenidoFlag && projectContenido
-  const liveSectionOptions = projectMarketing
-    ? LIVE_SECTIONS
-    : LIVE_SECTIONS.filter(s => NON_MARKETING_SECTION_KEYS.includes(s.key))
-  const liveSectionKeys = liveSectionOptions.map(s => s.key)
-  const [portal,  setPortal]  = useState(null)
+  async function handleCreate(e) {
+    e.preventDefault()
+    setSaving(true); setError('')
+    try {
+      // La Nube arranca visible en un portal nuevo (decisión explícita); el resto,
+      // oculto hasta que alguien lo prenda.
+      await api.put(`/projects/${projectId}/client-portal`, { slug, active: true, showFiles: true, liveSections: [] })
+      await onCreated()
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo crear el portal')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card title="Portal del cliente" subtitle="Una página propia para que el cliente vea sus informes, apruebe contenido y encuentre sus archivos. Entra con su email, sin contraseña.">
+      <form onSubmit={handleCreate} className="space-y-3">
+        <div>
+          <label htmlFor="new-portal-slug" className="text-sm font-medium text-gray-800 dark:text-gray-200 block mb-1">Dirección del link</label>
+          <input
+            id="new-portal-slug" value={slug} onChange={e => setSlug(cleanSlug(e.target.value))} placeholder="ej: kahuak"
+            className="w-full max-w-xs px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 rounded-lg"
+          />
+        </div>
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <button type="submit" disabled={saving || slug.length < 3} className="text-sm px-3 py-1.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors">
+          {saving ? 'Creando...' : 'Crear portal'}
+        </button>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Nadie entra hasta que cargues un contacto. Después elegís qué ve.</p>
+      </form>
+    </Card>
+  )
+}
+
+/**
+ * Pestaña "Portal del cliente" de la ficha del proyecto: qué ve el cliente, quién
+ * entra y cómo se ve. Cada interruptor se guarda al tocarlo (PATCH con solo ese
+ * campo). Lo que no se puede prender se muestra igual, con el motivo y dónde se
+ * destraba: esconderlo hacía que nadie encontrara cómo habilitarlo.
+ */
+export default function ClientPortalConfig({ project, canEdit, isAdmin, onGoSettings }) {
+  const projectId = project.id
+  const { enabled: contenidoFlag, loading: contenidoLoading } = useFeatureFlag('contenido')
+  const { enabled: whatsappFlag, loading: whatsappLoading }   = useFeatureFlag('whatsapp_proyectos')
+  const [portal, setPortal]   = useState(null)
+  const [counts, setCounts]   = useState(null)
   const [loading, setLoading] = useState(true)
-  const [editing, setEditing] = useState(false)
-  const [draft,   setDraft]   = useState(null)
-  const [saving,  setSaving]  = useState(false)
-  const [error,   setError]   = useState('')
-  const [copied,  setCopied]  = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [bannerUploading, setBannerUploading] = useState(false)
-  const [bannerKey,       setBannerKey]       = useState(0)   // fuerza recarga de la preview tras subir
-  const [bannerError,     setBannerError]     = useState('')
-  const bannerInputRef = useRef()
+  const [loadError, setLoadError] = useState(false)
+  const [error, setError]     = useState('')
+  const [copied, setCopied]   = useState(false)
 
-  const loadPortal = useCallback(() => (
-    api.get(`/projects/${projectId}/client-portal`)
-      .then(r => setPortal(r.data.portal))
-      .catch(() => setPortal(null))
-  ), [projectId])
+  // Lo último que se ve en pantalla, sincrónico: dos toques seguidos se calculan
+  // uno sobre el otro y no los dos sobre el mismo render.
+  const portalRef = useRef(null)
+  const queueRef  = useRef(Promise.resolve())
+  const pendingRef = useRef(0)
+
+  const applyPortal = useCallback(next => { portalRef.current = next; setPortal(next) }, [])
+  const patchLocal  = useCallback(patch => {
+    if (portalRef.current) applyPortal({ ...portalRef.current, ...patch })
+  }, [applyPortal])
+
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get(`/projects/${projectId}/client-portal`, { params: { counts: 1 } })
+      applyPortal(data.portal)
+      setCounts(data.counts || null)
+      setLoadError(false)
+    } catch { setLoadError(true) }
+  }, [projectId, applyPortal])
 
   useEffect(() => {
     setLoading(true)
-    loadPortal().finally(() => setLoading(false))
-  }, [loadPortal])
+    load().finally(() => setLoading(false))
+  }, [load])
 
-  function openEdit() {
-    setDraft(portal
-      ? { slug: portal.slug, active: portal.active, contentEnabled: portal.contentEnabled, showMeetings: portal.showMeetings, showTeam: portal.showTeam, showObjectives: portal.showObjectives, showFiles: portal.showFiles, whatsappEnabled: portal.whatsappEnabled === true, liveSections: portal.liveSections }
-      // showFiles arranca en `true` para portales nuevos (a diferencia de los
-      // demás show* opt-in): decisión explícita de que la Nube se vea desde el
-      // inicio en proyectos nuevos, sin que el admin tenga que acordarse de
-      // tildarla. Un portal ya existente respeta lo que tenga guardado.
-      : { slug: '', active: true, contentEnabled: false, showMeetings: false, showTeam: false, showObjectives: false, showFiles: true, whatsappEnabled: false, liveSections: [] })
+  // `change` recibe el portal actual y devuelve solo lo que cambia. Los guardados
+  // salen de a uno, en orden, para que el último toque sea el que queda.
+  function save(change) {
+    const patch = change(portalRef.current)
     setError('')
-    setEditing(true)
+    patchLocal(patch)
+    pendingRef.current += 1
+    queueRef.current = queueRef.current.then(async () => {
+      try {
+        await api.patch(`/projects/${projectId}/client-portal`, patch)
+        pendingRef.current -= 1
+      } catch (err) {
+        pendingRef.current -= 1
+        setError(err.response?.data?.error || 'No se pudo guardar el cambio')
+        // Volver a lo que quedó guardado de verdad.
+        if (pendingRef.current === 0) await load()
+      }
+    })
   }
 
-  function toggleSection(key) {
-    setDraft(prev => ({
-      ...prev,
-      liveSections: prev.liveSections.includes(key)
-        ? prev.liveSections.filter(k => k !== key)
-        : [...prev.liveSections, key],
-    }))
-  }
-
-  async function handleSave() {
-    setSaving(true); setError('')
+  async function copyLink() {
     try {
-      const { data } = await api.put(`/projects/${projectId}/client-portal`, {
-        slug:           draft.slug.trim().toLowerCase(),
-        active:         draft.active,
-        contentEnabled: draft.contentEnabled,
-        showMeetings:   draft.showMeetings,
-        showTeam:       draft.showTeam,
-        showObjectives: draft.showObjectives,
-        showFiles:      draft.showFiles,
-        whatsappEnabled: draft.whatsappEnabled,
-        liveSections:   draft.liveSections,
-      })
-      setPortal(data.portal)
-      setEditing(false)
-    } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo guardar')
-    } finally { setSaving(false) }
+      await navigator.clipboard.writeText(portal.publicUrl)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch { setError('No se pudo copiar el link') }
   }
 
-  async function handleDelete() {
-    setDeleting(true)
-    try {
-      await api.delete(`/projects/${projectId}/client-portal`)
-      setPortal(null); setEditing(false)
-    } finally {
-      setDeleting(false)
-      setConfirmDelete(false)
-    }
+  if (loading || contenidoLoading || whatsappLoading) return <LoadingSpinner className="py-12" />
+  if (loadError && !portal) {
+    return (
+      <Card>
+        <p className="text-sm text-gray-600 dark:text-gray-300">No se pudo cargar la configuración del portal.</p>
+        <button type="button" onClick={load} className="mt-2 text-sm text-primary-600 dark:text-primary-400 hover:underline font-medium">Reintentar</button>
+      </Card>
+    )
+  }
+  if (!portal) {
+    return canEdit
+      ? <CreatePortal projectId={projectId} project={project} onCreated={load} />
+      : <Card title="Portal del cliente"><p className="text-sm text-gray-500 dark:text-gray-400">Este proyecto todavía no tiene portal. Lo puede crear un admin o alguien del equipo.</p></Card>
   }
 
-  async function handleBannerFile(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setBannerUploading(true); setBannerError('')
-    try {
-      const fd = new FormData()
-      fd.append('image', file)
-      await api.post(`/projects/${projectId}/client-portal/banner`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
-      setPortal(prev => prev ? { ...prev, hasBanner: true } : prev)
-      setBannerKey(k => k + 1)
-    } catch (err) {
-      setBannerError(err.response?.data?.error || 'Error al subir la imagen')
-    } finally {
-      setBannerUploading(false)
-      e.target.value = ''
-    }
-  }
-
-  async function handleBannerDelete() {
-    await api.delete(`/projects/${projectId}/client-portal/banner`)
-    setPortal(prev => prev ? { ...prev, hasBanner: false } : prev)
-  }
-
-  function copyLink() {
-    navigator.clipboard.writeText(portal.publicUrl)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-
-  if (loading) return null
-  if (!canEdit && !portal) return null
+  const groups  = buildPortalGroups({ portal, counts, project, contenidoFlag, whatsappFlag })
+  const rows    = groups.flatMap(g => g.rows)
+  const visible = rows.filter(r => r.status === 'visible').length
+  const hasContacts = portal.contacts.some(c => c.active)
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-1.5">
-          <p className="text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wide">Cliente</p>
-          <HowToButton topic="portal.config" />
+    <div className="space-y-4">
+      <Card>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Portal del cliente</h2>
+            <HowToButton topic="portal.config" />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-sm text-gray-600 dark:text-gray-300">{portal.active ? 'Activo' : 'Apagado'}</span>
+            <Toggle label="Portal activo" on={portal.active} disabled={!canEdit} onToggle={() => save(p => ({ active: !p.active }))} />
+          </div>
         </div>
-        {canEdit && !editing && (
-          <button onClick={openEdit} className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium">
-            {portal ? 'Editar' : '+ Configurar acceso'}
+        <div className="flex items-center gap-3 mt-3">
+          <code className="text-xs bg-gray-50 dark:bg-gray-900 dark:text-gray-300 px-2 py-1.5 rounded flex-1 min-w-0 truncate">{portal.publicUrl}</code>
+          <button type="button" onClick={copyLink} className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium shrink-0">
+            {copied ? '¡Copiado!' : 'Copiar link'}
           </button>
-        )}
-      </div>
-
-      {!editing && portal && (
-        <div className="space-y-3">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${portal.active
-                ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>
-                {portal.active ? 'Activo' : 'Inactivo'}
-              </span>
-              <span className="text-sm text-gray-600 dark:text-gray-400">
-                {portal.contactCount} contacto{portal.contactCount === 1 ? '' : 's'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <code className="text-xs bg-gray-50 dark:bg-gray-900 px-2 py-1 rounded flex-1 truncate">{portal.publicUrl}</code>
-              <button onClick={copyLink} className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium shrink-0">
-                {copied ? '¡Copiado!' : 'Copiar link'}
-              </button>
-            </div>
-            <p className="text-xs text-gray-400 dark:text-gray-500">
-              Datos Actuales: {(() => {
-                // Cuenta solo lo que el cliente puede llegar a ver: con Marketing
-                // apagado, el backend filtra sus secciones aunque sigan guardadas.
-                const n = portal.liveSections.filter(k => liveSectionKeys.includes(k)).length
-                return n > 0 ? `${n} secciones habilitadas` : 'ninguna sección habilitada'
-              })()}
-              {contenidoEnabled && (portal.contentEnabled ? ' · Contenido visible' : ' · Contenido oculto')}
-              {portal.showMeetings && ' · Próxima reunión visible'}
-              {portal.showTeam && ' · Equipo visible'}
-              {portal.showObjectives && ' · Objetivos visibles'}
-              {portal.showFiles && ' · Nube visible'}
-              {whatsappAvailable && portal.whatsappEnabled && ' · WhatsApp visible'}
-            </p>
-          </div>
-
-          {canEdit && (
-            <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Imagen hero del portal</p>
-              <div className="flex items-center gap-3">
-                <div className="w-24 h-14 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shrink-0 flex items-center justify-center">
-                  {portal.hasBanner ? (
-                    <img
-                      key={bannerKey}
-                      src={`${API}/api/public/client-portal-banner/${portal.slug}?t=${bannerKey}`}
-                      alt=""
-                      className="w-full h-full object-cover"
-                      onError={() => setPortal(prev => prev ? { ...prev, hasBanner: false } : prev)}
-                    />
-                  ) : (
-                    <span className="text-[10px] text-gray-400">Sin imagen</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => bannerInputRef.current?.click()}
-                    disabled={bannerUploading}
-                    className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
-                  >
-                    {bannerUploading ? 'Subiendo...' : portal.hasBanner ? 'Cambiar' : 'Subir imagen'}
-                  </button>
-                  {portal.hasBanner && (
-                    <button type="button" onClick={handleBannerDelete} className="text-xs text-red-600 hover:text-red-700 font-medium">
-                      Quitar
-                    </button>
-                  )}
-                </div>
-                <input ref={bannerInputRef} type="file" accept=".png,.jpg,.jpeg,.webp" className="hidden" onChange={handleBannerFile} />
-              </div>
-              {bannerError && <p className="text-xs text-red-600 mt-1.5">{bannerError}</p>}
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5">Se usa como fondo del encabezado en todo el portal. PNG, JPG o WebP · máx. 5 MB.</p>
-            </div>
-          )}
-
-          <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Contactos autorizados</p>
-            <ClientPortalContacts projectId={projectId} contacts={portal.contacts} canEdit={canEdit} onChanged={loadPortal} whatsapp={whatsappAvailable && portal.whatsappEnabled === true} />
-          </div>
+          <a href={portal.publicUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium shrink-0">Abrir</a>
         </div>
+        {!portal.active && <p className={`${amberBox} mt-3`}>El portal está apagado: el cliente no puede entrar. Abajo ves lo que mostraría al prenderlo.</p>}
+        {portal.active && !hasContacts && <p className={`${amberBox} mt-3`}>Nadie puede entrar todavía: falta un contacto activo en "Quién entra".</p>}
+      </Card>
+
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800 rounded-xl px-3 py-2">{error}</p>
       )}
 
-      {!editing && !portal && canEdit && (
-        <p className="text-sm text-gray-400 dark:text-gray-500 italic">Sin portal configurado. El cliente no tiene acceso externo.</p>
-      )}
+      <Card
+        title="Qué ve el cliente"
+        subtitle={`${visible} de ${rows.length} secciones a la vista, en el mismo orden que en el portal.${canEdit ? ' Los cambios se guardan solos.' : ''}`}
+      >
+        <PortalVisibility groups={groups} portal={portal} project={project} canEdit={canEdit} isAdmin={isAdmin} onSave={save} onGoSettings={onGoSettings} />
+      </Card>
 
-      {editing && draft && (
-        <div className="space-y-3">
-          <div>
-            <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1">Link (slug)</label>
-            <input
-              value={draft.slug}
-              onChange={e => setDraft(prev => ({ ...prev, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))}
-              placeholder="ej: kahuak"
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 dark:bg-gray-900 rounded-lg"
-            />
-          </div>
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={draft.active}
-              onChange={e => setDraft(prev => ({ ...prev, active: e.target.checked }))}
-              className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-            />
-            <span className="text-sm text-gray-700 dark:text-gray-300">Portal activo</span>
-          </label>
-          {contenidoEnabled && (
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={draft.contentEnabled}
-                onChange={e => setDraft(prev => ({ ...prev, contentEnabled: e.target.checked }))}
-                className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              />
-              <span className="text-sm text-gray-700 dark:text-gray-300">Mostrar el calendario de contenido en el portal</span>
-            </label>
-          )}
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={draft.showMeetings}
-              onChange={e => setDraft(prev => ({ ...prev, showMeetings: e.target.checked }))}
-              className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-            />
-            <span className="text-sm text-gray-700 dark:text-gray-300">Mostrar la próxima reunión con el cliente en "Inicio" (fecha y título, sin notas)</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={draft.showTeam}
-              onChange={e => setDraft(prev => ({ ...prev, showTeam: e.target.checked }))}
-              className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-            />
-            <span className="text-sm text-gray-700 dark:text-gray-300">Mostrar el equipo del proyecto en "Tu equipo" (foto, nombre y rol)</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={draft.showObjectives}
-              onChange={e => setDraft(prev => ({ ...prev, showObjectives: e.target.checked }))}
-              className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-            />
-            <span className="text-sm text-gray-700 dark:text-gray-300">Mostrar el cumplimiento de objetivos en "Inicio"</span>
-          </label>
-          {filesEnabled && (
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={draft.showFiles}
-                onChange={e => setDraft(prev => ({ ...prev, showFiles: e.target.checked }))}
-                className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              />
-              <span className="text-sm text-gray-700 dark:text-gray-300">Mostrar el repositorio de Nube del proyecto (solo lectura, mismos archivos que ve el equipo)</span>
-            </label>
-          )}
-          {whatsappAvailable && (
-            <label className="flex items-start gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={draft.whatsappEnabled}
-                onChange={e => setDraft(prev => ({ ...prev, whatsappEnabled: e.target.checked }))}
-                className="mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              />
-              <span className="text-sm text-gray-700 dark:text-gray-300">
-                Mostrar el WhatsApp del proyecto
-                <span className="block text-xs text-gray-400 dark:text-gray-500">Cada contacto necesita además su permiso: ver y responder la bandeja, o entrenar el bot.</span>
-              </span>
-            </label>
-          )}
-          <div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1.5">Secciones habilitadas para "Datos Actuales"</p>
-            <div className="flex flex-wrap gap-1.5">
-              {liveSectionOptions.map(s => (
-                <label
-                  key={s.key}
-                  className={`flex items-center gap-1 text-xs px-2 py-1 rounded-full border cursor-pointer select-none ${
-                    draft.liveSections.includes(s.key)
-                      ? 'bg-primary-50 dark:bg-primary-900/30 border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-400'
-                      : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400'}`}
-                >
-                  <input type="checkbox" className="hidden" checked={draft.liveSections.includes(s.key)} onChange={() => toggleSection(s.key)} />
-                  {s.label}
-                </label>
-              ))}
-            </div>
-          </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="text-sm px-3 py-1.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors"
-            >
-              {saving ? 'Guardando...' : 'Guardar'}
-            </button>
-            <button
-              onClick={() => setEditing(false)}
-              className="text-sm px-3 py-1.5 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-            >
-              Cancelar
-            </button>
-            {portal && (
-              <button onClick={() => setConfirmDelete(true)} className="text-sm px-3 py-1.5 text-red-600 hover:text-red-700 ml-auto">
-                Eliminar portal
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      <Card title="Quién entra" subtitle="Cada persona entra con su email y un código que le llega por mail.">
+        <ClientPortalContacts
+          projectId={projectId} contacts={portal.contacts} canEdit={canEdit}
+          // Después de los guardados en curso: si no, la recarga pisaría un interruptor recién tocado.
+          onChanged={() => queueRef.current.then(load)}
+          approval={rows.some(r => r.key === 'content' && r.on)}
+          whatsapp={rows.some(r => r.key === 'whatsapp' && r.on)}
+        />
+      </Card>
 
-      <ConfirmModal
-        open={confirmDelete}
-        title="Eliminar portal de cliente"
-        message="El cliente pierde el acceso de inmediato."
-        loading={deleting}
-        onConfirm={handleDelete}
-        onCancel={() => setConfirmDelete(false)}
-      />
+      {canEdit && (
+        <Card title="Imagen y link">
+          <PortalAppearance
+            key={portal.slug} projectId={projectId} portal={portal} onPortalChange={patchLocal}
+            onDeleted={() => { applyPortal(null) }}
+          />
+        </Card>
+      )}
     </div>
   )
 }

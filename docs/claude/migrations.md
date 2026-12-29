@@ -154,3 +154,6 @@ Seguimiento de propuestas: `Workspace.salesProposalFollowup` (JSON, `{}` = apaga
 
 ### `20261229150000_proposal_auto_close`
 `Lead.proposalCloseWarnedAt` y `proposalExtendedTo` (nullable, sin backfill) y los tipos de aviso `PROPOSAL_CLOSING` y `PROPOSAL_CLOSED`.
+
+### `20261229180000_portal_config_visibility`
+`ProjectClientPortal.showMeetingHistory` y `showBriefs`. Con backfill para que los portales existentes sigan mostrando lo mismo: `showBriefs = true`, `showMeetingHistory = showMeetings`.

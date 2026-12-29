@@ -1,5 +1,4 @@
 import ProjectInfoTab from '../../components/ProjectInfoTab'
-import ClientPortalConfig from '../../components/ClientPortalConfig'
 import ProjectPrivacyToggle from '../../components/ProjectPrivacyToggle'
 import ProjectModulesToggle from '../../components/ProjectModulesToggle'
 import UserLink from '../../components/UserLink'
@@ -11,13 +10,13 @@ import AgentLink from '../../components/AgentLink'
 import AgentShareActions from '../../components/AgentShareActions'
 import useAgentRoster from '../../hooks/useAgentRoster'
 
-// Pestaña "Ajustes" — configuración del proyecto: servicios, equipo, portal del
-// cliente y datos del proyecto (sitio web, redes). Links y accesos viven en su
+// Pestaña "Ajustes" — configuración del proyecto: servicios, equipo y datos del
+// proyecto (sitio web, redes). El portal del cliente tiene su propia pestaña. Links y accesos viven en su
 // propia pestaña porque se usan a diario; esto se toca de vez en cuando.
 export default function InfoTab({
   data, setData, authUser,
   editingServices, setEditingServices, servicesDraft, setServicesDraft, allServices, servicesSaving,
-  onOpenServicesEdit, onSaveServices, onOpenTeamEdit,
+  onOpenServicesEdit, onSaveServices, onOpenTeamEdit, onOpenPortal,
 }) {
   const canEditProject = authUser?.isAdmin || (data.project.members ?? []).some(pm => pm.user.id === authUser?.id)
   // Compartible o no sale del roster (ver hooks/useAgentRoster.js).
@@ -107,15 +106,13 @@ export default function InfoTab({
         </div>
       )}
 
-      {/* Cliente — portal externo (informes + briefs + datos en vivo) */}
-      <ClientPortalConfig
-        projectId={data.project.id}
-        canEdit={authUser?.isAdmin || (data.project.members ?? []).some(pm => pm.user.id === authUser?.id)}
-        filesEnabled={data.project.filesEnabled !== false}
-        contenidoEnabled={data.project.contenidoEnabled !== false}
-        marketingEnabled={data.project.marketingEnabled !== false}
-        whatsappEnabled={data.project.whatsappEnabled === true}
-      />
+      {/* El portal del cliente tiene su propia pestaña; vivió acá hasta dic 2026. */}
+      <p className="text-xs text-gray-500 dark:text-gray-400 px-1">
+        ¿Buscás qué ve el cliente y quién entra?{' '}
+        <button type="button" onClick={onOpenPortal} className="text-primary-600 dark:text-primary-400 hover:underline font-medium">
+          Está en Portal del cliente
+        </button>
+      </p>
 
       {/* Equipo */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4">

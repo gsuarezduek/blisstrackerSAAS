@@ -456,23 +456,24 @@ export const HOW_TO_CATALOG = {
       {
         id: 'logica',
         bullets: [
-          'Es un link público por proyecto. Informes y Briefs se ven siempre; Datos en vivo, Contenido y Nube son opt-in, los prendés vos acá.',
-          'Para Datos en vivo, Contenido y Nube el cliente necesita identificarse: pide un código de 6 dígitos por email a uno de los Contactos que cargues en esta ficha (no usa contraseña).',
-          'Solo los contactos con "Puede aprobar" activado pueden aprobar o pedir cambios en una pieza de Contenido — el resto del portal lo ven igual, pero no deciden.',
+          'Es un link por proyecto. Los informes publicados se ven siempre; todo lo demás lo prendés vos, sección por sección, y se guarda al tocarlo.',
+          'Para entrar, el cliente pide un código de 6 dígitos que le llega por email (no usa contraseña). Solo entran los contactos que cargues en "Quién entra".',
+          '"Prendido, no aparece" quiere decir que la sección está habilitada pero todavía no tiene nada cargado. Con candado, primero hay que prenderla en Ajustes o en Preferencias.',
+          'Solo los contactos con "Aprueba contenido" activado pueden aprobar o pedir cambios en una pieza de Contenido — el resto del portal lo ven igual, pero no deciden.',
         ],
       },
       {
         id: 'uso',
         bullets: [
           { text: 'Cargá un Contacto por cada persona del cliente que necesite entrar, no un solo email compartido.', tone: 'do' },
-          { text: 'Activá "Puede aprobar" solo en quien realmente tiene mandato para decidir sobre el contenido.', tone: 'do' },
-          { text: 'No compartas el link del portal como si fuera privado por sí solo: da acceso a todo el historial de informes generados del proyecto.', tone: 'dont' },
+          { text: 'Dejá "Aprueba contenido" solo en quien realmente tiene mandato para decidir sobre el contenido.', tone: 'do' },
+          { text: 'No prendas "Historial de reuniones" sin revisar las notas: el cliente las lee completas, con los pendientes de cada reunión.', tone: 'dont' },
         ],
       },
       {
         id: 'conecta',
         bullets: [
-          { text: 'Nube muestra el mismo repositorio de Archivos que ve el equipo, en modo solo lectura: el cliente ve y descarga, pero no sube, mueve ni borra nada.' },
+          { text: 'Archivos muestra la misma Nube que ve el equipo, en modo solo lectura: el cliente ve y descarga, pero no sube, mueve ni borra nada.' },
           { text: 'La pestaña Contenido del portal es donde el cliente aprueba o pide cambios en las piezas del Calendario de contenido.' },
         ],
       },
@@ -481,6 +482,6 @@ export const HOW_TO_CATALOG = {
         text: 'Activás Contenido y Datos en vivo para un cliente, cargás a su gerente de marketing como Contacto con "Puede aprobar", y le mandás el link una sola vez — de ahí en más entra solo con su email cada vez que necesita revisar algo.',
       },
     ],
-    nextStep: 'Si el portal ya está activo pero el cliente no lo usa, confirmá que tenga al menos un Contacto cargado — sin eso no puede identificarse.',
+    nextStep: 'Si el portal ya está activo pero el cliente no lo usa, confirmá que tenga al menos un contacto cargado — sin eso no puede identificarse.',
   },
 }

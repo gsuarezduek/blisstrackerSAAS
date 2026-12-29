@@ -16,6 +16,7 @@ import TareasTab from './project-detail/tareas'
 import InfoTab, { TeamModal } from './project-detail/info'
 import OverviewTab from './project-detail/overview'
 import AccesosTab from './project-detail/accesos'
+import ClientPortalConfig from '../components/ClientPortalConfig'
 import { AvatarStack, allProjectTasks, mapProjectTasks } from './project-detail/ui'
 import { TriangleAlert, Lock } from 'lucide-react'
 import { Icon } from '../components/ui/Icon'
@@ -346,6 +347,7 @@ export default function ProjectDetail() {
     ...(data.project.briefsEnabled !== false ? [{ key: 'briefs', label: 'Briefs' }] : []),
     ...(data.project.linksEnabled !== false ? [{ key: 'accesos', label: 'Links y accesos' }] : []),
     { key: 'horas',     label: 'Horas' },
+    { key: 'portal',    label: 'Portal del cliente' },
     { key: 'ajustes',   label: 'Ajustes' },
   ] : []
   const activeTab = tabs.some(t => t.key === infoTab) ? infoTab : 'resumen'
@@ -595,6 +597,15 @@ export default function ProjectDetail() {
                 <ProjectReports projectId={data.project.id} />
               )}
 
+              {activeTab === 'portal' && (
+                <ClientPortalConfig
+                  project={data.project}
+                  canEdit={canEditProject}
+                  isAdmin={!!authUser?.isAdmin}
+                  onGoSettings={() => goTab('ajustes')}
+                />
+              )}
+
               {activeTab === 'ajustes' && (
                 <InfoTab
                   data={data}
@@ -609,6 +620,7 @@ export default function ProjectDetail() {
                   onOpenServicesEdit={openServicesEdit}
                   onSaveServices={handleSaveServices}
                   onOpenTeamEdit={openTeamEdit}
+                  onOpenPortal={() => goTab('portal')}
                 />
               )}
             </div>

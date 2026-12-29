@@ -166,8 +166,9 @@ DELETE /api/projects/:id/situation/:entryId          # admin/owner o quien creó
 GET    /api/projects/:id/briefs           # lista briefs del proyecto (cualquier miembro del workspace)
 PUT    /api/projects/:id/briefs/:type     # upsert respuestas de un brief (admin/owner o miembro del proyecto)
 DELETE /api/projects/:id/briefs/:type     # elimina el brief (mismo criterio de escritura)
-GET    /api/projects/:id/client-portal                       # config del portal de cliente + contactos
-PUT    /api/projects/:id/client-portal                       # upsert: slug, active, contentEnabled, liveSections
+GET    /api/projects/:id/client-portal[?counts=1]             # config del portal de cliente + contactos (+ cuánto hay cargado por sección)
+PUT    /api/projects/:id/client-portal                       # upsert completo (crear el portal)
+PATCH  /api/projects/:id/client-portal                       # solo lo que viene: slug, active, contentEnabled, show*, whatsappEnabled, liveSections
 DELETE /api/projects/:id/client-portal                        # elimina el portal (corta el acceso del cliente)
 GET    /api/projects/:id/client-portal/contacts               # lista contactos autorizados
 POST   /api/projects/:id/client-portal/contacts               # agrega contacto { email, name?, canApprove?, whatsappInbox?, whatsappBot? }

@@ -13,6 +13,7 @@ jest.mock('../../src/lib/prisma', () => ({
   projectMember: {
     findUnique: jest.fn(),
     findMany:   jest.fn(),
+    count:      jest.fn(),
   },
   userRole: {
     findMany: jest.fn(),
@@ -43,9 +44,14 @@ jest.mock('../../src/lib/prisma', () => ({
     findFirst:  jest.fn(),
     findUnique: jest.fn(),
     update:     jest.fn(),
+    count:      jest.fn(),
   },
   projectBrief: {
     findMany: jest.fn(),
+    count:    jest.fn(),
+  },
+  projectFile: {
+    count: jest.fn(),
   },
   featureFlag: {
     findUnique: jest.fn(),
@@ -57,9 +63,11 @@ jest.mock('../../src/lib/prisma', () => ({
   projectMeeting: {
     findFirst: jest.fn(),
     findMany:  jest.fn(),
+    count:     jest.fn(),
   },
   marketingObjective: {
     findMany: jest.fn(),
+    count:    jest.fn(),
   },
   analyticsSnapshot: {
     findMany: jest.fn(),
@@ -131,6 +139,8 @@ function makePortal(overrides = {}) {
     active: true,
     contentEnabled: false,
     showMeetings: false,
+    showMeetingHistory: false,
+    showBriefs: false,
     showTeam: false,
     showObjectives: false,
     liveSections: '["instagram","analytics"]',
@@ -322,6 +332,72 @@ describe('Portal de cliente — endpoints admin', () => {
       .send({ slug: 'kahuak', active: true, liveSections: [] })
 
     expect(res.status).toBe(403)
+  })
+
+  describe('PATCH (un interruptor por vez)', () => {
+    const patch = body => request(app)
+      .patch(`/api/projects/${PROJECT_ID}/client-portal`)
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+      .send(body)
+    const sentData = () => prisma.projectClientPortal.update.mock.calls[0][0].data
+
+    beforeEach(() => {
+      prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
+      prisma.projectClientPortal.update.mockResolvedValue(makePortal({ showBriefs: true }))
+    })
+
+    it('guarda solo lo que viene, sin pisar el resto', async () => {
+      const res = await patch({ showBriefs: true })
+      expect(res.status).toBe(200)
+      expect(res.body.portal.showBriefs).toBe(true)
+      expect(sentData()).toEqual({ showBriefs: true })
+    })
+
+    it('cambiar las métricas en vivo tira la caché; mandarlas iguales, no', async () => {
+      await patch({ liveSections: ['analytics', 'no-existe'] })
+      expect(sentData()).toEqual({ liveSections: '["analytics"]', liveDataCache: null, liveDataCachedAt: null })
+
+      prisma.projectClientPortal.update.mockClear()
+      await patch({ liveSections: ['instagram', 'analytics'] })
+      expect(sentData()).toEqual({ liveSections: '["instagram","analytics"]' })
+    })
+
+    it('rechaza valores inválidos y un body vacío', async () => {
+      expect((await patch({ showTeam: 'sí' })).status).toBe(400)
+      expect((await patch({ slug: 'AB' })).status).toBe(400)
+      expect((await patch({ liveSections: 'analytics' })).status).toBe(400)
+      expect((await patch({})).status).toBe(400)
+      expect(prisma.projectClientPortal.update).not.toHaveBeenCalled()
+    })
+
+    it('409 si el link ya está en uso, 404 sin portal, 403 sin permiso', async () => {
+      prisma.projectClientPortal.update.mockRejectedValue(Object.assign(new Error('dup'), { code: 'P2002' }))
+      expect((await patch({ slug: 'ocupado' })).status).toBe(409)
+
+      prisma.projectClientPortal.findUnique.mockResolvedValue(null)
+      expect((await patch({ showTeam: true })).status).toBe(404)
+
+      mockWorkspace('member')
+      prisma.projectMember.findUnique.mockResolvedValue(null)
+      expect((await patch({ showTeam: true })).status).toBe(403)
+    })
+  })
+
+  it('GET ?counts=1 suma cuánto hay cargado detrás de cada sección; sin el parámetro no se consulta', async () => {
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
+    const models = [prisma.monthlyReport, prisma.contentPiece, prisma.projectBrief, prisma.projectMeeting, prisma.projectMember, prisma.marketingObjective, prisma.projectFile]
+    models.forEach(m => m.count.mockResolvedValue(2))
+    const get = qs => request(app)
+      .get(`/api/projects/${PROJECT_ID}/client-portal${qs}`)
+      .set('Authorization', authHeader())
+      .set('X-Workspace', WORKSPACE_SLUG)
+
+    expect((await get('')).body.counts).toBeUndefined()
+    models.forEach(m => expect(m.count).not.toHaveBeenCalled())
+
+    const res = await get('?counts=1')
+    expect(res.body.counts).toEqual({ reports: 2, content: 2, briefs: 2, upcomingMeetings: 2, meetings: 2, team: 2, objectives: 2, files: 2 })
   })
 
   it('DELETE elimina el portal', async () => {
@@ -529,7 +605,7 @@ describe('Portal de cliente — meta completa (requiere token)', () => {
   })
 
   it('GET /api/public/client-portal/:slug devuelve reports y briefs con token válido', async () => {
-    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal())
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal({ showBriefs: true }))
     prisma.project.findUnique.mockResolvedValue({ id: PROJECT_ID, name: 'Proyecto Demo' })
     prisma.workspace.findUnique.mockResolvedValue({
       slug: WORKSPACE_SLUG, name: 'Bliss', companyName: null, companyDescription: null,
@@ -718,7 +794,7 @@ describe('Portal de cliente — meta completa (requiere token)', () => {
   })
 
   it('meetings trae el historial completo CON notas y to-dos (son reuniones type:client, el cliente ya estuvo) + today para clasificar próximas/anteriores en el front', async () => {
-    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal({ showMeetings: true }))
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal({ showMeetingHistory: true }))
     mockBaseData()
     prisma.projectMeeting.findFirst.mockResolvedValue(null)
     prisma.projectMeeting.findMany.mockResolvedValue([
@@ -752,6 +828,34 @@ describe('Portal de cliente — meta completa (requiere token)', () => {
     }))
     expect(typeof res.body.today).toBe('string')
     expect(res.body.today).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it('showMeetings solo NO publica el historial: ni se consultan las notas', async () => {
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal({ showMeetings: true }))
+    mockBaseData()
+    prisma.projectMeeting.findFirst.mockResolvedValue({ date: '2026-09-01', title: 'Revisión mensual' })
+
+    const res = await request(app)
+      .get('/api/public/client-portal/kahuak')
+      .set('Authorization', `Bearer ${legacyLiveToken()}`)
+
+    expect(res.body.nextMeeting).toEqual({ date: '2026-09-01', title: 'Revisión mensual' })
+    expect(res.body.meetings).toEqual([])
+    expect(prisma.projectMeeting.findMany).not.toHaveBeenCalled()
+  })
+
+  it('briefs: ocultos en el portal ni se consultan; con Briefs apagado en la cuenta tampoco salen', async () => {
+    const get = () => request(app).get('/api/public/client-portal/kahuak').set('Authorization', `Bearer ${legacyLiveToken()}`)
+
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal({ showBriefs: false }))
+    mockBaseData()
+    expect((await get()).body.briefs).toEqual([])
+    expect(prisma.projectBrief.findMany).not.toHaveBeenCalled()
+
+    prisma.projectClientPortal.findUnique.mockResolvedValue(makePortal({ showBriefs: true }))
+    prisma.project.findUnique.mockResolvedValue({ id: PROJECT_ID, name: 'Proyecto Demo', briefsEnabled: false })
+    prisma.projectBrief.findMany.mockResolvedValue([{ type: 'marca', answers: {}, updatedAt: new Date() }])
+    expect((await get()).body.briefs).toEqual([])
   })
 
   it('team viene vacío (sin queries) si el portal no activó showTeam', async () => {

@@ -39,3 +39,27 @@ describe('ClientPortalContacts — permisos de WhatsApp', () => {
     expect(screen.getByRole('button', { name: 'Bandeja' })).toBeDisabled()
   })
 })
+
+describe('ClientPortalContacts — permiso de aprobación', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('aparece solo si el portal muestra Contenido, y se puede quitar', async () => {
+    api.patch.mockResolvedValue({ data: {} })
+    const people = [{ ...contacts[0], canApprove: true }]
+    const { rerender } = render(<ClientPortalContacts projectId={9} contacts={people} canEdit onChanged={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Aprueba contenido' })).not.toBeInTheDocument()
+
+    rerender(<ClientPortalContacts projectId={9} contacts={people} canEdit onChanged={() => {}} approval />)
+    const pill = screen.getByRole('button', { name: 'Aprueba contenido' })
+    expect(pill).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(pill)
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/projects/9/client-portal/contacts/3', { canApprove: false }))
+  })
+
+  it('si no se puede desactivar un contacto, lo dice', async () => {
+    api.patch.mockRejectedValue({})
+    render(<ClientPortalContacts projectId={9} contacts={contacts} canEdit onChanged={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar' }))
+    expect(await screen.findByText('No se pudo cambiar el contacto')).toBeInTheDocument()
+  })
+})

@@ -1,6 +1,9 @@
-export function Toggle({ on, onToggle, disabled }) {
+// `label` lo expone como interruptor accesible (role="switch" con nombre y estado).
+export function Toggle({ on, onToggle, disabled, label }) {
   return (
     <button
+      type="button"
+      {...(label ? { role: 'switch', 'aria-checked': on, 'aria-label': label } : {})}
       onClick={onToggle}
       disabled={disabled}
       title={on ? 'Desactivar' : 'Activar'}

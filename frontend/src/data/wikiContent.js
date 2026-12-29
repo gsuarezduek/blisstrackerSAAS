@@ -1246,7 +1246,7 @@ Desde el detalle de una pieza podés crearle una tarea a su responsable con un c
 
 ## 1. Configurar el portal
 
-En la ficha del proyecto → pestaña **Info** → tarjeta **Cliente**: activá el portal, tildá "Mostrar el calendario de contenido en el portal" y agregá al menos un **contacto autorizado** (email + nombre). Podés agregar varios contactos, y elegir cuáles pueden aprobar y cuáles solo mirar.
+En la ficha del proyecto → pestaña **Portal del cliente**: creá el portal, prendé **Piezas y aprobación** en "Qué ve el cliente" y agregá al menos un contacto en "Quién entra" (email + nombre). Podés agregar varios, y elegir con **Aprueba contenido** cuáles deciden y cuáles solo miran.
 
 ## 2. Pedir aprobación
 
@@ -1265,7 +1265,7 @@ También puede dejar mensajes sueltos en el hilo de cada pieza, para ida y vuelt
 
 Apenas el cliente decide, llega una **notificación** en la campanita (filtro 🤝 "Respuestas del cliente") y un **email** al equipo del proyecto. El estado de la pieza cambia solo, en vivo, sin recargar la página.`,
         params: [
-          { name: 'canApprove', desc: 'Si un contacto no lo tiene tildado, puede ver el portal pero no aprobar ni pedir cambios.' },
+          { name: 'Aprueba contenido', desc: 'Si un contacto no lo tiene activado, puede ver el portal pero no aprobar ni pedir cambios.' },
         ],
         tips: [
           'Si el cliente no recibe el email, revisá que su dirección esté cargada como contacto activo — el sistema nunca confirma si un email está o no en la lista, por privacidad.',

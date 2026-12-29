@@ -6,7 +6,7 @@ import '../situation-editor.css'
 import { friendlyDate } from './portalUi'
 
 // Pestaña "Tu equipo" del portal de cliente — dos secciones independientes,
-// cada una condicional a su propio toggle (showTeam / showMeetings):
+// cada una condicional a su propio toggle (showTeam / showMeetingHistory):
 // quién trabaja en el proyecto (ProjectMember: foto/nombre/rol, sin
 // email/teléfono) y el historial completo de reuniones con el cliente
 // (fecha/título, notas si el equipo tomó, y los to-dos con su estado y

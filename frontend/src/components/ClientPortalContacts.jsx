@@ -7,10 +7,18 @@ import ConfirmModal from './ConfirmModal'
  * activar/desactivar, borrar. Cada acción pega directo a su propio endpoint —
  * no depende de que el admin apriete "Guardar" en el resto del formulario del
  * portal (ClientPortalConfig.jsx), así el ABM queda operativo al instante.
- * Con `whatsapp` (el portal muestra el WhatsApp del proyecto), cada contacto
- * suma dos permisos opt-in: la bandeja (ver y responder) y el bot (entrenar y probar).
+ * Los permisos aparecen según lo que muestra el portal: con `approval` (Contenido
+ * visible), "Aprueba contenido", que viene prendido; con `whatsapp`, dos opt-in: la
+ * bandeja (ver y responder) y el bot (entrenar y probar).
  */
-export default function ClientPortalContacts({ projectId, contacts, canEdit, onChanged, whatsapp = false }) {
+const APPROVAL_PERMISSION = ['canApprove', 'Aprueba contenido', 'Aprobar o pedir cambios en las piezas. Sin esto las ve, pero no decide']
+const WHATSAPP_PERMISSIONS = [
+  ['whatsappInbox', 'Bandeja', 'Ver y responder las conversaciones de WhatsApp'],
+  ['whatsappBot', 'Bot', 'Entrenar y probar el bot de WhatsApp'],
+]
+
+export default function ClientPortalContacts({ projectId, contacts, canEdit, onChanged, approval = false, whatsapp = false }) {
+  const permissions = [...(approval ? [APPROVAL_PERMISSION] : []), ...(whatsapp ? WHATSAPP_PERMISSIONS : [])]
   const [email, setEmail]     = useState('')
   const [name, setName]       = useState('')
   const [adding, setAdding]   = useState(false)
@@ -35,10 +43,13 @@ export default function ClientPortalContacts({ projectId, contacts, canEdit, onC
   }
 
   async function toggleActive(contact) {
+    setError('')
     try {
       await api.patch(`/projects/${projectId}/client-portal/contacts/${contact.id}`, { active: !contact.active })
       onChanged()
-    } catch { /* el listado no cambia — el usuario puede reintentar */ }
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo cambiar el contacto')
+    }
   }
 
   async function togglePermission(contact, key) {
@@ -63,11 +74,11 @@ export default function ClientPortalContacts({ projectId, contacts, canEdit, onC
   return (
     <div className="space-y-2">
       {contacts.length === 0 && (
-        <p className="text-xs text-gray-400 dark:text-gray-500 italic">Sin contactos — el cliente no puede ingresar a "Datos Actuales".</p>
+        <p className="text-xs text-gray-400 dark:text-gray-500 italic">Sin contactos: nadie puede entrar al portal.</p>
       )}
 
       {contacts.map(c => (
-        <div key={c.id} className="flex items-center gap-2 text-sm">
+        <div key={c.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2 text-sm">
           <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
             c.active
               ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
@@ -77,9 +88,9 @@ export default function ClientPortalContacts({ projectId, contacts, canEdit, onC
           <span className="text-gray-700 dark:text-gray-300 truncate flex-1">
             {c.name ? `${c.name} · ` : ''}{c.email}
           </span>
-          {whatsapp && (
-            <div className="flex items-center gap-1 shrink-0" aria-label="Permisos de WhatsApp">
-              {[['whatsappInbox', 'Bandeja', 'Ver y responder las conversaciones de WhatsApp'], ['whatsappBot', 'Bot', 'Entrenar y probar el bot de WhatsApp']].map(([key, label, title]) => (
+          {permissions.length > 0 && (
+            <div className="flex items-center gap-1 shrink-0" aria-label="Permisos">
+              {permissions.map(([key, label, title]) => (
                 <button
                   key={key}
                   type="button"

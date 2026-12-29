@@ -55,6 +55,8 @@ function shapePortal(portal, workspaceSlug) {
     active:         portal.active,
     contentEnabled: portal.contentEnabled,
     showMeetings:   portal.showMeetings,
+    showMeetingHistory: portal.showMeetingHistory,
+    showBriefs:     portal.showBriefs,
     showTeam:       portal.showTeam,
     showObjectives: portal.showObjectives,
     showFiles:      portal.showFiles,
@@ -106,8 +108,27 @@ function resumenSnippet(analysisJson) {
 
 // ─── Admin: configuración del portal (autenticado, dentro del proyecto) ───────
 
+// Cuánto hay cargado detrás de cada sección, para que la configuración distinga
+// "prendido y visible" de "prendido pero vacío" (el portal no muestra una sección
+// sin datos). Mismos filtros que getPortalData: si divergen, la pantalla miente.
+async function loadPortalCounts(projectId, workspaceId) {
+  const clientMeetings = { projectId, workspaceId, type: 'client' }
+  const [reports, content, briefs, upcomingMeetings, meetings, team, objectives, files] = await Promise.all([
+    prisma.monthlyReport.count({ where: { projectId, workspaceId, status: 'published', ...GENERATED_WHERE } }),
+    prisma.contentPiece.count({ where: { projectId, workspaceId, deletedAt: null } }),
+    prisma.projectBrief.count({ where: { projectId, workspaceId } }),
+    prisma.projectMeeting.count({ where: { ...clientMeetings, date: { gt: todayString() } } }),
+    prisma.projectMeeting.count({ where: clientMeetings }),
+    prisma.projectMember.count({ where: { projectId, user: { workspaceMembers: { some: { workspaceId, active: true } } } } }),
+    prisma.marketingObjective.count({ where: { projectId, workspaceId } }),
+    prisma.projectFile.count({ where: { projectId, workspaceId, type: 'file', status: 'ready', deletedAt: null } }),
+  ])
+  return { reports, content, briefs, upcomingMeetings, meetings, team, objectives, files }
+}
+
 /**
- * GET /api/projects/:id/client-portal
+ * GET /api/projects/:id/client-portal[?counts=1]
+ * Con `counts=1` suma `counts` (lo usa la pestaña "Portal del cliente").
  */
 async function getClientPortal(req, res, next) {
   try {
@@ -119,9 +140,74 @@ async function getClientPortal(req, res, next) {
       where:   { projectId },
       include: { contacts: { orderBy: { createdAt: 'asc' } } },
     })
-    if (!portal) return res.json({ portal: null })
+    const counts = req.query.counts === '1' ? { counts: await loadPortalCounts(projectId, workspaceId) } : {}
+    if (!portal) return res.json({ portal: null, ...counts })
 
-    res.json({ portal: { ...shapePortal(portal, req.workspace.slug), contacts: portal.contacts.map(shapeContact) } })
+    res.json({ portal: { ...shapePortal(portal, req.workspace.slug), contacts: portal.contacts.map(shapeContact) }, ...counts })
+  } catch (err) { next(err) }
+}
+
+// Interruptores del portal que se pueden cambiar de a uno (PATCH).
+const PORTAL_BOOLEAN_FIELDS = [
+  'active', 'contentEnabled', 'showMeetings', 'showMeetingHistory', 'showTeam',
+  'showObjectives', 'showFiles', 'showBriefs', 'whatsappEnabled',
+]
+
+// Al cambiar las métricas elegidas hay que tirar lo cacheado: `liveDataCache` guarda
+// las secciones de cuando se calculó, así que una métrica oculta se seguía viendo
+// hasta el próximo "Actualizar" del cliente. Con la fecha en null se recalcula sola.
+function liveSectionsData(sections, current) {
+  const next = JSON.stringify(sections)
+  if (current && current.liveSections === next) return { liveSections: next }
+  return { liveSections: next, liveDataCache: null, liveDataCachedAt: null }
+}
+
+/**
+ * PATCH /api/projects/:id/client-portal
+ * Cambia SOLO lo que viene en el body: cada interruptor de la pestaña "Portal del
+ * cliente" se guarda al tocarlo, sin pisar lo que otra persona acaba de cambiar.
+ */
+async function updateClientPortal(req, res, next) {
+  try {
+    const workspaceId = req.workspace.id
+    const projectId = await resolveProjectId(req.params.id, workspaceId)
+    if (!projectId) return res.status(404).json({ error: 'Proyecto no encontrado' })
+    if (!(await canWrite(req, projectId))) return res.status(403).json({ error: 'No tenés acceso a este proyecto' })
+
+    const portal = await prisma.projectClientPortal.findUnique({ where: { projectId } })
+    if (!portal) return res.status(404).json({ error: 'Este proyecto no tiene portal configurado' })
+
+    const body = req.body || {}
+    let data = {}
+    for (const field of PORTAL_BOOLEAN_FIELDS) {
+      if (body[field] === undefined) continue
+      if (typeof body[field] !== 'boolean') return res.status(400).json({ error: `Valor inválido para ${field}` })
+      data[field] = body[field]
+    }
+    if (body.slug !== undefined) {
+      if (typeof body.slug !== 'string' || !SLUG_RE.test(body.slug)) {
+        return res.status(400).json({ error: 'El link debe tener 3-40 caracteres: minúsculas, números y guiones.' })
+      }
+      data.slug = body.slug
+    }
+    if (body.liveSections !== undefined) {
+      const clean = sanitizeSections(body.liveSections)
+      if (!clean) return res.status(400).json({ error: 'Valor inválido para liveSections' })
+      data = { ...data, ...liveSectionsData(clean, portal) }
+    }
+    if (Object.keys(data).length === 0) return res.status(400).json({ error: 'No hay nada para cambiar' })
+
+    try {
+      const updated = await prisma.projectClientPortal.update({
+        where:   { id: portal.id },
+        data,
+        include: { contacts: { orderBy: { createdAt: 'asc' } } },
+      })
+      res.json({ portal: { ...shapePortal(updated, req.workspace.slug), contacts: updated.contacts.map(shapeContact) } })
+    } catch (e) {
+      if (e.code === 'P2002') return res.status(409).json({ error: 'Ese link ya está en uso. Probá con otro.' })
+      throw e
+    }
   } catch (err) { next(err) }
 }
 
@@ -139,7 +225,7 @@ async function saveClientPortal(req, res, next) {
       return res.status(403).json({ error: 'No tenés acceso a este proyecto' })
     }
 
-    const { slug, active, contentEnabled, showMeetings, showTeam, showObjectives, showFiles, whatsappEnabled, liveSections, clientEmail, clientName } = req.body || {}
+    const { slug, active, contentEnabled, showMeetings, showTeam, showObjectives, showFiles, showMeetingHistory, showBriefs, whatsappEnabled, liveSections, clientEmail, clientName } = req.body || {}
 
     if (!slug || !SLUG_RE.test(slug)) {
       return res.status(400).json({ error: 'El slug debe tener 3-40 caracteres: minúsculas, números y guiones.' })
@@ -159,9 +245,11 @@ async function saveClientPortal(req, res, next) {
       showTeam:       showTeam === true,
       showObjectives: showObjectives === true,
       showFiles:      showFiles === true,
-      // Ausente (un bundle viejo) no lo apaga: queda lo guardado.
+      // Ausentes (un bundle viejo) no se apagan: queda lo guardado.
+      ...(showMeetingHistory !== undefined ? { showMeetingHistory: showMeetingHistory === true } : {}),
+      ...(showBriefs !== undefined ? { showBriefs: showBriefs === true } : {}),
       ...(whatsappEnabled !== undefined ? { whatsappEnabled: whatsappEnabled === true } : {}),
-      liveSections:   JSON.stringify(cleanSections),
+      ...liveSectionsData(cleanSections, existing),
     }
 
     const portal = await prisma.projectClientPortal.upsert({
@@ -439,7 +527,7 @@ async function getPortalData(req, res, next) {
     const portal = req.clientPortal
 
     const [project, workspace, reportRows, latestReport, briefRows, contentFlag, nextMeeting, allMeetings] = await Promise.all([
-      prisma.project.findUnique({ where: { id: portal.projectId }, select: { id: true, name: true, filesEnabled: true, marketingEnabled: true, contenidoEnabled: true } }),
+      prisma.project.findUnique({ where: { id: portal.projectId }, select: { id: true, name: true, filesEnabled: true, marketingEnabled: true, contenidoEnabled: true, briefsEnabled: true } }),
       prisma.workspace.findUnique({
         where:  { id: portal.workspaceId },
         select: { slug: true, name: true, companyName: true, companyDescription: true, industry: true, companyWebsite: true, logoData: true, brandColors: true, brandFonts: true, disabledFeatureKeys: true },
@@ -456,10 +544,12 @@ async function getPortalData(req, res, next) {
         orderBy: { month: 'desc' },
         select:  { token: true, month: true, analysis: true },
       }),
-      prisma.projectBrief.findMany({
-        where:   { projectId: portal.projectId, workspaceId: portal.workspaceId },
-        orderBy: { updatedAt: 'desc' },
-      }),
+      portal.showBriefs
+        ? prisma.projectBrief.findMany({
+            where:   { projectId: portal.projectId, workspaceId: portal.workspaceId },
+            orderBy: { updatedAt: 'desc' },
+          })
+        : Promise.resolve([]),
       prisma.featureFlag.findUnique({ where: { key: 'contenido' } }),
       // Próxima reunión con el cliente para "Inicio" — solo si el admin prendió
       // el opt-in showMeetings. `gt` (no `gte`): las reuniones se suelen cargar
@@ -477,8 +567,10 @@ async function getPortalData(req, res, next) {
       // son reuniones type:'client' (el cliente ya estuvo presente), y el
       // cliente pidió poder ver qué se anotó y qué quedó pendiente. Los
       // to-dos solo exponen título/hecho/responsable (nombre) — nunca
-      // taskId/ownerId crudo ni datos de la Task interna vinculada.
-      portal.showMeetings
+      // taskId/ownerId crudo ni datos de la Task interna vinculada. Tiene su
+      // propio opt-in (showMeetingHistory): publicar notas no es lo mismo que
+      // avisar la fecha de la próxima.
+      portal.showMeetingHistory
         ? prisma.projectMeeting.findMany({
             where:   { projectId: portal.projectId, workspaceId: portal.workspaceId, type: 'client' },
             orderBy: { date: 'desc' },
@@ -606,7 +698,9 @@ async function getPortalData(req, res, next) {
         brandFonts:         workspace.brandFonts  ? JSON.parse(workspace.brandFonts)  : [],
       } : null,
       reports: reportRows.map(r => ({ token: r.token, month: r.month })),
-      briefs:  briefRows.map(b => ({ type: b.type, answers: b.answers && typeof b.answers === 'object' ? b.answers : {}, updatedAt: b.updatedAt })),
+      // Con Briefs apagado en la cuenta tampoco los ve el cliente (mismo criterio
+      // que Marketing y Contenido).
+      briefs:  (isProjectModuleEnabled(project, 'briefs') ? briefRows : []).map(b => ({ type: b.type, answers: b.answers && typeof b.answers === 'object' ? b.answers : {}, updatedAt: b.updatedAt })),
       hasLiveSections: visibleLiveSections(portal, project).length > 0,
       hasContent,
       pendingApprovalCount,
@@ -916,6 +1010,7 @@ async function refreshLiveData(req, res, next) {
 module.exports = {
   getClientPortal,
   saveClientPortal,
+  updateClientPortal,
   deleteClientPortal,
   uploadPortalBanner,
   deletePortalBanner,
