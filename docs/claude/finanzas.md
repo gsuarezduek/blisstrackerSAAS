@@ -4,6 +4,8 @@
 
 **Finanzas (feature flag `finanzas`, stage `testing`):** administración interna de la agencia — ingresos, egresos, saldos por cuenta y moneda, cuenta corriente de clientes, facturación electrónica AFIP/ARCA y un tablero de Pendientes. Página `frontend/src/pages/Finanzas.jsx` (ruta `/finanzas`, pestañas `?tab=ingresos|egresos|saldos|resumen|clientes|facturas|pendientes`), componentes en `frontend/src/components/finanzas/`. Backend: `backend/src/controllers/finanzas/*`, router `routes/finanzas.routes.js` montado en `/api/finanzas` (auth + resolveWorkspace + `requireFeatureFlag('finanzas')` + `moduleAccessGuard('finanzas')` a nivel router). Acceden admin/owner + el rol configurado en Preferencias → Módulos → Finanzas (ver "Acceso a módulos por rol" en `billing-admin.md`). La **Configuración** (cuentas, categorías, impuestos, emisores) se lee abierta pero se escribe solo admin/owner; los items se pueden crear/editar desde la operación diaria (borrar es admin-only).
 
+**Agentes (MCP):** Finanzas se puede **leer** con las tools `finanzas_*` (mismos GET y mismos permisos que la app); no se puede escribir nada. Al cambiar la respuesta de un GET de este módulo, revisar `backend/src/mcp/financeTools.js`. Detalle en `docs/claude/mcp.md` → "Finanzas".
+
 ## Convenciones generales
 
 - **Dinero siempre con `Prisma.Decimal`** (`lib/financeMoney.js`), nunca `Number`: columnas `Decimal(20, 8)` (hasta 8 decimales para BTC). `roundForCurrency` redondea a 2 decimales (8 en BTC) solo donde se **calcula** algo (impuestos, cuotas de extras); lo que el usuario carga se guarda tal cual.

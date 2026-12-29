@@ -12,7 +12,7 @@
 // a mano son las reglas, permisos y límites de abajo — mismo criterio que el
 // Wiki (frontend/src/data/wikiContent.js, categoría "Agentes IA (MCP)").
 
-const INSTRUCTIONS = `Estás conectado a BlissTracker, la plataforma de gestión de una agencia (tareas, proyectos/clientes, marketing, contenido, ventas/CRM, WhatsApp, equipo, EOS).
+const INSTRUCTIONS = `Estás conectado a BlissTracker, la plataforma de gestión de una agencia (tareas, proyectos/clientes, marketing, contenido, ventas/CRM, WhatsApp, equipo, EOS, finanzas en solo lectura).
 
 Antes de tu primera acción en una conversación:
 1. Llamá a \`bliss_guide\` (sin argumentos) para leer qué podés y qué no podés hacer, las reglas del negocio y los flujos recomendados.
@@ -43,6 +43,7 @@ const AREAS = [
   { key: 'whatsapp',   label: 'WhatsApp',               match: n => n.startsWith('whatsapp_') },
   { key: 'mailing',    label: 'Mailing (email marketing)', match: n => n.startsWith('mailing_') },
   { key: 'eos',        label: 'EOS (Traction)',         match: n => n.startsWith('eos_') },
+  { key: 'finanzas',   label: 'Finanzas (solo lectura)', match: n => n.startsWith('finanzas_') },
 ]
 // `backlink` cubre marketing_backlink_* y marketing_backlinks_*: sin eso caen en
 // "Marketing (métricas)" en vez de "SEO avanzado".
@@ -55,7 +56,7 @@ const SECTIONS = {
 - **Quién sos**: tu identidad es el conector con el que te conectás. \`whoami\` te devuelve tu nombre, tu rol, tu dueño y tus proyectos — eso es lo que ve el equipo en tu ficha y en las métricas, y es lo que agrupa tu trabajo.
 - **\`agentName\` (opcional, sólo para conectores compartidos)**: todas las tools lo aceptan. Existe para el caso en que varios agentes comparten UN token y hace falta distinguirlos: queda registrado al lado de lo que hacés y se ve como "<nombre del conector> · <tu nombre>" en tareas, comentarios, la Situación de la cuenta y WhatsApp. Si el conector es tuyo, no lo mandes. Usá un nombre corto y estable, y no te hagas pasar por otro agente.
 - Roles: **owner/admin** ven y administran todo el workspace; **member** trabaja sobre lo suyo y sobre los proyectos (cualquier miembro ve todos los proyectos no privados y puede crear tareas en cualquiera de ellos, aunque no sea de su equipo).
-- Módulos opcionales (pueden estar apagados o restringidos por rol): Marketing, Contenido, Ventas, WhatsApp (el de Ventas requiere además acceso a Ventas; el de los proyectos, el módulo \`whatsapp_proyectos\`), EOS (solo admin/owner). Si una tool de un módulo devuelve 403/404, el módulo está apagado o la persona no tiene acceso — decíselo al usuario en vez de insistir. \`whoami\` → \`moduleAccess\` te lo anticipa.
+- Módulos opcionales (pueden estar apagados o restringidos por rol): Marketing, Contenido, Ventas, WhatsApp (el de Ventas requiere además acceso a Ventas; el de los proyectos, el módulo \`whatsapp_proyectos\`), EOS (solo admin/owner), Finanzas (admin/owner o rol habilitado). Si una tool de un módulo devuelve 403/404, el módulo está apagado o la persona no tiene acceso — decíselo al usuario en vez de insistir. \`whoami\` → \`moduleAccess\` te lo anticipa.
 - **Proyectos privados**: el nombre lo ve todo el workspace, pero el contenido (tareas, marketing, contenido, etc.) y la creación de tareas quedan reservados a su equipo y a los admins. Si una tool sobre un proyecto devuelve 403 para alguien que no es del equipo, probablemente es privado.
 - **Marketing y Contenido se apagan también por proyecto**: no todas las cuentas los llevan. Una tool \`marketing_*\`/\`contenido_*\` sobre una de esas cuentas devuelve **404 con \`code: PROJECT_MODULE_DISABLED\`** — eso NO es un error tuyo ni un permiso que falte: ese proyecto no usa esa sección. Decíselo al usuario y no lo reintentes con otros parámetros; prenderlo se hace a mano desde la ficha del proyecto → Ajustes.
 - Si el workspace tiene la facturación vencida (\`past_due\`), las escrituras pueden fallar con 402/403: solo lectura hasta que se regularice el pago.
@@ -265,6 +266,18 @@ Es cómo se gestiona la agencia por dentro (no un cliente): visión, personas, n
 - **Procesos**: documentar procesos es un buen trabajo para vos — \`eos_process_create\`, un paso por vez con \`eos_process_step_add\` y \`documented\` cuando esté completo. \`followed\` (el equipo lo sigue) lo decide una persona.
 - **Personas y Evaluación son información sensible**: el Analizador (cómo se califica a cada persona), las faltas y las respuestas de la evaluación no se copian a tareas, comentarios, la Situación de la cuenta ni nada que vea el resto del equipo o un cliente. Usalas solo para responderle a la persona que te lo pidió.
 - No se puede por MCP: editar la Visión, calificar personas, cargar o levantar faltas, editar el organigrama, responder o abrir/cerrar la Evaluación, crear/editar métricas del Scorecard, manejar la reunión (participantes, iniciar/finalizar), reemplazar o borrar notas, y borrar cualquier cosa de EOS. Son decisiones del equipo: se hacen desde la app.`,
+
+  finanzas: `## Finanzas — la plata de la agencia (solo lectura; admin/owner o rol habilitado)
+Es la administración interna de la agencia, no la de un cliente. Un 403 en una tool \`finanzas_*\` es que el módulo está apagado o la persona no tiene acceso: no lo reintentes ni busques el dato por otro lado.
+- **Es información confidencial.** Saldos, facturación, deudas de clientes y pagos a personas son solo para responderle a quien te preguntó. No los copies a tareas, comentarios, la Situación de la cuenta, notas de EOS, contenido, WhatsApp, Mailing ni nada que vea el resto del equipo o un cliente, salvo que esa persona te lo pida explícitamente para ese lugar.
+- **Qué tool para qué pregunta**: cómo cerró un mes → \`finanzas_summary\`; tendencia → \`finanzas_monthly_evolution\`; cuánta plata hay → \`finanzas_balances\`; quién nos debe y hace cuánto → \`finanzas_customers_aging\` (o \`finanzas_customers_list\` con \`onlyWithBalance\`); por qué un cliente debe eso → \`finanzas_customer_ledger\`; buscar un pago o un gasto → \`finanzas_movements_list\`; qué hay que resolver → \`finanzas_tasks_list\`.
+- **Nunca sumes monedas distintas.** Pesos, dólares y BTC se informan por separado. Si te piden un total integrado, convertí con \`finanzas_dollar_rates\` (blue promedio del mes) y decí qué cotización usaste.
+- **Facturado no es cobrado, y cobrado no es disponible**: una factura emitida puede estar impaga y un cheque pendiente todavía no entró a ninguna cuenta. Usá la palabra exacta al responder.
+- **Aclarale siempre el período y la moneda** a la persona. El mes en curso está incompleto: no lo compares con uno cerrado sin decirlo.
+- Los importes vienen como texto con punto decimal ("450000.5"). Para sumas largas usá los totales que ya devuelven las tools: \`rows\`, \`movements\` o \`invoices\` pueden venir cortados por \`limit\` (compará \`returned\` con \`total\`), los totales no.
+- El cliente de Finanzas y el proyecto son cosas distintas, con ids distintos: \`finanzas_customer_get\` dice a qué proyecto está vinculado.
+- No des asesoramiento impositivo ni contable como si fuera definitivo: mostrá los números y sugerí confirmarlo con quien lleva la contabilidad.
+- No se puede por MCP: cargar, editar o borrar nada, ni emitir facturas. Si hace falta, decile a la persona qué hacer y en qué pestaña de Finanzas.`,
 }
 
 const LIMITS = `## Lo que hoy NO está disponible por MCP
@@ -272,7 +285,8 @@ Estos módulos existen en la app pero no tienen tools: si el usuario lo pide, ex
 - Chat interno, Notificaciones, Calendario/reuniones, links y accesos/credenciales de proyectos.
 - Crear o editar Reuniones del proyecto, sus notas y sus to-dos (leerlas sí, con \`project_meetings_list\`).
 - Editar o borrar Briefs (leerlos sí, con \`project_briefs_list\`).
-- Finanzas (facturación electrónica, ingresos/egresos), RRHH (vacaciones, legajos, beneficios), Gamification.
+- Finanzas: se lee casi todo, pero no se escribe nada — cargar o corregir movimientos, emitir, anular o mandar facturas, acreditar cheques, ajustar saldos, resolver pendientes y la configuración se hacen en la app (ver sección Finanzas).
+- RRHH (vacaciones, legajos, beneficios), Gamification.
 - EOS: se lee todo, pero Visión, Personas, Evaluación, las métricas del Scorecard y el manejo de la reunión no se editan (ver sección EOS).
 - WhatsApp: conectar o desconectar el número, plantillas, adjuntos y automatizaciones (responder con texto dentro de la ventana de 24hs y entrenar el bot sí, ver sección WhatsApp).
 - Administración: invitar o desactivar personas, roles, preferencias, módulos, facturación/plan del workspace.
