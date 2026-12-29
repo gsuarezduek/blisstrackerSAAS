@@ -193,6 +193,10 @@ describe('ámbito de los componentes compartidos con Ventas', () => {
     render(<ProjectWhatsappScope projectId={10} canConfigure><WhatsappConnectForm onClose={vi.fn()} onConnected={onConnected} /></ProjectWhatsappScope>)
     expect(screen.getByText(/portfolio comercial del cliente/)).toBeInTheDocument()
     expect(screen.getByText(/medio de pago cargado en Meta/)).toBeInTheDocument()
+    // Con los requisitos es más alto que la pantalla: tope de alto y scroll adentro (antes se cortaba arriba).
+    const panel = screen.getByTestId('whatsapp-connect-panel')
+    expect(panel.className).toMatch(/max-h-/)
+    expect(panel.className).toMatch(/overflow-y-auto/)
   })
 
   it('en Ventas el conector no muestra los requisitos de un cliente', () => {
