@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import api from '../../api/client'
 import { X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
@@ -318,7 +318,12 @@ function TestPanel({ messages, input, setInput, loading, error, onSend, onCorrec
 // whatsapp.routes.js): interruptor maestro + prompt + reglas de seguridad
 // (palabras bloqueadas/de escalamiento) + base de conocimiento (documentos) +
 // modo de prueba, todo en un mismo modal con pestañas.
-export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
+// El formulario completo del bot. Dos formas de mostrarlo: en un modal (Ventas,
+// que lo abre desde la bandeja) o en la página (`inline`: la pestaña Bot de
+// WhatsApp por proyecto). En la página no hay "Cancelar" sino "Descartar
+// cambios" (onClose: el padre lo vuelve a montar con lo guardado) y avisa si
+// hay cambios sin guardar.
+export function WhatsappBotConfigEditor({ config, onClose, onSaved, inline = false }) {
   const { basePath } = useWhatsappScope()
   const [tab, setTab] = useState('personalidad')
   const [enabled, setEnabled] = useState(Boolean(config?.enabled))
@@ -375,6 +380,22 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
       .finally(() => setEscalationsLoading(false))
   }, [])
 
+  const payload = {
+    enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model,
+    scheduleMode, schedule, outOfHoursMessage, stopOnHumanReply, monthlyCostCapUsd: monthlyCostCapUsd === '' ? null : monthlyCostCapUsd,
+  }
+  const snapshot = JSON.stringify(payload)
+  const savedSnapshot = useRef(snapshot) // lo último guardado (o lo que vino al abrir)
+  const dirty = snapshot !== savedSnapshot.current
+
+  // En la página, cerrar la pestaña del navegador con cambios sin guardar pregunta antes.
+  useEffect(() => {
+    if (!inline || !dirty) return
+    const onBeforeUnload = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [inline, dirty])
+
   async function handleSubmit(e) {
     e.preventDefault()
     if (scheduleMode === 'hours' && (schedule.length === 0 || invalidRange(schedule))) {
@@ -385,10 +406,8 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
     setSaving(true)
     setError(null)
     try {
-      const { data } = await api.put(`${basePath}/bot`, {
-        enabled, onlyNewConversations, agentWaitMins, prompt, blockedWords, escalationWords, examples, handoffMessage, model,
-        scheduleMode, schedule, outOfHoursMessage, stopOnHumanReply, monthlyCostCapUsd: monthlyCostCapUsd === '' ? null : monthlyCostCapUsd,
-      })
+      const { data } = await api.put(`${basePath}/bot`, payload)
+      savedSnapshot.current = snapshot
       onSaved(data)
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo guardar la configuración')
@@ -458,17 +477,20 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
       <form
         onSubmit={handleSubmit}
-        className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-3xl h-[88vh] flex flex-col overflow-hidden"
-        onClick={e => e.stopPropagation()}
+        className={inline
+          ? 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl flex flex-col'
+          : 'bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-3xl h-[88vh] flex flex-col overflow-hidden'}
+        onClick={inline ? undefined : e => e.stopPropagation()}
       >
         <div className="px-6 pt-5 pb-0 shrink-0">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-1">Bot de WhatsApp</h2>
-            <button type="button" onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"><Icon as={X} size={16} /></button>
-          </div>
+          {!inline && (
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-1">Bot de WhatsApp</h2>
+              <button type="button" onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"><Icon as={X} size={16} /></button>
+            </div>
+          )}
           <label className="flex items-center gap-2 cursor-pointer mb-2">
             <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} className="w-4 h-4 rounded" />
             <span className="text-sm font-medium text-gray-800 dark:text-gray-200">Bot activo</span>
@@ -529,7 +551,7 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4 min-h-0">
+        <div className={inline ? 'px-6 py-4 min-h-[420px]' : 'flex-1 overflow-y-auto px-6 py-4 min-h-0'}>
           {tab === 'personalidad' && (
             <div className="flex flex-col h-full">
               <span className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Personalidad / instrucciones</span>
@@ -602,18 +624,32 @@ export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
           )}
         </div>
 
-        <div className="px-6 pb-6 pt-3 border-t border-gray-100 dark:border-gray-700 shrink-0">
+        <div className={`px-6 pb-6 pt-3 border-t border-gray-100 dark:border-gray-700 shrink-0 ${inline ? 'sticky bottom-0 bg-white dark:bg-gray-800 rounded-b-2xl' : ''}`}>
           {error && <p className="text-sm text-red-600 dark:text-red-400 mb-2">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl">
-              Cancelar
-            </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 disabled:opacity-50 rounded-xl">
+          <div className="flex items-center justify-end gap-2">
+            {dirty && <span className="text-xs text-amber-600 dark:text-amber-400 mr-auto">Cambios sin guardar</span>}
+            {inline ? (
+              <button type="button" onClick={onClose} disabled={!dirty || saving} className="px-4 py-2 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 rounded-xl">
+                Descartar cambios
+              </button>
+            ) : (
+              <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl">
+                Cancelar
+              </button>
+            )}
+            <button type="submit" disabled={saving || (inline && !dirty)} className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 disabled:opacity-50 rounded-xl">
               {saving ? 'Guardando…' : 'Guardar'}
             </button>
           </div>
         </div>
       </form>
+  )
+}
+
+export default function WhatsappBotConfigModal({ config, onClose, onSaved }) {
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <WhatsappBotConfigEditor config={config} onClose={onClose} onSaved={onSaved} />
     </div>
   )
 }

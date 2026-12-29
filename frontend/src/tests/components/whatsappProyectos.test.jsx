@@ -12,8 +12,9 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 
 const get = vi.fn()
 const post = vi.fn()
+const put = vi.fn()
 vi.mock('../../api/client', () => ({
-  default: { get: (...a) => get(...a), post: (...a) => post(...a), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+  default: { get: (...a) => get(...a), post: (...a) => post(...a), put: (...a) => put(...a), patch: vi.fn(), delete: vi.fn() },
 }))
 const flag = vi.hoisted(() => ({ enabled: true }))
 vi.mock('../../hooks/useFeatureFlag', () => ({ useFeatureFlag: () => ({ enabled: flag.enabled, loading: false }) }))
@@ -134,9 +135,39 @@ describe('página /whatsapp', () => {
     expect(get).not.toHaveBeenCalledWith('/whatsapp/account')
   })
 
-  it('la pestaña Bot ofrece configurar a quien puede', async () => {
+  it('la pestaña Bot muestra la configuración completa en la página, sin modal', async () => {
     renderPage('/whatsapp?projectId=10&tab=bot')
-    expect(await screen.findByRole('button', { name: 'Configurar el bot' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Personalidad' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Probar' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Configurar el bot' })).not.toBeInTheDocument()
+    // Sin cambios no hay nada que guardar ni descartar.
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Descartar cambios' })).toBeDisabled()
+  })
+
+  it('un cambio avisa "sin guardar", Guardar lo manda al bot del proyecto y Descartar lo vuelve atrás', async () => {
+    put.mockResolvedValue({ data: { enabled: false, model: 'haiku-5-5', prompt: 'Somos una panadería' } })
+    renderPage('/whatsapp?projectId=10&tab=bot')
+    const textarea = await screen.findByPlaceholderText(/Sos un asistente comercial/)
+    fireEvent.change(textarea, { target: { value: 'Somos una panadería' } })
+    expect(screen.getByText('Cambios sin guardar')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/whatsapp-proyectos/projects/10/bot', expect.objectContaining({ prompt: 'Somos una panadería' })))
+    await waitFor(() => expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument())
+
+    fireEvent.change(screen.getByPlaceholderText(/Sos un asistente comercial/), { target: { value: 'Otra cosa' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios' }))
+    await waitFor(() => expect(screen.getByPlaceholderText(/Sos un asistente comercial/)).toHaveValue('Somos una panadería'))
+    expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument()
+  })
+
+  it('quien no puede configurar ve solo el resumen', async () => {
+    const base = get.getMockImplementation()
+    get.mockImplementation(url => url.endsWith('/access') ? Promise.resolve({ data: { canConfigure: false } }) : base(url))
+    renderPage('/whatsapp?projectId=10&tab=bot')
+    expect(await screen.findByText('Lo configura el equipo del proyecto o un admin.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Personalidad' })).not.toBeInTheDocument()
   })
 })
 

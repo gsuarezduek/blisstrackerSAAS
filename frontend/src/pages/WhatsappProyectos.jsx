@@ -12,7 +12,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import { Icon } from '../components/ui/Icon'
 import WhatsappTab from '../components/ventas/WhatsappTab'
 import WhatsappConversationList, { CONVERSATION_FILTERS } from '../components/ventas/WhatsappConversationList'
-import WhatsappBotConfigModal from '../components/ventas/WhatsappBotConfigModal'
+import { WhatsappBotConfigEditor } from '../components/ventas/WhatsappBotConfigModal'
 import WhatsappConnectForm from '../components/ventas/WhatsappConnectForm'
 import WhatsappTemplateManager from '../components/ventas/WhatsappTemplateManager'
 import WhatsappHealthBanner from '../components/ventas/WhatsappHealthBanner'
@@ -187,14 +187,16 @@ function ProjectWhatsapp({ projectId, tab, onTab }) {
   )
 }
 
-// Pestaña Bot: el estado y el modelo; la configuración completa (personalidad,
-// documentos, horario, reglas, modelo, tope, playground) es el mismo modal de Ventas.
+// Pestaña Bot: quien puede configurar ve el formulario completo en la página
+// (personalidad, documentos, horario, reglas, modelo, tope, playground: el mismo
+// de Ventas, que allá se abre en un modal); el resto ve el resumen.
 // La config es por ámbito, no por número: se entrena y se prueba antes de conectar.
 function ProjectBotPanel() {
   const { basePath, canConfigure } = useWhatsappScope()
   const [config, setConfig] = useState(null)
   const [models, setModels] = useState([])
-  const [open, setOpen] = useState(false)
+  // Se suma al descartar cambios: vuelve a montar el formulario con lo guardado.
+  const [formKey, setFormKey] = useState(0)
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -207,6 +209,28 @@ function ProjectBotPanel() {
 
   if (error) return <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
   if (!config) return <LoadingSpinner size="sm" className="py-10" />
+
+  const intro = (
+    <p className="text-xs text-gray-500 dark:text-gray-400">
+      El bot de este proyecto es propio: su personalidad, sus documentos y sus reglas no se mezclan con los de Ventas ni con los de otros clientes.
+      Se puede entrenar y probar antes de conectar el número.
+    </p>
+  )
+
+  if (canConfigure) {
+    return (
+      <div className="space-y-3">
+        {intro}
+        <WhatsappBotConfigEditor
+          key={formKey}
+          inline
+          config={config}
+          onClose={() => setFormKey(k => k + 1)}
+          onSaved={setConfig}
+        />
+      </div>
+    )
+  }
 
   const modelLabel = models.find(m => m.key === config.model)?.name || config.model || 'el de por defecto'
 
@@ -223,25 +247,9 @@ function ProjectBotPanel() {
             {config.monthlyCostCapUsd != null ? ` · Tope mensual USD ${Number(config.monthlyCostCapUsd).toLocaleString('es-AR')}` : ''}
           </p>
         </div>
-        {canConfigure ? (
-          <button onClick={() => setOpen(true)} className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-xl">
-            Configurar el bot
-          </button>
-        ) : (
-          <p className="text-xs text-gray-400 dark:text-gray-500 max-w-xs">Lo configura el equipo del proyecto o un admin.</p>
-        )}
+        <p className="text-xs text-gray-400 dark:text-gray-500 max-w-xs">Lo configura el equipo del proyecto o un admin.</p>
       </div>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        El bot de este proyecto es propio: su personalidad, sus documentos y sus reglas no se mezclan con los de Ventas ni con los de otros clientes.
-        Se puede entrenar y probar antes de conectar el número.
-      </p>
-      {open && (
-        <WhatsappBotConfigModal
-          config={config}
-          onClose={() => setOpen(false)}
-          onSaved={(data) => { setConfig(data); setOpen(false) }}
-        />
-      )}
+      {intro}
     </div>
   )
 }
