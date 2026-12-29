@@ -99,9 +99,7 @@ function NavItem({ item, active, collapsed, onNavigate }) {
         : <Icon as={item.icon} size={17} className={iconTone} />}
       {!collapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
       {!collapsed && <Trailing item={item} />}
-      {collapsed && item.countCollapsed && item.badge?.n > 0 ? (
-        <span className="absolute -top-0.5 -right-1"><Badge n={item.badge.n} /></span>
-      ) : collapsed && hasAttention(item) && (
+      {collapsed && hasAttention(item) && (
         <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-800" />
       )}
     </>
@@ -117,7 +115,7 @@ function NavItem({ item, active, collapsed, onNavigate }) {
     )
   }
   return (
-    <button type="button" title={title} aria-expanded={item.expanded} onClick={() => { onNavigate?.(); item.onClick?.() }}
+    <button type="button" title={title} onClick={() => { onNavigate?.(); item.onClick?.() }}
       className={`${base} ${layout} ${tone}`}>
       {content}
     </button>
@@ -431,6 +429,11 @@ export default function Navbar() {
   }
 
   const workspaceName = workspace?.name || currentSlug
+  const notifLabel = notifications.count > 0 ? `Notificaciones, ${notifications.count} para vos` : 'Notificaciones'
+
+  // Los tres botones de arriba de la barra: se reparten el ancho, o miden lo mismo apilados.
+  const quickBtn = `h-9 flex items-center justify-center rounded-lg transition-colors ${collapsed ? 'w-10' : 'flex-1'}`
+  const quickBtnNeutral = 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 dark:bg-gray-700/60 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white'
 
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -474,47 +477,46 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* Buscar + nueva tarea */}
-        <div className={`flex gap-2 pb-2 ${collapsed ? 'flex-col items-center px-0' : 'px-3'}`}>
+        {/* Buscar, nueva tarea y notificaciones: solo íconos, en fila (o apilados si la barra
+            está colapsada). Fuera del scroll, siempre a la vista. */}
+        <div className={`flex pb-2 ${collapsed ? 'flex-col items-center gap-1' : 'gap-2 px-3'}`}>
           <button
             type="button"
             onClick={emit('bliss:open-palette')}
-            title={collapsed ? `Buscar (${IS_MAC ? '⌘K' : 'Ctrl+K'})` : undefined}
-            className={collapsed
-              ? `${toolBtn} w-10 h-9`
-              : 'flex-1 min-w-0 flex items-center gap-2 h-9 px-2.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 text-sm text-gray-400 hover:border-gray-300 dark:hover:border-gray-600 transition-colors'}
+            title={`Buscar o ir a… (${IS_MAC ? '⌘K' : 'Ctrl+K'})`}
+            aria-label="Buscar"
+            className={`${quickBtn} ${quickBtnNeutral}`}
           >
-            <Icon as={Search} size={16} />
-            {!collapsed && (
-              <>
-                <span className="truncate">Buscar o ir a…</span>
-                <kbd className="ml-auto flex-shrink-0 whitespace-nowrap text-[10px] font-medium text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-px">
-                  {IS_MAC ? '⌘K' : 'Ctrl+K'}
-                </kbd>
-              </>
-            )}
+            <Icon as={Search} size={18} />
           </button>
           <button
             type="button"
             onClick={emit('bliss:open-add-task')}
             title="Nueva tarea (N)"
-            className={`flex-shrink-0 flex items-center justify-center rounded-lg bg-primary-600 hover:bg-primary-700 text-white shadow-sm transition-colors ${collapsed ? 'w-10 h-9' : 'w-9 h-9'}`}
+            aria-label="Nueva tarea"
+            className={`${quickBtn} bg-primary-600 hover:bg-primary-700 text-white shadow-sm`}
           >
             <Icon as={Plus} size={18} strokeWidth={2.25} />
           </button>
-        </div>
-
-        {/* Notificaciones: arriba de todo y fuera del scroll, siempre a la vista */}
-        <div ref={notifBtnRef} className={`pb-1 ${collapsed ? 'px-0' : 'px-2'}`}>
-          <NavItem
-            item={{
-              key: 'notifications', label: 'Notificaciones', icon: Bell, countCollapsed: true, onClick: toggleNotif, expanded: notifOpen,
-              // Número solo por lo que espera algo de la persona; lo informativo, un punto gris.
-              badge: notifications.count > 0 ? { n: notifications.count } : notifications.hasInfo && !collapsed ? { dot: true } : null,
-            }}
-            active={notifOpen}
-            collapsed={collapsed}
-          />
+          <button
+            ref={notifBtnRef}
+            type="button"
+            onClick={toggleNotif}
+            title="Notificaciones"
+            aria-label={notifLabel}
+            aria-expanded={notifOpen}
+            className={`${quickBtn} ${notifOpen
+              ? 'bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400'
+              : quickBtnNeutral}`}
+          >
+            {/* Número solo por lo que espera algo de la persona; lo informativo, un punto gris. */}
+            <span className="relative">
+              <Icon as={Bell} size={18} />
+              {notifications.count > 0
+                ? <span className="absolute -top-2 left-2.5"><Badge n={notifications.count} /></span>
+                : notifications.hasInfo && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-gray-400 dark:bg-gray-500 ring-2 ring-white dark:ring-gray-800" />}
+            </span>
+          </button>
         </div>
 
         {/* Ítems */}
@@ -600,7 +602,7 @@ export default function Navbar() {
               <Icon as={Search} size={20} />
             </button>
             <button type="button" onClick={toggleNotif} aria-expanded={notifOpen} className="relative p-1.5 text-gray-500 dark:text-gray-400"
-              title="Notificaciones" aria-label={notifications.count > 0 ? `Notificaciones, ${notifications.count} para vos` : 'Notificaciones'}>
+              title="Notificaciones" aria-label={notifLabel}>
               <Icon as={Bell} size={20} />
               {notifications.count > 0 && <span className="absolute -top-0.5 -right-1"><Badge n={notifications.count} /></span>}
             </button>
