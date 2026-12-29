@@ -11,10 +11,12 @@ const { logLeadEvent } = require('../controllers/ventas/_shared')
 const { createTaskForAction } = require('./leadActionTask.service')
 
 const STATUS = 'propuesta'
-const NO_FOLLOWUP = { proposalFollowupStartedAt: null, proposalRepliedAt: null }
+const NO_FOLLOWUP = {
+  proposalFollowupStartedAt: null, proposalRepliedAt: null, proposalCloseWarnedAt: null, proposalExtendedTo: null,
+}
 
 function startedFollowup() {
-  return { proposalFollowupStartedAt: new Date(), proposalRepliedAt: null }
+  return { ...NO_FOLLOWUP, proposalFollowupStartedAt: new Date() }
 }
 
 async function bestEffort(label, fn) {
@@ -125,7 +127,7 @@ async function markReplied({ workspaceId, leadId, userId }) {
       id: leadId, workspaceId, status: STATUS,
       proposalFollowupStartedAt: { not: null }, proposalRepliedAt: null,
     },
-    data: { proposalRepliedAt: new Date() },
+    data: { proposalRepliedAt: new Date(), proposalCloseWarnedAt: null },
   })
   if (count === 0) return false
   await clearPending([leadId])

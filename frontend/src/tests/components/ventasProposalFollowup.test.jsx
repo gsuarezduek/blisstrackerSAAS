@@ -36,6 +36,23 @@ describe('ProposalFollowupStatus', () => {
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/ventas/leads/4/followup', { replied: false }))
   })
 
+  test('dice cuándo se cierra solo y deja dar más tiempo', async () => {
+    api.post.mockResolvedValue({})
+    const onChanged = vi.fn()
+    render(<ProposalFollowupStatus lead={{ ...lead, proposalClose: { date: '2027-01-28', waitingFor: null } }} onChanged={onChanged} />)
+    expect(screen.getByText(/se archiva el 28 de enero/)).toBeTruthy()
+    fireEvent.click(screen.getByText('Dar 15 días más'))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(api.post).toHaveBeenCalledWith('/ventas/leads/4/followup/extend')
+  })
+
+  test('si algo frena el cierre lo explica, sin ofrecer más tiempo', () => {
+    const proposalClose = { date: '2027-01-28', waitingFor: 'followup' }
+    render(<ProposalFollowupStatus lead={{ ...lead, proposalClose }} onChanged={vi.fn()} />)
+    expect(screen.getByText(/hasta que resuelvas el seguimiento vencido/)).toBeTruthy()
+    expect(screen.queryByText('Dar 15 días más')).toBeNull()
+  })
+
   test('no aparece fuera de Propuesta ni sin seguimiento', () => {
     const { container, rerender } = render(<ProposalFollowupStatus lead={{ ...lead, status: 'reunion' }} />)
     expect(container.innerHTML).toBe('')
@@ -83,14 +100,27 @@ describe('PipelineTab', () => {
 
 describe('ConfiguracionSeguimiento', () => {
   test('prende el seguimiento con 7 y 14 y cuenta qué arrancó', async () => {
-    api.get.mockResolvedValue({ data: { enabled: false, days: [7, 14], hasTasksProject: false } })
+    api.get.mockResolvedValue({ data: { enabled: false, days: [7, 14], closeDay: 30, hasTasksProject: false } })
     api.put.mockResolvedValue({ data: { enabled: true, days: [7, 14], started: 3, withoutOwner: 1 } })
     render(<ConfiguracionSeguimiento />)
-    fireEvent.click(await screen.findByRole('checkbox'))
+    fireEvent.click(await screen.findByLabelText('Crear los seguimientos automáticamente'))
     expect(screen.getByText(/No hay un proyecto para las tareas de Ventas/)).toBeTruthy()
     fireEvent.click(screen.getByText('Guardar'))
     await screen.findByText(/Arrancaron hoy 3 leads.*1 no tiene responsable/)
-    expect(api.put).toHaveBeenCalledWith('/ventas/proposal-followup', { enabled: true, days: [7, 14] })
+    expect(api.put).toHaveBeenCalledWith('/ventas/proposal-followup', { enabled: true, days: [7, 14], closeDay: 30 })
+  })
+
+  test('el cierre se puede cambiar o apagar, y deja aire después del último seguimiento', async () => {
+    api.get.mockResolvedValue({ data: { enabled: true, days: [7, 14], closeDay: 30, hasTasksProject: true } })
+    api.put.mockResolvedValue({ data: { enabled: true, days: [7, 14], closeDay: null, started: 0, withoutOwner: 0 } })
+    render(<ConfiguracionSeguimiento />)
+    fireEvent.change(await screen.findByLabelText('Cierre automático, en días'), { target: { value: '20' } })
+    expect(screen.getByText(/El cierre va entre el día 21 y el 180/)).toBeTruthy()
+    expect(screen.getByText('Guardar').disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('Cerrar solos los leads que no responden'))
+    fireEvent.click(screen.getByText('Guardar'))
+    await screen.findByText('Guardado.')
+    expect(api.put).toHaveBeenCalledWith('/ventas/proposal-followup', { enabled: true, days: [7, 14], closeDay: null })
   })
 
   test('un día vacío no se puede guardar', async () => {

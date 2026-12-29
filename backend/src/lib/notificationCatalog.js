@@ -7,7 +7,7 @@
 const INFO_TYPES = [
   'COMPLETED', 'STARTED', 'UNBLOCKED', 'ADDED_TO_PROJECT', 'GAME_LAUNCHED',
   'CONTENT_APPROVED', 'PORTAL_CLIENT_LOGIN', 'LEGAJO_UPDATED', 'MAILING_LAUNCHED',
-  'WHATSAPP_BOT_CHANGED',
+  'WHATSAPP_BOT_CHANGED', 'PROPOSAL_CLOSED',
 ]
 
 // Van arriba de todo mientras no se leyeron. BLOCKED no está acá porque depende de la
@@ -60,6 +60,8 @@ function closedWhere({ userId, today, workspaceId }) {
         type: 'CALENDAR_INVITE',
         NOT: { calendarEvent: { date: { gte: today }, realMeetingId: null, participants: { some: { userId, status: 'pending' } } } },
       },
+      // El cliente respondió, le dieron más tiempo o el lead cambió de estado.
+      { type: 'PROPOSAL_CLOSING', lead: { proposalCloseWarnedAt: null } },
       { type: 'TASK_DUE', task: { OR: [{ status: 'COMPLETED' }, { dueDate: null }, { dueDate: { gt: today } }] } },
       // El resumen de varias tareas: cuando no queda ninguna vencida ni para hoy.
       { type: 'TASK_DUE', taskId: null, user: { tasks: { none: openAndDue } } },

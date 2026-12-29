@@ -20,7 +20,7 @@ import CollapsibleSectionHeader from './CollapsibleSectionHeader'
 import { LEAD_STATUSES, OPEN_STATUSES, statusMeta } from './salesCatalog'
 import { useLeadOrigins } from './LeadOriginsContext'
 import AttributionDetail from './AttributionDetail'
-import { Archive, ArchiveRestore, ArrowRightLeft, CalendarDays, CircleCheck, Dot, FileText, Lightbulb, Megaphone, MessageCircle, PartyPopper, Pin, Repeat, Reply, Rocket, Search, Sparkles, StickyNote, UserRound, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowRightLeft, CalendarClock, CalendarDays, CircleCheck, Dot, FileText, Lightbulb, Megaphone, MessageCircle, PartyPopper, Pin, Repeat, Reply, Rocket, Search, Sparkles, StickyNote, UserRound, X } from 'lucide-react'
 import { Icon } from '../ui/Icon'
 
 const input = 'w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500'
@@ -33,7 +33,7 @@ const EVENT_ICON = {
   next_action_set: Pin, next_action_added: Pin, next_action_done: CircleCheck,
   proposal_created: FileText, proposal_pdf_uploaded: FileText, proposal_pdf_removed: FileText, research_run: Search, diagnostic_report_created: Megaphone,
   converted_to_client: PartyPopper, project_created: Rocket,
-  proposal_replied: Reply, proposal_followup_started: Repeat,
+  proposal_replied: Reply, proposal_followup_started: Repeat, proposal_extended: CalendarClock,
   archived: Archive, unarchived: ArchiveRestore, whatsapp_message: MessageCircle, whatsapp_insight: Lightbulb,
 }
 

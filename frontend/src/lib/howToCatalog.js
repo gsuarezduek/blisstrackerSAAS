@@ -292,6 +292,7 @@ export const HOW_TO_CATALOG = {
           { text: 'Cargá una Próxima acción con fecha en vez de confiar en tu memoria: crea sola una tarea futura para el responsable.', tone: 'do' },
           { text: 'Regenerá la propuesta cuando cambien las condiciones — queda como versión nueva, nunca pisa la anterior.', tone: 'do' },
           { text: 'Si el cliente te contestó sobre la propuesta, tocá "Respondió" en Próximas acciones: corta los seguimientos automáticos de la propuesta. Un mensaje suyo de WhatsApp no los corta: vuelve a contar los días desde ahí.', tone: 'do' },
+          { text: 'Una propuesta sin respuesta se cierra sola (por defecto a los 30 días): pasa a Perdido y se archiva, con un aviso al responsable tres días antes. Si querés esperar más, tocá "Dar 15 días más" en Próximas acciones.', tone: 'do' },
           { text: 'No archives una propuesta caída sin marcarla como Perdido: seguiría sumando en el pipeline y el forecast.', tone: 'dont' },
           { text: 'No uses "Notas de reunión" para llevar el pulso día a día del lead: para eso está el Historial, que ya queda registrado solo.', tone: 'dont' },
         ],

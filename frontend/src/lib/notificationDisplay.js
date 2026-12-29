@@ -1,5 +1,5 @@
 import {
-  AlarmClock, AtSign, Bell, Bot, Briefcase, CalendarDays, CalendarX, Check, Download, Hand, Lock, LockOpen,
+  AlarmClock, Archive, AtSign, Bell, Bot, Briefcase, CalendarDays, CalendarX, Check, Download, Hand, Lock, LockOpen,
   Mail, MessageSquare, Palmtree, Pencil, Play, Plus, Smartphone, Trash2, TriangleAlert, Trophy, UserRound,
 } from 'lucide-react'
 
@@ -17,6 +17,7 @@ const ICONS = {
   BENEFIT_REQUEST: Hand, BENEFIT_REVIEWED: Hand, LEGAJO_UPDATED: UserRound, LEGAJO_REQUESTED: UserRound,
   CALENDAR_INVITE: CalendarDays, CALENDAR_RESPONSE: CalendarDays, CALENDAR_CONNECTION: CalendarX,
   YOUTUBE_DATA: TriangleAlert, MAILING_LAUNCHED: Mail, GAME_LAUNCHED: Trophy, FINANCE_EXPORT: Download,
+  PROPOSAL_CLOSING: AlarmClock, PROPOSAL_CLOSED: Archive,
 }
 
 export function notificationIcon(n) {

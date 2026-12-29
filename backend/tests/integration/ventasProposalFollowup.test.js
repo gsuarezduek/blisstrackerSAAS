@@ -1,17 +1,17 @@
 /**
  * Seguimiento de propuestas sin respuesta (Ventas): cuándo arranca, se encadena, se
- * corta y se configura. El cálculo de fechas está en tests/unit/proposalFollowup.test.js.
+ * corta, se cierra solo y se configura. El cálculo de fechas está en tests/unit/proposalFollowup.test.js.
  */
 jest.mock('../../src/lib/prisma', () => {
   const prisma = {
     workspace: { findUnique: jest.fn(), update: jest.fn() },
     featureFlag: { findUnique: jest.fn() },
-    workspaceMember: { findUnique: jest.fn() },
+    workspaceMember: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
     company: { findFirst: jest.fn() },
     lead: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
     leadAction: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn(), deleteMany: jest.fn() },
     leadActivity: { create: jest.fn() },
-    notification: { create: jest.fn(), deleteMany: jest.fn() },
+    notification: { create: jest.fn(), createMany: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
     task: { findMany: jest.fn(), deleteMany: jest.fn() },
   }
   prisma.$transaction = jest.fn(arg => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg)))
@@ -23,6 +23,7 @@ const jwt = require('jsonwebtoken')
 const prisma = require('../../src/lib/prisma')
 const app = require('../../src/app')
 const { restartFromMessage } = require('../../src/services/proposalFollowup.service')
+const { runWorkspaceProposalClose } = require('../../src/services/proposalClose.service')
 
 const ON = { enabled: true, days: [7, 14] }
 
@@ -46,6 +47,7 @@ function setLead(over = {}) {
   lead = {
     id: 1, workspaceId: 1, companyId: 1, primaryContactId: null, ownerId: 5, title: null, status: 'reunion',
     archived: false, convertedProjectId: null, proposalFollowupStartedAt: null, proposalRepliedAt: null,
+    proposalCloseWarnedAt: null, proposalExtendedTo: null, actions: [],
     company: { id: 1, name: 'Acme' }, ...over,
   }
 }
@@ -241,6 +243,82 @@ describe('WhatsApp entrante', () => {
   })
 })
 
+describe('cierre automático', () => {
+  const daysAgo = n => new Date(Date.now() - n * 86400000)
+  const run = () => runWorkspaceProposalClose({ id: 1, timezone: 'America/Argentina/Buenos_Aires', salesProposalFollowup: ON })
+  const notified = () => prisma.notification.createMany.mock.calls.flatMap(c => c[0].data)
+  beforeEach(() => {
+    prisma.lead.findMany.mockImplementation(async () => [{ ...lead }])
+    prisma.lead.updateMany.mockImplementation(async ({ data }) => { Object.assign(lead, data); return { count: 1 } })
+    prisma.workspaceMember.findFirst.mockResolvedValue({ userId: 5 })
+  })
+
+  it('primero avisa al responsable, y al otro día no repite', async () => {
+    inProposal({ proposalFollowupStartedAt: daysAgo(27) })
+    expect(await run()).toEqual({ warned: 1, closed: 0 })
+    expect(notified()).toEqual([expect.objectContaining({ userId: 5, leadId: 1, type: 'PROPOSAL_CLOSING', message: expect.stringContaining('Acme') })])
+    expect(await run()).toEqual({ warned: 0, closed: 0 })
+    expect(lead.status).toBe('propuesta')
+  })
+
+  it('después lo pasa a Perdido "Sin respuesta", lo archiva, avisa y queda en el historial', async () => {
+    inProposal({ proposalFollowupStartedAt: daysAgo(30), proposalCloseWarnedAt: daysAgo(3) })
+    expect(await run()).toEqual({ warned: 0, closed: 1 })
+    expect(lead).toMatchObject({
+      status: 'perdido', lostReason: 'Sin respuesta', archived: true, archivedReason: 'Sin respuesta',
+      proposalFollowupStartedAt: null, proposalCloseWarnedAt: null,
+    })
+    expect(notified()[0].type).toBe('PROPOSAL_CLOSED')
+    expect(prisma.leadActivity.create.mock.calls.map(c => c[0].data.type)).toEqual(['status_changed', 'archived'])
+  })
+
+  it('si justo alguien lo cambió, no lo cierra ni avisa', async () => {
+    inProposal({ proposalFollowupStartedAt: daysAgo(30), proposalCloseWarnedAt: daysAgo(3) })
+    prisma.lead.updateMany.mockResolvedValue({ count: 0 })
+    expect(await run()).toEqual({ warned: 0, closed: 0 })
+    expect(notified()).toEqual([])
+    expect(prisma.leadActivity.create).not.toHaveBeenCalled()
+  })
+
+  it('sin un responsable activo avisa a los admins', async () => {
+    inProposal({ proposalFollowupStartedAt: daysAgo(27) })
+    prisma.workspaceMember.findFirst.mockResolvedValue(null)
+    prisma.workspaceMember.findMany.mockResolvedValue([{ userId: 1 }, { userId: 2 }])
+    await run()
+    expect(notified().map(n => n.userId)).toEqual([1, 2])
+  })
+
+  it('si el cierre se corrió, el aviso anterior deja de valer', async () => {
+    inProposal({
+      proposalFollowupStartedAt: daysAgo(30), proposalCloseWarnedAt: daysAgo(3),
+      actions: [{ status: 'pending', dueAt: daysAgo(-5), doneAt: null, followupDay: null }],
+    })
+    expect(await run()).toEqual({ warned: 0, closed: 0 })
+    expect(lead).toMatchObject({ status: 'propuesta', proposalCloseWarnedAt: null })
+  })
+
+  it('dar más tiempo corre el cierre 15 días y saca el aviso', async () => {
+    inProposal({ proposalFollowupStartedAt: daysAgo(28), proposalCloseWarnedAt: daysAgo(1) })
+    const before = (await req('get', '/api/ventas/leads/1')).body.proposalClose.date
+    const res = await req('post', '/api/ventas/leads/1/followup/extend')
+    expect(res.status).toBe(200)
+    expect(new Date(res.body.proposalClose.date) - new Date(before)).toBe(15 * 86400000)
+    expect(lead.proposalCloseWarnedAt).toBeNull()
+    expect(prisma.leadActivity.create.mock.calls[0][0].data.type).toBe('proposal_extended')
+  })
+
+  it('no se le da más tiempo a un lead que no se va a cerrar solo', async () => {
+    inProposal({ proposalRepliedAt: daysAgo(1) })
+    expect((await req('post', '/api/ventas/leads/1/followup/extend')).status).toBe(409)
+  })
+
+  it('al cambiar el responsable, el nuevo va a recibir su propio aviso', async () => {
+    inProposal({ proposalFollowupStartedAt: daysAgo(28), proposalCloseWarnedAt: daysAgo(1) })
+    await req('patch', '/api/ventas/leads/1/owner').send({ ownerId: 8 })
+    expect(lead.proposalCloseWarnedAt).toBeNull()
+  })
+})
+
 describe('archivar un lead abierto', () => {
   it('con markLost lo cierra como Perdido con ese motivo', async () => {
     inProposal()
@@ -288,13 +366,23 @@ describe('configuración', () => {
     const res = await req('put', '/api/ventas/proposal-followup').send({ enabled: false, days: [7, 14] })
     expect(res.status).toBe(200)
     expect(prisma.leadAction.deleteMany).toHaveBeenCalled()
-    expect(prisma.lead.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { proposalFollowupStartedAt: null, proposalRepliedAt: null } }))
+    expect(prisma.lead.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ proposalFollowupStartedAt: null }) }))
   })
 
   it('valida los días', async () => {
     const res = await req('put', '/api/ventas/proposal-followup').send({ enabled: true, days: [] })
     expect(res.status).toBe(400)
     expect(prisma.workspace.update).not.toHaveBeenCalled()
+  })
+
+  it('el cierre: por defecto 30, null lo apaga y no puede quedar pegado al último seguimiento', async () => {
+    prisma.lead.findMany.mockResolvedValue([])
+    prisma.lead.count.mockResolvedValue(0)
+    const put = closeDay => req('put', '/api/ventas/proposal-followup').send({ enabled: true, days: [7, 14], closeDay })
+    expect((await put(undefined)).body.closeDay).toBe(30)
+    expect((await put(null)).body.closeDay).toBeNull()
+    expect((await put(20)).status).toBe(400)
+    expect((await put('30')).status).toBe(400)
   })
 
   it('un miembro la lee pero no la cambia', async () => {

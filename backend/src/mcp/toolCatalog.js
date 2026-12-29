@@ -1863,6 +1863,12 @@ const tools = [
     request: ({ leadId, replied }) => ({ method: 'PATCH', path: `/ventas/leads/${leadId}/followup`, body: { replied } }),
   },
   {
+    name: 'ventas_lead_followup_extend',
+    description: 'Le da 15 días más a una propuesta antes de que se cierre sola por falta de respuesta. La fecha de cierre está en `proposalClose.date` de `ventas_lead_get`.',
+    inputSchema: { leadId: z.number().int() },
+    request: ({ leadId }) => ({ method: 'POST', path: `/ventas/leads/${leadId}/followup/extend` }),
+  },
+  {
     name: 'ventas_lead_convert',
     description: 'Convierte un lead (en estado "propuesta" o "ganado") en un Proyecto real. Lo marca ganado y vincula el proyecto.',
     inputSchema: {

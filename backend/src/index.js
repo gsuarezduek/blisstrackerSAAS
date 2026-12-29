@@ -388,6 +388,14 @@ cron.schedule('15 8 * * 1', () => runCron('marketingDigest', 30 * 60 * 1000, asy
   catch (err) { console.error('[MarketingDigest] Error en cron semanal:', err.message) }
 }), { timezone: DEFAULT_TZ })
 
+// Cron: propuestas sin respuesta — avisa 3 días antes y cierra las vencidas. Diario 07:50
+// ART, antes de los recordatorios de Ventas para que no incluyan lo que se cerró.
+cron.schedule('50 7 * * *', () => runCron('proposalClose', 30 * 60 * 1000, async () => {
+  const { runAllProposalClose } = require('./services/proposalClose.service')
+  try { await runAllProposalClose() }
+  catch (err) { console.error('[ProposalClose] Error en cron diario:', err.message) }
+}), { timezone: DEFAULT_TZ })
+
 // Cron: recordatorios de Ventas (próximas acciones para hoy / vencidas) — diario 08:00 ART
 cron.schedule('0 8 * * *', () => runCron('salesReminders', 30 * 60 * 1000, async () => {
   const { sendAllSalesReminders } = require('./services/salesReminders.service')

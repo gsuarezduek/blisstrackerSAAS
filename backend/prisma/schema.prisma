@@ -1524,6 +1524,8 @@ enum NotificationType {
   WHATSAPP_APP_INACTIVE // el celular de un número en Coexistence lleva días sin abrir la app (services/whatsappAppActivity.service.js)
   WHATSAPP_BOT_CAP // el bot de WhatsApp llegó a su tope mensual en USD (services/whatsappBotRules.service.js), una vez por mes
   WHATSAPP_BOT_CHANGED // un agente (MCP) prendió o pausó el bot de WhatsApp, o le cambió el modelo o el tope (services/whatsappBotAgentNotify.service.js)
+  PROPOSAL_CLOSING // una propuesta sin respuesta está por cerrarse sola (services/proposalClose.service.js)
+  PROPOSAL_CLOSED // se cerró sola: Perdido "Sin respuesta" y archivada
 }
 
 model Notification {
@@ -4543,9 +4545,13 @@ model Lead {
 
   // Seguimiento de la propuesta (services/proposalFollowup.service.js). Solo tienen valor
   // con el lead en "propuesta": StartedAt = desde cuándo se espera la respuesta;
-  // RepliedAt = el cliente respondió y el seguimiento se cortó.
+  // RepliedAt = el cliente respondió y el seguimiento se cortó; CloseWarnedAt = se avisó que
+  // se va a cerrar solo; ExtendedTo = nueva fecha de cierre si alguien le dio más tiempo
+  // (mediodía UTC, solo importa el día).
   proposalFollowupStartedAt DateTime?
   proposalRepliedAt         DateTime?
+  proposalCloseWarnedAt     DateTime?
+  proposalExtendedTo        DateTime?
 
   createdById Int?
   createdBy   User?    @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)

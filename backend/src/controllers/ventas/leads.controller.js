@@ -12,6 +12,7 @@ const { closeTask } = require('../../lib/taskClose')
 const { followupConfigOf } = require('../../lib/proposalFollowup')
 const { createTaskForAction } = require('../../services/leadActionTask.service')
 const followup = require('../../services/proposalFollowup.service')
+const { withClosePlan } = require('../../services/proposalClose.service')
 
 // ── Helpers ──────────────────────────────────────────────────
 
@@ -98,7 +99,7 @@ async function getLead(req, res, next) {
   try {
     const lead = await findLead(req.params.id, req.workspace.id, LEAD_DETAIL_INCLUDE)
     if (!lead) return res.status(404).json({ error: 'Lead no encontrado' })
-    res.json(lead)
+    res.json(withClosePlan(lead, req.workspace))
   } catch (err) { next(err) }
 }
 
@@ -340,7 +341,12 @@ async function changeOwner(req, res, next) {
 
     await prisma.lead.update({
       where: { id: lead.id },
-      data: { ownerId: newOwnerId, ...(startsFollowup ? followup.startedFollowup() : {}) },
+      data: {
+        ownerId: newOwnerId,
+        // El aviso de cierre le había llegado al anterior: la persona nueva recibe el suyo.
+        ...(newOwnerId !== lead.ownerId ? { proposalCloseWarnedAt: null } : {}),
+        ...(startsFollowup ? followup.startedFollowup() : {}),
+      },
     })
     if (startsFollowup) await followup.scheduleNext({ req, leadId: lead.id })
     else if (newOwnerId != null && newOwnerId !== lead.ownerId && lead.proposalFollowupStartedAt) {

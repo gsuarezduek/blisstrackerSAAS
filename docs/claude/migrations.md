@@ -151,3 +151,6 @@ Valor nuevo `WHATSAPP_BOT_CHANGED` en `NotificationType` (va sola: un valor de e
 
 ### `20261229120000_proposal_followup`
 Seguimiento de propuestas: `Workspace.salesProposalFollowup` (JSON, `{}` = apagado), `Lead.proposalFollowupStartedAt` y `proposalRepliedAt`, `LeadAction.followupDay` (null = acción cargada a mano). Sin backfill: los leads que ya están en Propuesta arrancan al prender la config.
+
+### `20261229150000_proposal_auto_close`
+`Lead.proposalCloseWarnedAt` y `proposalExtendedTo` (nullable, sin backfill) y los tipos de aviso `PROPOSAL_CLOSING` y `PROPOSAL_CLOSED`.
