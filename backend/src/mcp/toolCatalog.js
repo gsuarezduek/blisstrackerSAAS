@@ -1,7 +1,6 @@
 const { z } = require('zod')
 const { BLOCK_TYPES, normalizeBlock } = require('../lib/proposalDoc')
 const { todayString, DEFAULT_TZ } = require('../utils/dates')
-const { financeTools } = require('./financeTools')
 
 // Catálogo declarativo de tools del MCP. Cada entrada mapea 1:1 a un endpoint
 // que ya existe en la API (ver docs/claude/api-routes.md) — acá no hay lógica
@@ -2940,9 +2939,6 @@ const tools = [
     inputSchema: {},
     request: () => ({ method: 'GET', path: '/eos/assessment' }),
   },
-
-  // ── Finanzas (solo lectura): en su propio archivo ───────────────────────
-  ...financeTools,
 ]
 
 module.exports = { tools, shapeResult, compactTask, compactMeetings, waPath, botConfigBody }
