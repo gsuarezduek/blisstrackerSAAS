@@ -104,7 +104,7 @@ describe('PortalWhatsappInbox', () => {
 })
 
 const bot = {
-  enabled: true, modelName: 'Claude Haiku', monthlyCostCapUsd: 15, testsPerDay: 20,
+  enabled: true, modelName: 'Claude Haiku', testsPerDay: 20,
   prompt: 'Somos una panadería', examples: [{ question: '¿Abren domingos?', answer: 'Sí, de 8 a 13' }],
   blockedWords: ['política'], escalationWords: ['reclamo'], handoffMessage: 'Te paso con alguien',
   scheduleMode: 'always', schedule: [], outOfHoursMessage: null,
@@ -113,13 +113,14 @@ const bot = {
 describe('PortalWhatsappBot', () => {
   beforeEach(() => { axios.mockReset() })
 
-  it('muestra modelo, estado y gasto en lectura y carga el formulario', async () => {
-    route({ 'get /bot': bot, 'get /bot/usage': { costUsd: 1.5 }, 'get /bot/documents': [{ id: 1, fileName: 'precios.pdf' }] })
+  it('muestra modelo y estado en lectura, nunca el costo, y carga el formulario', async () => {
+    route({ 'get /bot': bot, 'get /bot/documents': [{ id: 1, fileName: 'precios.pdf' }] })
     render(<PortalWhatsappBot slug="acme" token="t" />)
     expect(await screen.findByDisplayValue('Somos una panadería')).toBeInTheDocument()
     expect(screen.getByText('Respondiendo')).toBeInTheDocument()
     expect(screen.getByText('Claude Haiku')).toBeInTheDocument()
-    expect(screen.getByText(/USD 1\.50 de USD 15/)).toBeInTheDocument()
+    expect(screen.queryByText(/USD|Gasto/)).not.toBeInTheDocument()
+    expect(axios).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining('/bot/usage') }))
     expect(await screen.findByText('precios.pdf')).toBeInTheDocument()
     // No hay controles para el modelo ni el tope.
     expect(screen.queryByLabelText(/modelo/i)).not.toBeInTheDocument()
@@ -127,7 +128,7 @@ describe('PortalWhatsappBot', () => {
 
   it('guarda solo los campos editables, con las palabras como lista', async () => {
     const saved = vi.fn(body => ({ ...bot, ...body }))
-    route({ 'get /bot': bot, 'get /bot/usage': null, 'get /bot/documents': [], 'put /bot': saved })
+    route({ 'get /bot': bot, 'get /bot/documents': [], 'put /bot': saved })
     render(<PortalWhatsappBot slug="acme" token="t" />)
     fireEvent.change(await screen.findByLabelText('Cuándo pasarle a una persona'), { target: { value: 'reclamo\n devolución \n' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
@@ -141,7 +142,7 @@ describe('PortalWhatsappBot', () => {
 
   it('muestra el error del backend al guardar', async () => {
     route({
-      'get /bot': bot, 'get /bot/usage': null, 'get /bot/documents': [],
+      'get /bot': bot, 'get /bot/documents': [],
       'put /bot': Object.assign(new Error('400'), { response: { status: 400, data: { error: 'El horario no es válido' } } }),
     })
     render(<PortalWhatsappBot slug="acme" token="t" />)
@@ -151,7 +152,7 @@ describe('PortalWhatsappBot', () => {
 
   it('el playground prueba con lo que hay en el formulario y avisa el límite diario', async () => {
     const tested = vi.fn(() => ({ replyText: 'Sí, abrimos los domingos', escalate: false }))
-    route({ 'get /bot': bot, 'get /bot/usage': null, 'get /bot/documents': [], 'post /bot/test': tested })
+    route({ 'get /bot': bot, 'get /bot/documents': [], 'post /bot/test': tested })
     render(<PortalWhatsappBot slug="acme" token="t" />)
     fireEvent.change(await screen.findByLabelText('Mensaje de prueba'), { target: { value: '¿Abren el domingo?' } })
     fireEvent.click(screen.getByRole('button', { name: 'Probar' }))
@@ -162,7 +163,7 @@ describe('PortalWhatsappBot', () => {
 
   it('el playground muestra el límite cuando el backend lo corta', async () => {
     route({
-      'get /bot': bot, 'get /bot/usage': null, 'get /bot/documents': [],
+      'get /bot': bot, 'get /bot/documents': [],
       'post /bot/test': Object.assign(new Error('429'), { response: { status: 429, data: { error: 'Llegaste al límite de pruebas de hoy' } } }),
     })
     render(<PortalWhatsappBot slug="acme" token="t" />)

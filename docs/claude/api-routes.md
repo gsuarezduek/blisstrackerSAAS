@@ -811,10 +811,9 @@ GET    /api/public/client-portal/:slug/whatsapp/conversations           # bandej
 GET    /api/public/client-portal/:slug/whatsapp/conversations/:id/messages
 POST   /api/public/client-portal/:slug/whatsapp/conversations/:id/messages  # { content } — texto, ventana de 24 h
 PATCH  /api/public/client-portal/:slug/whatsapp/conversations/:id/bot   # { botEnabled, note? } — atenderla / devolver al bot
-GET    /api/public/client-portal/:slug/whatsapp/bot                     # campos editables + estado/modelo/tope en lectura (permiso whatsappBot)
+GET    /api/public/client-portal/:slug/whatsapp/bot                     # campos editables + estado/modelo en lectura, sin costo (permiso whatsappBot)
 PUT    /api/public/client-portal/:slug/whatsapp/bot                     # solo PORTAL_EDITABLE_FIELDS
 POST   /api/public/client-portal/:slug/whatsapp/bot/test                # playground: 20/contacto y 50/proyecto por 24 h → 429
-GET    /api/public/client-portal/:slug/whatsapp/bot/usage               # gasto del mes
 GET    /api/public/client-portal/:slug/whatsapp/bot/documents
 POST   /api/public/client-portal/:slug/whatsapp/bot/documents           # multipart `file`
 DELETE /api/public/client-portal/:slug/whatsapp/bot/documents/:docId

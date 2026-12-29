@@ -97,7 +97,6 @@ router.patch('/client-portal/:slug/whatsapp/conversations/:id/bot',      ...waIn
 router.get  ('/client-portal/:slug/whatsapp/bot',                        ...waBot, portalWhatsapp.getBot)
 router.put  ('/client-portal/:slug/whatsapp/bot',                        ...waBot, portalWhatsapp.saveBot)
 router.post ('/client-portal/:slug/whatsapp/bot/test',                   ...waBot, portalWhatsapp.testBot)
-router.get  ('/client-portal/:slug/whatsapp/bot/usage',                  ...waBot, portalWhatsapp.getUsage)
 router.get  ('/client-portal/:slug/whatsapp/bot/documents',              ...waBot, portalWhatsapp.listDocuments)
 router.post ('/client-portal/:slug/whatsapp/bot/documents',              ...waBot, uploadBotDoc, portalWhatsapp.uploadDocument)
 router.delete('/client-portal/:slug/whatsapp/bot/documents/:docId',      ...waBot, portalWhatsapp.deleteDocument)

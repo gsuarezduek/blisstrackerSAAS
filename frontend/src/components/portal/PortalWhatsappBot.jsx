@@ -5,8 +5,8 @@ import { portalWhatsappApi, errorMessage } from './portalWhatsappApi'
 // Bot de WhatsApp desde el portal del cliente (Fase 6 de "WhatsApp por
 // proyecto"): el cliente le enseña cómo es su negocio (personalidad, ejemplos,
 // palabras, mensaje de derivación, horario y documentos) y lo prueba. Prenderlo
-// o pausarlo, el modelo y el tope de gasto los maneja la agencia: se muestran
-// en lectura. Cada cambio avisa en el chat del proyecto.
+// o pausarlo y el modelo los maneja la agencia: se muestran en lectura. El costo
+// del bot (gasto y tope) no se muestra en el portal. Cada cambio avisa en el chat del proyecto.
 
 const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 
@@ -170,15 +170,14 @@ export default function PortalWhatsappBot({ slug, token, requireReauth, brandPri
   const toast = useToast()
   const [bot, setBot] = useState(null)
   const [form, setForm] = useState(null)
-  const [usage, setUsage] = useState(null)
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
 
   const load = useCallback(() => {
     setError(null)
-    return Promise.all([api.get('/bot'), api.get('/bot/usage').catch(() => null)])
-      .then(([b, u]) => { setBot(b); setForm(toForm(b)); setUsage(u) })
+    return api.get('/bot')
+      .then(b => { setBot(b); setForm(toForm(b)) })
       .catch(err => setError(errorMessage(err, 'No se pudo cargar el bot')))
   }, [api])
   useEffect(() => { load() }, [load])
@@ -205,14 +204,8 @@ export default function PortalWhatsappBot({ slug, token, requireReauth, brandPri
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <span><span className="text-gray-500">Estado: </span><strong>{bot.enabled ? 'Respondiendo' : 'En pausa'}</strong></span>
           <span><span className="text-gray-500">Modelo: </span>{bot.modelName}</span>
-          {usage && (
-            <span>
-              <span className="text-gray-500">Gasto de este mes: </span>
-              USD {Number(usage.costUsd || 0).toFixed(2)}{bot.monthlyCostCapUsd != null ? ` de USD ${bot.monthlyCostCapUsd}` : ''}
-            </span>
-          )}
         </div>
-        <p className="text-xs text-gray-400 mt-2">Prenderlo o pausarlo, el modelo y el tope de gasto los maneja la agencia.</p>
+        <p className="text-xs text-gray-400 mt-2">Prenderlo o pausarlo y el modelo los maneja la agencia.</p>
       </Card>
 
       <Card className="p-4 sm:p-6 space-y-5">

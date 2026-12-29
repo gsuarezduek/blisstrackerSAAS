@@ -234,9 +234,28 @@ describe('bot', () => {
     expect(generateBotReply).not.toHaveBeenCalled()
   })
 
-  it('lo que ve: editable + lo de la agencia en lectura', async () => {
+  it('lo que ve: editable + lo de la agencia en lectura, sin el costo', async () => {
     const res = await call('get', '/bot')
-    expect(res.body).toMatchObject({ prompt: 'Sos la panadería', enabled: true, modelName: 'Claude Haiku 5.5', monthlyCostCapUsd: 15 })
+    expect(res.body).toMatchObject({ prompt: 'Sos la panadería', enabled: true, modelName: 'Claude Haiku 5.5' })
     expect(res.body).not.toHaveProperty('agentWaitMins')
+    expect(res.body).not.toHaveProperty('monthlyCostCapUsd')
+  })
+
+  it('el gasto del bot no se expone en el portal', async () => {
+    const res = await call('get', '/bot/usage')
+    expect(res.status).toBe(404)
+  })
+
+  it('con el tope de gasto alcanzado, la prueba avisa sin montos', async () => {
+    const rules = require('../../src/services/whatsappBotRules.service')
+    const spy = jest.spyOn(rules, 'capStatus').mockResolvedValue({ reached: true, capUsd: 15 })
+    try {
+      const res = await call('post', '/bot/test').send({ messages: [{ role: 'cliente', text: 'hola' }] })
+      expect(res.status).toBe(429)
+      expect(res.body.code).toBe('BOT_COST_CAP_REACHED')
+      expect(res.body.error).not.toMatch(/USD|\d/)
+      expect(res.body.error).toMatch(/agencia/)
+      expect(generateBotReply).not.toHaveBeenCalled()
+    } finally { spy.mockRestore() }
   })
 })

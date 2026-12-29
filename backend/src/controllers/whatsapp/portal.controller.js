@@ -9,7 +9,9 @@
 //    ventana, tomar el control y devolvérsela al bot con una nota;
 //  - bot (whatsappBot): personalidad, ejemplos, palabras, mensaje de derivación,
 //    horario, documentos y el playground (con tope diario). NO el modelo, el
-//    tope de gasto ni prender o pausar el bot: el consumo lo ve en lectura.
+//    tope de gasto ni prender o pausar el bot. El costo del bot (gasto del mes
+//    y tope) no se le muestra ni viaja al portal: es un tema entre la agencia
+//    y su cuenta.
 // Cada cambio del bot desde acá avisa en el chat del proyecto y queda en
 // WhatsappBotConfigEvent. Ver "WhatsApp en el portal del cliente" en docs/claude/whatsapp.md.
 const prisma = require('../../lib/prisma')
@@ -20,9 +22,7 @@ const { SYSTEM_TYPES, postProjectSystemMessage } = require('../../lib/chatSystem
 const { sendTextMessage, setConversationBot, actionError, SESSION_WINDOW_MS } = require('../../services/whatsappConversationActions.service')
 const botConfig = require('../../services/whatsappBotConfig.service')
 const botDocuments = require('../../services/whatsappBotDocument.service')
-const { monthlyUsage } = require('../../services/whatsappBotUsage.service')
 const { workspaceTimezone } = require('../../services/whatsappBotRules.service')
-const { todayString } = require('../../utils/dates')
 const { sendActionError } = require('./_shared')
 
 // Lo que el cliente puede editar del bot. El resto (prendido, modelo, tope,
@@ -218,7 +218,6 @@ async function getBot(req, res, next) {
       // Lo maneja la agencia: se muestra, no se edita.
       enabled: Boolean(config.enabled),
       modelName: botModel(config.model || DEFAULT_BOT_MODEL).name,
-      monthlyCostCapUsd: config.monthlyCostCapUsd == null ? null : Number(config.monthlyCostCapUsd),
       editableFields: PORTAL_EDITABLE_FIELDS,
       testsPerDay: PORTAL_TESTS_PER_CONTACT,
     })
@@ -267,6 +266,10 @@ async function testBot(req, res, next) {
     const result = await botConfig.runBotTest({ workspaceId, projectId, tz, config, messages: req.body?.messages, actor })
     res.json({ replyText: result.replyText, escalate: Boolean(result.escalate), reason: result.escalateReason ?? null })
   } catch (err) {
+    // El aviso del equipo dice el monto del tope y dónde subirlo: al cliente, sin montos.
+    if (err.body?.code === 'BOT_COST_CAP_REACHED') {
+      return res.status(429).json({ error: 'Por este mes el bot no puede responder más pruebas. Consultalo con la agencia.', code: 'BOT_COST_CAP_REACHED' })
+    }
     if (err.body) return sendActionError(res, next, err)
     if (err.status) return res.status(err.status).json({ error: err.message, code: err.code })
     next(err)
@@ -310,25 +313,8 @@ async function deleteDocument(req, res, next) {
   } catch (err) { next(err) }
 }
 
-/** GET .../whatsapp/bot/usage — gasto de IA del bot en el mes, en lectura. */
-async function getUsage(req, res, next) {
-  try {
-    const { workspaceId, projectId } = req.waPortal
-    const tz = await workspaceTimezone(workspaceId)
-    const month = todayString(tz).slice(0, 7)
-    const usage = await monthlyUsage(workspaceId, month, { projectId })
-    const config = await findBotConfig(workspaceId, projectId, { select: { monthlyCostCapUsd: true } })
-    res.json({
-      month,
-      costUsd: usage?.cost?.total ?? 0,
-      replies: usage?.byService?.whatsapp_bot?.calls ?? 0,
-      capUsd: config?.monthlyCostCapUsd == null ? null : Number(config.monthlyCostCapUsd),
-    })
-  } catch (err) { next(err) }
-}
-
 module.exports = {
   PORTAL_EDITABLE_FIELDS, PORTAL_TESTS_PER_CONTACT, PORTAL_TESTS_PER_PROJECT,
   getSummary, listConversations, getMessages, sendMessage, setBot,
-  getBot, saveBot, testBot, listDocuments, uploadDocument, deleteDocument, getUsage,
+  getBot, saveBot, testBot, listDocuments, uploadDocument, deleteDocument,
 }
