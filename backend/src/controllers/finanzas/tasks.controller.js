@@ -21,19 +21,39 @@ const ORDINALS = ['', '1°', '2°', '3°', '4°', '5°', '6°', '7°', '8°', '9
 function ordinal(n) { return ORDINALS[n] || `${n}°` }
 
 /**
+ * ¿La tarea "Cobrar…" ya cerrada de un cliente tiene que volver a abrirse?
+ * - Se cerró sola (`doneById` null: no quedaba nada vencido) → sí, cualquier
+ *   deuda vencida de ahora es nueva.
+ * - Alguien la dio por hecha → solo si después apareció otra deuda: una factura
+ *   que venció, o que se cargó ya vencida, después de ese momento. Por las que
+ *   ya estaban vencidas no se insiste.
+ */
+function hasNewDebtSince(task, overdueInvoices) {
+  if (task.doneById == null || !task.doneAt) return true
+  const closedAt = new Date(task.doneAt)
+  // Una factura está vencida desde el día siguiente a su dueDate (`dueDate < hoy`).
+  const closedDay = new Date(Date.UTC(closedAt.getUTCFullYear(), closedAt.getUTCMonth(), closedAt.getUTCDate(), 12))
+  return overdueInvoices.some(inv => new Date(inv.dueDate) >= closedDay || new Date(inv.createdAt) > closedAt)
+}
+
+/**
  * Motor de reglas on-demand (3.8): se recalcula cada vez que se pide la lista
  * (no hay cron — volumen bajo por workspace, cálculo barato, evita datos
  * stale). Por cada condición viva, crea la tarea si no existe y REFRESCA
  * título/monto/fecha si ya existía (ej. "Cobrar 1 factura" → "Cobrar 2
- * facturas" al sumarse una segunda vencida) — pero nunca toca `status` ni
+ * facturas" al sumarse una segunda vencida) — pero no toca `status` ni
  * `postponedUntil` de una tarea ya existente: completarla/posponerla a mano
  * es definitivo hasta que la condición deje de cumplirse (entonces se cierra
  * sola) o, en condiciones sin resolución posible (ej. cheque rechazado), para
  * siempre — no se "revive" una tarea generada ya resuelta.
+ *
+ * Única excepción: "Cobrar…" (regla 3). Su clave es el CLIENTE y no la factura,
+ * así que la misma fila sirve para todas sus deudas: sin reabrirla, un cliente
+ * avisaba una sola vez en la vida. Ver `hasNewDebtSince`.
  */
 async function syncGeneratedTasks(workspaceId) {
   const today = todayUTCNoon()
-  const live = [] // [{ origin, originId, itemId, title, detail, amount, date }]
+  const live = [] // [{ origin, originId, itemId, title, detail, amount, date, invoices? }]
 
   // Regla 1: cheques por vencer (≤ hoy + 2 días), todavía pendientes.
   const dueChecks = await prisma.financeCheck.findMany({
@@ -58,10 +78,12 @@ async function syncGeneratedTasks(workspaceId) {
   // excluye notas de crédito/débito (no se "cobran" individualmente — no
   // tienen cuenta corriente propia, ver computeInvoiceStatus) y una
   // rechazada por ARCA (nunca existió legalmente, no hay nada que cobrar).
+  // El `null` va explícito: las informativas no tienen arcaStatus, y en SQL
+  // `NULL <> 'rejected'` no es verdadero, así que un `not` solo las dejaba afuera.
   // Lo que anuló una nota de crédito tampoco se cobra (mismo criterio que
   // computeInvoiceStatus): una factura anulada entera no genera la tarea.
   const overdueInvoices = await prisma.financeInvoice.findMany({
-    where: { workspaceId, deletedAt: null, kind: 'invoice', arcaStatus: { not: 'rejected' }, dueDate: { lt: today } },
+    where: { workspaceId, deletedAt: null, kind: 'invoice', dueDate: { lt: today }, OR: [{ arcaStatus: null }, { arcaStatus: { not: 'rejected' } }] },
     include: { item: true, collections: { where: { deletedAt: null }, select: COLLECTION_SELECT }, corrections: CREDIT_NOTES_INCLUDE },
   })
   const overdueByItem = new Map()
@@ -77,7 +99,7 @@ async function syncGeneratedTasks(workspaceId) {
     const totalPending = list.reduce((s, x) => s.plus(x.pending), toDecimal(0))
     const title = list.length === 1 ? `Cobrar ${list[0].invoice.number} a ${item.name}` : `Cobrar ${list.length} facturas a ${item.name}`
     const earliestDueDate = list.map(x => x.invoice.dueDate).sort((a, b) => new Date(a) - new Date(b))[0]
-    live.push({ origin: 'invoice', originId: itemId, itemId, title, amount: totalPending.toString(), date: earliestDueDate })
+    live.push({ origin: 'invoice', originId: itemId, itemId, title, amount: totalPending.toString(), date: earliestDueDate, invoices: list.map(x => x.invoice) })
   }
 
   // Regla 4: extra terminado con pagos pendientes — nombra el próximo a cobrar.
@@ -125,7 +147,9 @@ async function syncGeneratedTasks(workspaceId) {
 
   const liveKeySet = new Set(live.map(l => `${l.origin}:${l.originId}`))
 
-  const existingTasks = await prisma.financeTask.findMany({ where: { workspaceId, kind: 'generated' } })
+  const existingTasks = await prisma.financeTask.findMany({
+    where: { workspaceId, kind: 'generated' }, include: { task: { select: { status: true } } },
+  })
   const existingByKey = new Map(existingTasks.map(t => [`${t.origin}:${t.originId}`, t]))
 
   await prisma.$transaction(async (tx) => {
@@ -133,9 +157,17 @@ async function syncGeneratedTasks(workspaceId) {
       const key = `${l.origin}:${l.originId}`
       const existing = existingByKey.get(key)
       if (existing) {
+        const reopen = existing.status === 'done' && l.invoices && hasNewDebtSince(existing, l.invoices)
+        // Al reabrir empieza de cero, sin responsable. Salvo que su tarea del
+        // dashboard siga sin terminar: esa persona todavía la tiene a cargo.
+        const stillOnDashboard = existing.task && existing.task.status !== 'COMPLETED'
         await tx.financeTask.update({
           where: { id: existing.id },
-          data: { title: l.title, detail: l.detail ?? null, amount: l.amount ?? null, date: l.date ?? null, itemId: l.itemId ?? null },
+          data: {
+            title: l.title, detail: l.detail ?? null, amount: l.amount ?? null, date: l.date ?? null, itemId: l.itemId ?? null,
+            ...(reopen ? { status: 'open', doneAt: null, doneById: null, postponedUntil: null } : {}),
+            ...(reopen && !stillOnDashboard ? { responsibleId: null, taskId: null } : {}),
+          },
         })
       } else {
         await tx.financeTask.create({
@@ -344,4 +376,4 @@ async function getTeam(req, res, next) {
   } catch (err) { next(err) }
 }
 
-module.exports = { listTasks, createTask, updateTask, deleteTask, getOpenTasks, getTeam }
+module.exports = { listTasks, createTask, updateTask, deleteTask, getOpenTasks, getTeam, _test: { hasNewDebtSince } }
