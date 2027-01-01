@@ -37,7 +37,7 @@
     "@tiptap/html": "3.35.3",
     "@tiptap/pm": "3.35.3",
     "@tiptap/starter-kit": "3.35.3",
-    "archiver": "^7.0.1",
+    "archiver": "^8.0.0",
     "axios": "^1.15.2",
     "bcryptjs": "^2.4.3",
     "cheerio": "^1.2.0",
